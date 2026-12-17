@@ -161,6 +161,31 @@ export interface TemplateValidationIssue {
   targetModule?: string;
 }
 
+export type MediaStorageStatus = 'r2_verified' | 'static_bundle_only' | 'missing';
+
+export interface MediaAssetValidationItem {
+  url: string;
+  fileName: string;
+  format: string;
+  formatValid: boolean;
+  existsInStaticAssets: boolean;
+  existsInR2: boolean;
+  storageStatus: MediaStorageStatus;
+  registeredInMediaLibrary: boolean;
+}
+
+export interface VideoValidationItem {
+  id: string;
+  title: string;
+  sourceType: string;
+  sourceUrl: string;
+  thumbnailUrl: string;
+  thumbnailValid: boolean;
+  sourceUrlValid: boolean;
+  isSampleExternalUrl: boolean;
+  requiresOwnerReview: boolean;
+}
+
 export interface TemplateValidationReport {
   templateId: string;
   valid: boolean;
@@ -172,19 +197,23 @@ export interface TemplateValidationReport {
     totalExtractedAssets: number;
     registeredInSeedMedia: number;
     missingMediaRegistrations: string[];
+    r2VerifiedCount: number;
+    staticOnlyCount: number;
+    missingCount: number;
+    mediaAssets: MediaAssetValidationItem[];
     documentFiles: Array<{
       id: string;
       fileName: string;
+      fileType: string;
       fileUrl: string;
+      formatValid: boolean;
       existsOnDisk: boolean;
+      existsInR2: boolean;
+      storageStatus: MediaStorageStatus;
       isSampleStarterFile: boolean;
+      requiresOwnerReplacement: boolean;
     }>;
-    externalSampleVideos: Array<{
-      id: string;
-      title: string;
-      sourceUrl: string;
-      isSampleExternalUrl: boolean;
-    }>;
+    externalSampleVideos: VideoValidationItem[];
   };
 }
 
@@ -231,13 +260,193 @@ export interface HomeImportExecuteRequest {
   note?: string;
 }
 
+export type HomeImportStageKey =
+  | 'preparing'
+  | 'validating'
+  | 'creating_backup'
+  | 'importing_settings'
+  | 'importing_articles'
+  | 'importing_pages'
+  | 'importing_videos'
+  | 'importing_gallery_albums'
+  | 'importing_photographs'
+  | 'importing_documents'
+  | 'importing_announcements'
+  | 'importing_ad_slots'
+  | 'finalizing_homepage'
+  | 'completed';
+
+export const HOME_IMPORT_STAGE_DEFINITIONS: Array<{
+  key: HomeImportStageKey;
+  label: string;
+}> = [
+  { key: 'preparing', label: 'Preparing import' },
+  { key: 'validating', label: 'Validating records' },
+  { key: 'creating_backup', label: 'Creating safety backup' },
+  { key: 'importing_settings', label: 'Importing website settings' },
+  { key: 'importing_articles', label: 'Importing articles' },
+  { key: 'importing_pages', label: 'Importing pages' },
+  { key: 'importing_videos', label: 'Importing videos' },
+  { key: 'importing_gallery_albums', label: 'Importing gallery albums' },
+  { key: 'importing_photographs', label: 'Importing photographs' },
+  { key: 'importing_documents', label: 'Importing documents' },
+  { key: 'importing_announcements', label: 'Importing announcements' },
+  { key: 'importing_ad_slots', label: 'Importing advertisement placements' },
+  { key: 'finalizing_homepage', label: 'Finalizing homepage' },
+  { key: 'completed', label: 'Import completed' },
+];
+
+export type HomeImportEntityType =
+  | 'settings'
+  | 'home_draft'
+  | 'home_published'
+  | 'media'
+  | 'articles'
+  | 'pages'
+  | 'videos'
+  | 'gallery_albums'
+  | 'gallery_photos'
+  | 'documents'
+  | 'announcements'
+  | 'ad_slots';
+
+export type HomeImportJobStatus =
+  | 'preparing'
+  | 'running'
+  | 'staged_draft'
+  | 'applied'
+  | 'published'
+  | 'failed'
+  | 'cancelled'
+  | 'rolling_back'
+  | 'rolled_back'
+  | 'partial_warning';
+
+export interface HomeImportJob {
+  id: string;
+  templateId: string;
+  templateName: string;
+  mode: HomeImportMode;
+  selectedKeys: ImportSectionKey[];
+  status: HomeImportJobStatus;
+  currentStage: HomeImportStageKey;
+  stages: HomeImportStageKey[];
+  completedStages: HomeImportStageKey[];
+  safetyBackupId: string | null;
+  draftOnly: boolean;
+  note?: string;
+  importedByEmail: string;
+  importedByName: string;
+  createdCounts: Record<string, number>;
+  updatedCounts: Record<string, number>;
+  skippedCounts: Record<string, number>;
+  createdIds: Record<string, string[]>;
+  warnings: string[];
+  validation?: TemplateValidationReport | null;
+  errorMessage?: string | null;
+  publishedAt?: string | null;
+  rolledBackAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HomeImportItemRecord {
+  id: string;
+  jobId: string;
+  entityType: HomeImportEntityType;
+  entityId: string;
+  operation: 'created' | 'updated';
+  intendedStatus?: string | null;
+  intendedActive?: boolean | null;
+  intendedEnabled?: boolean | null;
+  intendedScheduledAt?: string | null;
+  intendedPublishedAt?: string | null;
+  beforeJson?: string | null;
+  afterJson: string;
+  beforeHash?: string | null;
+  afterHash: string;
+  rolledBack: boolean;
+  createdAt: string;
+}
+
+export type RollbackConflictResolution = 'preserve_manual' | 'restore_pre_import';
+
+export interface RollbackFieldDiff {
+  field: string;
+  preImportValue: string;
+  importedValue: string;
+  currentValue: string;
+}
+
+export interface RollbackInspectionItem {
+  itemId: string;
+  entityType: HomeImportEntityType;
+  entityId: string;
+  label: string;
+  operation: 'created' | 'updated';
+  existsCurrently: boolean;
+  hasConflict: boolean;
+  conflictReason?: string;
+  recommendedAction: 'delete_created' | 'restore_previous' | 'preserve_manual' | 'already_removed';
+  changedFields: RollbackFieldDiff[];
+}
+
+export interface RollbackInspectionReport {
+  jobId: string;
+  templateName: string;
+  importedAt: string;
+  status: HomeImportJobStatus;
+  safetyBackupId: string | null;
+  canRollbackCleanly: boolean;
+  summary: {
+    totalTrackedItems: number;
+    willDeleteCount: number;
+    willRestoreCount: number;
+    conflictCount: number;
+    alreadyMissingCount: number;
+  };
+  items: RollbackInspectionItem[];
+  queriesExecuted?: number;
+}
+
+export interface HomeImportStepResponse {
+  ok: boolean;
+  done: boolean;
+  stageExecuted: HomeImportStageKey;
+  stageLabel: string;
+  progressPercent: number;
+  job: HomeImportJob;
+  importEntry: HomeImportHistoryEntry;
+  draftLayout?: HomeLayoutDocument;
+  settings?: SiteSettings;
+  queriesExecuted?: number;
+}
+
+export interface HomeImportRollbackStepResponse {
+  ok: boolean;
+  done: boolean;
+  stageLabel: string;
+  remainingItems: number;
+  deletedCount: number;
+  restoredCount: number;
+  preservedManualCount: number;
+  importEntry: HomeImportHistoryEntry;
+  draftLayout?: HomeLayoutDocument;
+  publishedLayout?: HomeLayoutDocument;
+  settings?: SiteSettings;
+  queriesExecuted?: number;
+}
+
 export interface HomeImportHistoryEntry {
   id: string;
   templateId: string;
   templateName: string;
   mode: HomeImportMode;
   selectedKeys: ImportSectionKey[];
-  status: 'staged_draft' | 'applied' | 'published' | 'rolled_back' | 'partial_warning';
+  status: HomeImportJobStatus;
+  currentStage?: HomeImportStageKey;
+  completedStages?: HomeImportStageKey[];
+  stages?: HomeImportStageKey[];
   safetyBackupId: string;
   importedByEmail: string;
   importedByName: string;
@@ -249,6 +458,7 @@ export interface HomeImportHistoryEntry {
   skippedCounts: Record<string, number>;
   createdIds?: Record<string, string[]>;
   warnings: string[];
+  errorMessage?: string | null;
   note?: string;
 }
 
@@ -262,6 +472,7 @@ export interface HomeImportExecuteResult {
   skippedCounts: Record<string, number>;
   warnings: string[];
   safetyBackupId: string;
+  queriesExecuted?: number;
 }
 
 export const ORIGINAL_TEMPLATE_ID = 'original-ai-studio-website';
@@ -484,14 +695,123 @@ export function isSampleYouTubeUrl(url: string): boolean {
   return /aqz-KE-bpKQ|LXb3EKWsInQ/i.test(url || '');
 }
 
+const IMAGE_FORMAT_RE = /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i;
+const DOC_FORMAT_MAP: Record<string, RegExp> = {
+  PDF: /\.pdf(\?.*)?$/i,
+  DOCX: /\.docx(\?.*)?$/i,
+  PPTX: /\.pptx(\?.*)?$/i,
+  XLSX: /\.xlsx(\?.*)?$/i,
+};
+
+function getFileExtensionLabel(urlOrName: string): string {
+  const clean = (urlOrName || '').split('?')[0].split('#')[0];
+  const idx = clean.lastIndexOf('.');
+  return idx >= 0 ? clean.slice(idx + 1).toUpperCase() : 'UNKNOWN';
+}
+
+export function isValidHttpOrAssetUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  if (url.startsWith('/')) return !url.startsWith('//');
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function stableSerializeForHash(val: unknown): string {
+  if (val === null || val === undefined) return 'null';
+  if (typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map((v) => stableSerializeForHash(v)).join(',')}]`;
+  const rec = val as Record<string, unknown>;
+  const keys = Object.keys(rec)
+    .filter((k) => k !== 'updatedAt' && rec[k] !== undefined && rec[k] !== null)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableSerializeForHash(rec[k])}`).join(',')}}`;
+}
+
+/**
+ * Deterministic canonical hash used for detecting post-import manual edits in rollback conflict inspection.
+ * Synchronous so it runs cleanly in both Worker and SQLite environments with zero extra queries.
+ */
+export function computeRecordContentHash(record: unknown): string {
+  const raw = stableSerializeForHash(record);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (code + i) & 0xff;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+export function jobToHistoryEntry(job: HomeImportJob): HomeImportHistoryEntry {
+  return {
+    id: job.id,
+    templateId: job.templateId,
+    templateName: job.templateName,
+    mode: job.mode,
+    selectedKeys: job.selectedKeys,
+    status: job.status,
+    currentStage: job.currentStage,
+    completedStages: job.completedStages,
+    stages: job.stages,
+    safetyBackupId: job.safetyBackupId || '',
+    importedByEmail: job.importedByEmail,
+    importedByName: job.importedByName,
+    importedAt: job.createdAt,
+    publishedAt: job.publishedAt ?? null,
+    rolledBackAt: job.rolledBackAt ?? null,
+    createdCounts: job.createdCounts,
+    updatedCounts: job.updatedCounts,
+    skippedCounts: job.skippedCounts,
+    createdIds: job.createdIds,
+    warnings: job.warnings,
+    errorMessage: job.errorMessage ?? null,
+    note: job.note,
+  };
+}
+
+export function getPlannedImportStages(selectedKeys: ImportSectionKey[]): HomeImportStageKey[] {
+  const sel = new Set(selectedKeys);
+  const stages: HomeImportStageKey[] = ['preparing', 'validating', 'creating_backup'];
+  const touchesSettingsOrHome = selectedKeys.some(
+    (k) => k.startsWith('identity.') || k.startsWith('layout.') || k === 'collection.categories' || k === 'collection.media'
+  );
+  if (touchesSettingsOrHome) stages.push('importing_settings');
+  if (sel.has('collection.articles')) stages.push('importing_articles');
+  if (sel.has('collection.pages')) stages.push('importing_pages');
+  if (sel.has('collection.videos')) stages.push('importing_videos');
+  if (sel.has('collection.galleryAlbums')) stages.push('importing_gallery_albums');
+  if (sel.has('collection.galleryPhotos')) stages.push('importing_photographs');
+  if (sel.has('collection.documents')) stages.push('importing_documents');
+  if (sel.has('collection.announcements')) stages.push('importing_announcements');
+  if (sel.has('collection.adSlots')) stages.push('importing_ad_slots');
+  stages.push('finalizing_homepage', 'completed');
+  return stages;
+}
+
 export function validateOriginalTemplate(opts?: {
   existingAssetChecker?: (assetPath: string) => boolean;
+  existingR2Checker?: (assetPath: string) => boolean;
   existingMediaUrls?: Set<string>;
+  existingR2Urls?: Set<string>;
 }): TemplateValidationReport {
-  const bundle = getOriginalWebsiteTemplateBundle();
+  const bundle = getOriginalWebsiteTemplateBundle({ draftStatus: false });
   const errors: TemplateValidationIssue[] = [];
   const warnings: TemplateValidationIssue[] = [];
   const notices: TemplateValidationIssue[] = [];
+
+  const checkStatic = (p: string): boolean => (opts?.existingAssetChecker ? opts.existingAssetChecker(p) : true);
+  const checkR2 = (p: string): boolean => {
+    if (opts?.existingR2Checker) return opts.existingR2Checker(p);
+    if (opts?.existingR2Urls) return opts.existingR2Urls.has(p);
+    return false;
+  };
 
   // 1. Validate Home Block integrity
   const blockIds = new Set<string>();
@@ -517,38 +837,78 @@ export function validateOriginalTemplate(opts?: {
     }
   }
 
-  // 2. Check all referenced image paths across blocks, articles, videos, albums, photos
+  // 2. Check all referenced image/thumbnail URLs & formats across blocks, articles, videos, albums, photos, media
   const referencedImageUrls = new Set<string>();
   for (const b of bundle.homeLayout.blocks) {
     for (const k of ['portraitImage', 'backgroundImage', 'imageOverride']) {
       const val = b.content?.[k];
-      if (typeof val === 'string' && val.startsWith('/')) referencedImageUrls.add(val);
+      if (typeof val === 'string' && val.trim()) referencedImageUrls.add(val.trim());
     }
   }
   for (const a of bundle.articles) {
-    if (a.coverImage.startsWith('/')) referencedImageUrls.add(a.coverImage);
+    if (a.coverImage) referencedImageUrls.add(a.coverImage);
   }
   for (const v of bundle.videos) {
-    if (v.thumbnailUrl.startsWith('/')) referencedImageUrls.add(v.thumbnailUrl);
+    if (v.thumbnailUrl) referencedImageUrls.add(v.thumbnailUrl);
   }
   for (const al of bundle.albums) {
-    if (al.coverImage.startsWith('/')) referencedImageUrls.add(al.coverImage);
+    if (al.coverImage) referencedImageUrls.add(al.coverImage);
   }
   for (const ph of bundle.photos) {
-    if (ph.imageUrl.startsWith('/')) referencedImageUrls.add(ph.imageUrl);
+    if (ph.imageUrl) referencedImageUrls.add(ph.imageUrl);
   }
 
   const missingMediaRegistrations: string[] = [];
   const existingMedia = opts?.existingMediaUrls || new Set<string>();
+  const mediaAssets: MediaAssetValidationItem[] = [];
+  let r2VerifiedCount = 0;
+  let staticOnlyCount = 0;
+  let missingCount = 0;
+
   for (const url of referencedImageUrls) {
-    const existsOnDisk = opts?.existingAssetChecker ? opts.existingAssetChecker(url) : true;
-    if (!existsOnDisk) {
+    const isLocalPath = url.startsWith('/');
+    const format = getFileExtensionLabel(url);
+    const formatValid = IMAGE_FORMAT_RE.test(url) && isValidHttpOrAssetUrl(url);
+    const existsInStaticAssets = isLocalPath ? checkStatic(url) : false;
+    const existsInR2 = checkR2(url);
+    const storageStatus: MediaStorageStatus = existsInR2
+      ? 'r2_verified'
+      : existsInStaticAssets
+        ? 'static_bundle_only'
+        : 'missing';
+
+    if (storageStatus === 'r2_verified') r2VerifiedCount += 1;
+    else if (storageStatus === 'static_bundle_only') staticOnlyCount += 1;
+    else missingCount += 1;
+
+    mediaAssets.push({
+      url,
+      fileName: url.split('/').pop() || url,
+      format,
+      formatValid,
+      existsInStaticAssets,
+      existsInR2,
+      storageStatus,
+      registeredInMediaLibrary: existingMedia.has(url),
+    });
+
+    if (!formatValid) {
+      errors.push({
+        id: `val-img-format-${url}`,
+        severity: 'error',
+        category: 'media',
+        title: `Invalid image format or URL: ${url}`,
+        detail: `Asset "${url}" does not match supported image extensions (.png, .jpg, .jpeg, .webp, .gif, .svg).`,
+        targetModule: 'media',
+      });
+    }
+    if (storageStatus === 'missing') {
       errors.push({
         id: `val-asset-${url}`,
         severity: 'error',
         category: 'media',
-        title: 'Missing static image asset',
-        detail: `Referenced asset "${url}" was not found in static assets.`,
+        title: 'Missing image asset',
+        detail: `Referenced asset "${url}" was not found in static website assets or R2 storage.`,
         targetModule: 'media',
       });
     }
@@ -557,16 +917,58 @@ export function validateOriginalTemplate(opts?: {
     }
   }
 
+  if (staticOnlyCount > 0 && r2VerifiedCount === 0) {
+    notices.push({
+      id: 'val-media-r2-status',
+      severity: 'info',
+      category: 'media',
+      title: `Media storage check: ${staticOnlyCount} static bundle asset(s), 0 verified in R2`,
+      detail:
+        'Template image references resolve from the bundled static website directory (/assets/extracted/*) and are NOT stored in Cloudflare R2 unless explicitly uploaded to MEDIA_BUCKET.',
+      targetModule: 'media',
+    });
+  } else if (r2VerifiedCount > 0 && staticOnlyCount > 0) {
+    notices.push({
+      id: 'val-media-r2-mixed',
+      severity: 'info',
+      category: 'media',
+      title: `Media storage check: ${r2VerifiedCount} verified in R2, ${staticOnlyCount} static bundle only`,
+      detail:
+        'Only objects verified via Cloudflare R2 bucket lookup are reported as stored in R2; remaining assets serve from static bundle.',
+      targetModule: 'media',
+    });
+  }
+
   // 3. Validate Document files (.pdf, .docx, .pptx)
   const documentFiles = bundle.documents.map((doc) => {
-    const existsOnDisk = opts?.existingAssetChecker ? opts.existingAssetChecker(doc.fileUrl) : true;
-    if (!existsOnDisk) {
+    const isLocalPath = doc.fileUrl.startsWith('/');
+    const expectedFormatRegex = DOC_FORMAT_MAP[doc.fileType.toUpperCase()];
+    const formatValid = isValidHttpOrAssetUrl(doc.fileUrl) && (expectedFormatRegex ? expectedFormatRegex.test(doc.fileUrl) : true);
+    const existsOnDisk = isLocalPath ? checkStatic(doc.fileUrl) : false;
+    const existsInR2 = checkR2(doc.fileUrl);
+    const storageStatus: MediaStorageStatus = existsInR2
+      ? 'r2_verified'
+      : existsOnDisk
+        ? 'static_bundle_only'
+        : 'missing';
+
+    if (!formatValid) {
+      errors.push({
+        id: `val-doc-fmt-${doc.id}`,
+        severity: 'error',
+        category: 'documents',
+        title: `Document format mismatch: ${doc.fileName}`,
+        detail: `Declared fileType ${doc.fileType} does not match ${doc.fileUrl}.`,
+        targetModule: 'documents',
+      });
+    }
+    if (storageStatus === 'missing') {
       errors.push({
         id: `val-doc-missing-${doc.id}`,
         severity: 'error',
         category: 'documents',
         title: `Missing document binary: ${doc.fileName}`,
-        detail: `Static file ${doc.fileUrl} was not found.`,
+        detail: `File ${doc.fileUrl} was not found in static assets or R2 storage.`,
         targetModule: 'documents',
       });
     } else {
@@ -575,40 +977,81 @@ export function validateOriginalTemplate(opts?: {
         severity: 'warning',
         category: 'documents',
         title: `Starter sample document: ${doc.fileName}`,
-        detail: `${doc.fileName} (${doc.fileType}) is a starter sample file in /public/files/. Review or replace it in the Documents module before publishing.`,
+        detail: `${doc.fileName} (${doc.fileType}) is a starter sample file (${existsInR2 ? 'R2 verified' : 'static bundle only — not uploaded to R2'}). Replace or approve in Documents module before publishing.`,
         targetModule: 'documents',
       });
     }
     return {
       id: doc.id,
       fileName: doc.fileName,
+      fileType: doc.fileType,
       fileUrl: doc.fileUrl,
+      formatValid,
       existsOnDisk,
+      existsInR2,
+      storageStatus,
       isSampleStarterFile: true,
+      requiresOwnerReplacement: true,
     };
   });
 
-  // 4. Validate Videos & flag sample external YouTube URLs
-  const externalSampleVideos = bundle.videos
-    .filter((v) => isSampleYouTubeUrl(v.sourceUrl))
-    .map((v) => {
+  // 4. Validate Videos, thumbnails, external source formats & flag sample external YouTube URLs
+  const externalSampleVideos: VideoValidationItem[] = bundle.videos.map((v) => {
+    const thumbValid =
+      isValidHttpOrAssetUrl(v.thumbnailUrl) &&
+      IMAGE_FORMAT_RE.test(v.thumbnailUrl) &&
+      (!v.thumbnailUrl.startsWith('/') || checkStatic(v.thumbnailUrl) || checkR2(v.thumbnailUrl));
+    const sourceUrlValid = isValidHttpOrAssetUrl(v.sourceUrl);
+    const isSample = isSampleYouTubeUrl(v.sourceUrl);
+
+    if (!sourceUrlValid) {
+      errors.push({
+        id: `val-vid-url-${v.id}`,
+        severity: 'error',
+        category: 'videos',
+        title: `Invalid video source URL: ${v.title}`,
+        detail: `Video "${v.title}" has an invalid external URL: ${v.sourceUrl}`,
+        targetModule: 'videos',
+      });
+    }
+    if (!thumbValid) {
+      errors.push({
+        id: `val-vid-thumb-${v.id}`,
+        severity: 'error',
+        category: 'videos',
+        title: `Invalid or missing video thumbnail: ${v.title}`,
+        detail: `Video "${v.title}" thumbnail "${v.thumbnailUrl}" could not be validated.`,
+        targetModule: 'videos',
+      });
+    }
+    if (isSample) {
       warnings.push({
         id: `val-vid-sample-${v.id}`,
         severity: 'warning',
         category: 'videos',
-        title: `Sample external video: ${v.title}`,
-        detail: `Uses placeholder YouTube embed URL (${v.sourceUrl}). Replace with your own video URL in Videos module before publishing if desired.`,
+        title: `Demonstration external video: ${v.title}`,
+        detail: `Uses sample YouTube embed (${v.sourceUrl}). Replace with your own video URL or explicitly approve in Videos module.`,
         targetModule: 'videos',
       });
-      return {
-        id: v.id,
-        title: v.title,
-        sourceUrl: v.sourceUrl,
-        isSampleExternalUrl: true,
-      };
-    });
+    }
+    return {
+      id: v.id,
+      title: v.title,
+      sourceType: v.sourceType,
+      sourceUrl: v.sourceUrl,
+      thumbnailUrl: v.thumbnailUrl,
+      thumbnailValid: thumbValid,
+      sourceUrlValid,
+      isSampleExternalUrl: isSample,
+      requiresOwnerReview: isSample,
+    };
+  });
 
-  // 5. Security & isolation verification notice
+  // 5. Original status breakdown + security isolation notices
+  const pubArtCount = bundle.articles.filter((a) => a.status === 'published').length;
+  const draftArtCount = bundle.articles.filter((a) => a.status === 'draft').length;
+  const schedArtCount = bundle.articles.filter((a) => a.status === 'scheduled').length;
+
   notices.push({
     id: 'val-sec-clean',
     severity: 'info',
@@ -622,8 +1065,8 @@ export function validateOriginalTemplate(opts?: {
     id: 'val-sample-content',
     severity: 'info',
     category: 'content',
-    title: 'Sample editorial copy included for review',
-    detail: `${bundle.articles.length} sample articles, ${bundle.albums.length} gallery albums (${bundle.photos.length} photos), ${bundle.pages.length} supporting pages, and ${bundle.announcements.length} ticker announcements are ready for import as Draft or live missing content.`,
+    title: 'Original publication statuses preserved during import & publish',
+    detail: `${bundle.articles.length} template articles (${pubArtCount} published, ${draftArtCount} draft, ${schedArtCount} scheduled — scheduled requires owner approval), ${bundle.albums.length} albums (${bundle.photos.length} photos), ${bundle.pages.length} pages, and ${bundle.announcements.length} ticker updates.`,
   });
 
   return {
@@ -637,6 +1080,10 @@ export function validateOriginalTemplate(opts?: {
       totalExtractedAssets: referencedImageUrls.size,
       registeredInSeedMedia: bundle.mediaAssets.length,
       missingMediaRegistrations,
+      r2VerifiedCount,
+      staticOnlyCount,
+      missingCount,
+      mediaAssets,
       documentFiles,
       externalSampleVideos,
     },
@@ -661,14 +1108,20 @@ export function buildImportComparisonReport(
   live: LiveCmsSnapshotForComparison,
   selectedKeys: ImportSectionKey[],
   mode: HomeImportMode,
-  opts?: { existingAssetChecker?: (assetPath: string) => boolean }
+  opts?: {
+    existingAssetChecker?: (assetPath: string) => boolean;
+    existingR2Checker?: (assetPath: string) => boolean;
+    existingR2Urls?: Set<string>;
+  }
 ): ImportComparisonReport {
   const bundle = getOriginalWebsiteTemplateBundle({ draftStatus: mode === 'draft_only' });
   const selectedSet = new Set<ImportSectionKey>(selectedKeys);
   const existingMediaUrls = new Set(live.mediaAssets.map((m) => m.url));
   const validation = validateOriginalTemplate({
     existingAssetChecker: opts?.existingAssetChecker,
+    existingR2Checker: opts?.existingR2Checker,
     existingMediaUrls,
+    existingR2Urls: opts?.existingR2Urls,
   });
 
   const liveCatBlock = live.draftLayout.blocks.find((b) => b.type === 'categories');

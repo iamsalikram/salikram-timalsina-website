@@ -51,8 +51,28 @@ import {
   type BackupConflictSummary,
 } from '../../shared/cmsLogic';
 import { evaluateMaintenanceState, getDefaultMaintenanceConfig, isAnnouncementVisibleNow } from '../../shared/maintenance';
+import {
+  jobToHistoryEntry,
+  type HomeImportEntityType,
+  type HomeImportHistoryEntry,
+  type HomeImportItemRecord,
+  type HomeImportJob,
+  type HomeImportJobStatus,
+  type HomeImportMode,
+  type HomeImportStageKey,
+  type ImportSectionKey,
+  type TemplateValidationReport,
+} from '../../shared/homeImport';
 import { getServerConfig } from '../config';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
+
+function chunkArray<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
+}
 
 export class SqliteCmsRepository implements CmsRepository {
   private db: DatabaseSync;
@@ -89,6 +109,12 @@ export class SqliteCmsRepository implements CmsRepository {
       this.db.exec("ALTER TABLE ad_slots ADD COLUMN extra_json TEXT DEFAULT '{}'");
     } catch {
       // Column already exists
+    }
+
+    const migration4Path = path.resolve(process.cwd(), 'migrations/0004_home_import_jobs.sql');
+    if (fs.existsSync(migration4Path)) {
+      const sql4 = fs.readFileSync(migration4Path, 'utf8');
+      this.db.exec(sql4);
     }
 
     const existingSettings = this.db.prepare('SELECT key FROM site_settings WHERE key = ?').get('site_settings');
@@ -1258,12 +1284,12 @@ export class SqliteCmsRepository implements CmsRepository {
     const now = new Date().toISOString();
     const updated = { ...ad, updatedAt: now };
     const extraJson = JSON.stringify({
-      provider: updated.provider || '',
+      provider: updated.provider || undefined,
       startDate: updated.startDate || null,
       expiryDate: updated.expiryDate || null,
       alignment: updated.alignment || 'center',
-      backgroundColor: updated.backgroundColor || '',
-      spacingY: updated.spacingY || '',
+      backgroundColor: updated.backgroundColor || undefined,
+      spacingY: updated.spacingY || undefined,
     });
     this.db
       .prepare(
@@ -1475,7 +1501,21 @@ export class SqliteCmsRepository implements CmsRepository {
       title: string;
       scheduled_at: string;
     }[];
+
+    let unapprovedSampleIds = new Set<string>();
+    if (dueArticles.length > 0) {
+      try {
+        const pendingRows = this.db
+          .prepare("SELECT entity_id FROM home_import_items WHERE entity_type = 'articles' AND intended_status = 'scheduled' AND rolled_back = 0")
+          .all() as Array<{ entity_id: string }>;
+        unapprovedSampleIds = new Set(pendingRows.map((r) => String(r.entity_id)));
+      } catch {
+        unapprovedSampleIds = new Set();
+      }
+    }
+
     for (const art of dueArticles) {
+      if (unapprovedSampleIds.has(art.id)) continue;
       if (Date.parse(art.scheduled_at) <= nowMs) {
         const displayDate = new Date(nowMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Kathmandu' });
         this.db.prepare("UPDATE articles SET status = 'published', published_at = ?, updated_at = ? WHERE id = ?").run(displayDate, nowIso, art.id);
@@ -1847,7 +1887,11 @@ export class SqliteCmsRepository implements CmsRepository {
     return { safetyBackupId: safety.id, summary };
   }
 
-  async getHomeImportHistory(): Promise<import('../../shared/homeImport').HomeImportHistoryEntry[]> {
+  async getHomeImportHistory(): Promise<HomeImportHistoryEntry[]> {
+    const jobs = await this.listHomeImportJobs(40);
+    if (jobs.length > 0) {
+      return jobs.map(jobToHistoryEntry);
+    }
     const row = this.db
       .prepare('SELECT value_json FROM site_settings WHERE key = ?')
       .get('home_import_history') as { value_json?: string } | undefined;
@@ -1860,7 +1904,7 @@ export class SqliteCmsRepository implements CmsRepository {
     }
   }
 
-  async saveHomeImportHistory(entries: import('../../shared/homeImport').HomeImportHistoryEntry[]): Promise<void> {
+  async saveHomeImportHistory(entries: HomeImportHistoryEntry[]): Promise<void> {
     const now = new Date().toISOString();
     this.db
       .prepare(
@@ -1868,5 +1912,579 @@ export class SqliteCmsRepository implements CmsRepository {
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
       )
       .run('home_import_history', JSON.stringify(entries.slice(0, 40)), now);
+  }
+
+  private mapImportJobRow(r: Record<string, unknown>): HomeImportJob {
+    const safeJson = <T,>(raw: unknown, fallback: T): T => {
+      if (!raw || typeof raw !== 'string') return fallback;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return fallback;
+      }
+    };
+    return {
+      id: String(r.id),
+      templateId: String(r.template_id),
+      templateName: String(r.template_name),
+      mode: r.mode as HomeImportMode,
+      selectedKeys: safeJson<ImportSectionKey[]>(r.selected_keys_json, []),
+      status: r.status as HomeImportJobStatus,
+      currentStage: r.current_stage as HomeImportStageKey,
+      stages: safeJson<HomeImportStageKey[]>(r.stages_json, []),
+      completedStages: safeJson<HomeImportStageKey[]>(r.completed_stages_json, []),
+      safetyBackupId: r.safety_backup_id ? String(r.safety_backup_id) : null,
+      draftOnly: Boolean(r.draft_only),
+      note: r.note ? String(r.note) : undefined,
+      importedByEmail: String(r.imported_by_email),
+      importedByName: String(r.imported_by_name),
+      createdCounts: safeJson<Record<string, number>>(r.created_counts_json, {}),
+      updatedCounts: safeJson<Record<string, number>>(r.updated_counts_json, {}),
+      skippedCounts: safeJson<Record<string, number>>(r.skipped_counts_json, {}),
+      createdIds: safeJson<Record<string, string[]>>(r.created_ids_json, {}),
+      warnings: safeJson<string[]>(r.warnings_json, []),
+      validation: safeJson<TemplateValidationReport | null>(r.validation_json, null),
+      errorMessage: r.error_message ? String(r.error_message) : null,
+      publishedAt: r.published_at ? String(r.published_at) : null,
+      rolledBackAt: r.rolled_back_at ? String(r.rolled_back_at) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  async createHomeImportJob(job: HomeImportJob): Promise<HomeImportJob> {
+    this.db
+      .prepare(
+        `INSERT INTO home_import_jobs (
+          id, template_id, template_name, mode, selected_keys_json, status, current_stage,
+          stages_json, completed_stages_json, safety_backup_id, draft_only, note,
+          imported_by_email, imported_by_name, created_counts_json, updated_counts_json,
+          skipped_counts_json, created_ids_json, warnings_json, validation_json,
+          error_message, published_at, rolled_back_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        job.id,
+        job.templateId,
+        job.templateName,
+        job.mode,
+        JSON.stringify(job.selectedKeys || []),
+        job.status,
+        job.currentStage,
+        JSON.stringify(job.stages || []),
+        JSON.stringify(job.completedStages || []),
+        job.safetyBackupId ?? null,
+        job.draftOnly ? 1 : 0,
+        job.note ?? null,
+        job.importedByEmail,
+        job.importedByName,
+        JSON.stringify(job.createdCounts || {}),
+        JSON.stringify(job.updatedCounts || {}),
+        JSON.stringify(job.skippedCounts || {}),
+        JSON.stringify(job.createdIds || {}),
+        JSON.stringify(job.warnings || []),
+        job.validation ? JSON.stringify(job.validation) : null,
+        job.errorMessage ?? null,
+        job.publishedAt ?? null,
+        job.rolledBackAt ?? null,
+        job.createdAt,
+        job.updatedAt
+      );
+    return job;
+  }
+
+  async getHomeImportJob(id: string): Promise<HomeImportJob | null> {
+    const row = this.db.prepare('SELECT * FROM home_import_jobs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapImportJobRow(row) : null;
+  }
+
+  async listHomeImportJobs(limit = 40): Promise<HomeImportJob[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM home_import_jobs ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => this.mapImportJobRow(r));
+  }
+
+  async updateHomeImportJob(job: HomeImportJob): Promise<HomeImportJob> {
+    const updated = { ...job, updatedAt: new Date().toISOString() };
+    this.db
+      .prepare(
+        `UPDATE home_import_jobs SET
+          status = ?, current_stage = ?, stages_json = ?, completed_stages_json = ?,
+          safety_backup_id = ?, note = ?, created_counts_json = ?, updated_counts_json = ?,
+          skipped_counts_json = ?, created_ids_json = ?, warnings_json = ?, validation_json = ?,
+          error_message = ?, published_at = ?, rolled_back_at = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        updated.status,
+        updated.currentStage,
+        JSON.stringify(updated.stages || []),
+        JSON.stringify(updated.completedStages || []),
+        updated.safetyBackupId ?? null,
+        updated.note ?? null,
+        JSON.stringify(updated.createdCounts || {}),
+        JSON.stringify(updated.updatedCounts || {}),
+        JSON.stringify(updated.skippedCounts || {}),
+        JSON.stringify(updated.createdIds || {}),
+        JSON.stringify(updated.warnings || []),
+        updated.validation ? JSON.stringify(updated.validation) : null,
+        updated.errorMessage ?? null,
+        updated.publishedAt ?? null,
+        updated.rolledBackAt ?? null,
+        updated.updatedAt,
+        updated.id
+      );
+    return updated;
+  }
+
+  async upsertHomeImportItemsBatch(items: HomeImportItemRecord[]): Promise<void> {
+    if (!items.length) return;
+    const stmt = this.db.prepare(
+      `INSERT INTO home_import_items (
+        id, job_id, entity_type, entity_id, operation, intended_status,
+        intended_active, intended_enabled, intended_scheduled_at, intended_published_at,
+        before_json, after_json, before_hash, after_hash, rolled_back, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        operation=excluded.operation,
+        intended_status=excluded.intended_status,
+        intended_active=excluded.intended_active,
+        intended_enabled=excluded.intended_enabled,
+        intended_scheduled_at=excluded.intended_scheduled_at,
+        intended_published_at=excluded.intended_published_at,
+        after_json=excluded.after_json,
+        after_hash=excluded.after_hash,
+        rolled_back=excluded.rolled_back`
+    );
+    for (const it of items) {
+      stmt.run(
+        it.id,
+        it.jobId,
+        it.entityType,
+        it.entityId,
+        it.operation,
+        it.intendedStatus ?? null,
+        it.intendedActive === null || it.intendedActive === undefined ? null : it.intendedActive ? 1 : 0,
+        it.intendedEnabled === null || it.intendedEnabled === undefined ? null : it.intendedEnabled ? 1 : 0,
+        it.intendedScheduledAt ?? null,
+        it.intendedPublishedAt ?? null,
+        it.beforeJson ?? null,
+        it.afterJson,
+        it.beforeHash ?? null,
+        it.afterHash,
+        it.rolledBack ? 1 : 0,
+        it.createdAt
+      );
+    }
+  }
+
+  async listHomeImportItems(
+    jobId: string,
+    opts?: { onlyPendingRollback?: boolean; entityTypes?: HomeImportEntityType[] }
+  ): Promise<HomeImportItemRecord[]> {
+    const clauses: string[] = ['job_id = ?'];
+    const params: (string | number)[] = [jobId];
+    if (opts?.onlyPendingRollback) {
+      clauses.push('rolled_back = 0');
+    }
+    if (opts?.entityTypes && opts.entityTypes.length > 0) {
+      clauses.push(`entity_type IN (${opts.entityTypes.map(() => '?').join(', ')})`);
+      params.push(...opts.entityTypes);
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM home_import_items WHERE ${clauses.join(' AND ')} ORDER BY rowid ASC`)
+      .all(...params) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      jobId: String(r.job_id),
+      entityType: r.entity_type as HomeImportEntityType,
+      entityId: String(r.entity_id),
+      operation: r.operation as 'created' | 'updated',
+      intendedStatus: r.intended_status ? String(r.intended_status) : null,
+      intendedActive: r.intended_active === null || r.intended_active === undefined ? null : Boolean(r.intended_active),
+      intendedEnabled: r.intended_enabled === null || r.intended_enabled === undefined ? null : Boolean(r.intended_enabled),
+      intendedScheduledAt: r.intended_scheduled_at ? String(r.intended_scheduled_at) : null,
+      intendedPublishedAt: r.intended_published_at ? String(r.intended_published_at) : null,
+      beforeJson: r.before_json ? String(r.before_json) : null,
+      afterJson: String(r.after_json),
+      beforeHash: r.before_hash ? String(r.before_hash) : null,
+      afterHash: String(r.after_hash),
+      rolledBack: Boolean(r.rolled_back),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async markHomeImportItemsRolledBack(itemIds: string[]): Promise<void> {
+    if (!itemIds.length) return;
+    for (const chunk of chunkArray(itemIds, 60)) {
+      const ph = chunk.map(() => '?').join(', ');
+      this.db.prepare(`UPDATE home_import_items SET rolled_back = 1 WHERE id IN (${ph})`).run(...chunk);
+    }
+  }
+
+  async clearPendingScheduledApprovalFlag(articleIds: string[]): Promise<void> {
+    if (!articleIds.length) return;
+    for (const chunk of chunkArray(articleIds, 60)) {
+      const ph = chunk.map(() => '?').join(', ');
+      this.db
+        .prepare(
+          `UPDATE home_import_items SET intended_status = 'scheduled_approved' WHERE entity_type = 'articles' AND intended_status = 'scheduled' AND entity_id IN (${ph})`
+        )
+        .run(...chunk);
+    }
+  }
+
+  async listGalleryPhotos(): Promise<GalleryPhotoRecord[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM gallery_photos ORDER BY sort_order ASC, created_at ASC')
+      .all() as Record<string, unknown>[];
+    return rows.map((p) => ({
+      id: String(p.id),
+      albumId: String(p.album_id),
+      title: String(p.title),
+      caption: p.caption ? String(p.caption) : undefined,
+      altText: String(p.alt_text),
+      imageUrl: String(p.image_url),
+      cropMode: String(p.crop_mode || 'cover'),
+      sortOrder: Number(p.sort_order || 0),
+      createdAt: String(p.created_at),
+    }));
+  }
+
+  async upsertArticlesBatch(articles: ArticleRecord[]): Promise<void> {
+    for (const a of articles) {
+      await this.upsertArticle(a);
+    }
+  }
+
+  async upsertPagesBatch(pages: PageRecord[]): Promise<void> {
+    for (const p of pages) {
+      await this.upsertPage(p);
+    }
+  }
+
+  async upsertVideosBatch(videos: VideoRecord[]): Promise<void> {
+    for (const v of videos) {
+      await this.upsertVideo(v);
+    }
+  }
+
+  async upsertGalleryAlbumsBatch(albums: GalleryAlbumRecord[]): Promise<void> {
+    for (const al of albums) {
+      await this.upsertGalleryAlbum(al);
+    }
+  }
+
+  async upsertGalleryPhotosBatch(photos: GalleryPhotoRecord[]): Promise<void> {
+    for (const ph of photos) {
+      await this.upsertGalleryPhoto(ph);
+    }
+  }
+
+  async upsertDocumentsBatch(docs: DocumentRecord[]): Promise<void> {
+    for (const d of docs) {
+      await this.upsertDocument(d);
+    }
+  }
+
+  async upsertAnnouncementsBatch(announcements: AnnouncementRecord[]): Promise<void> {
+    for (const a of announcements) {
+      await this.upsertAnnouncement(a);
+    }
+  }
+
+  async upsertMediaBatch(media: MediaAssetRecord[]): Promise<void> {
+    for (const m of media) {
+      await this.upsertMedia(m);
+    }
+  }
+
+  async upsertAdSlotsBatch(adSlots: AdSlotRecord[]): Promise<void> {
+    for (const ad of adSlots) {
+      await this.upsertAdSlot(ad);
+    }
+  }
+
+  async promoteImportedItemsBatch(params: {
+    articlePublishIds?: string[];
+    articlePublishes?: Array<{ id: string; publishedAt: string }>;
+    articlePublishDisplayDate: string;
+    articleSchedules: Array<{ id: string; scheduledAt: string; publishedAt?: string | null }>;
+    videoIds: string[];
+    albumIds: string[];
+    documentIds: string[];
+    pageIds: string[];
+    announcementActivateIds: string[];
+    adSlotEnableIds: string[];
+  }): Promise<number> {
+    const now = new Date().toISOString();
+    let total = 0;
+
+    if (params.articlePublishes && params.articlePublishes.length > 0) {
+      for (const batch of chunkArray(params.articlePublishes, 25)) {
+        const whenClauses = batch.map(() => 'WHEN ? THEN ?').join(' ');
+        const ph = batch.map(() => '?').join(', ');
+        const bindParams: (string | number)[] = [];
+        for (const item of batch) bindParams.push(item.id, item.publishedAt);
+        const ids = batch.map((b) => b.id);
+        const res = this.db
+          .prepare(
+            `UPDATE articles SET status = 'published', published_at = CASE id ${whenClauses} ELSE COALESCE(published_at, ?) END, updated_at = ? WHERE id IN (${ph}) AND status = 'draft'`
+          )
+          .run(...bindParams, params.articlePublishDisplayDate, now, ...ids);
+        total += Number(res.changes || 0);
+      }
+    } else if (params.articlePublishIds && params.articlePublishIds.length > 0) {
+      for (const batch of chunkArray(params.articlePublishIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db
+          .prepare(`UPDATE articles SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ? WHERE id IN (${ph}) AND status = 'draft'`)
+          .run(params.articlePublishDisplayDate, now, ...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    for (const sched of params.articleSchedules) {
+      const res = this.db
+        .prepare(`UPDATE articles SET status = 'scheduled', scheduled_at = ?, published_at = ?, updated_at = ? WHERE id = ? AND status = 'draft'`)
+        .run(sched.scheduledAt, sched.publishedAt ?? null, now, sched.id);
+      total += Number(res.changes || 0);
+    }
+
+    if (params.videoIds.length > 0) {
+      for (const batch of chunkArray(params.videoIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE videos SET status = 'published' WHERE id IN (${ph}) AND status = 'draft'`).run(...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    if (params.albumIds.length > 0) {
+      for (const batch of chunkArray(params.albumIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE gallery_albums SET status = 'published' WHERE id IN (${ph}) AND status = 'draft'`).run(...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    if (params.documentIds.length > 0) {
+      for (const batch of chunkArray(params.documentIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE documents SET status = 'published' WHERE id IN (${ph}) AND status = 'draft'`).run(...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    if (params.pageIds.length > 0) {
+      for (const batch of chunkArray(params.pageIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE pages SET status = 'published', updated_at = ? WHERE id IN (${ph}) AND status = 'draft'`).run(now, ...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    if (params.announcementActivateIds.length > 0) {
+      for (const batch of chunkArray(params.announcementActivateIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE announcements SET active = 1 WHERE id IN (${ph}) AND active = 0`).run(...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    if (params.adSlotEnableIds.length > 0) {
+      for (const batch of chunkArray(params.adSlotEnableIds, 50)) {
+        const ph = batch.map(() => '?').join(', ');
+        const res = this.db.prepare(`UPDATE ad_slots SET enabled = 1, updated_at = ? WHERE id IN (${ph}) AND enabled = 0`).run(now, ...batch);
+        total += Number(res.changes || 0);
+      }
+    }
+
+    return total;
+  }
+
+  async getRecordsByIds(entityType: HomeImportEntityType, ids: string[]): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    if (!ids.length) return out;
+
+    if (entityType === 'settings') {
+      out['site_settings'] = await this.getSiteSettings();
+      return out;
+    }
+    if (entityType === 'home_draft') {
+      out['home-draft-current'] = await this.getDraftHomeLayout();
+      return out;
+    }
+    if (entityType === 'home_published') {
+      out['home-published-current'] = await this.getPublishedHomeLayout();
+      return out;
+    }
+
+    const batchIds = Array.from(new Set(ids)).slice(0, 80);
+    const ph = batchIds.map(() => '?').join(', ');
+
+    if (entityType === 'articles') {
+      const rows = this.db.prepare(`SELECT * FROM articles WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const mapped = this.mapArticleRow(r);
+        out[mapped.id] = mapped;
+      }
+      return out;
+    }
+    if (entityType === 'pages') {
+      const rows = this.db.prepare(`SELECT * FROM pages WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const mapped = this.mapPageRow(r);
+        out[mapped.id] = mapped;
+      }
+      return out;
+    }
+    if (entityType === 'videos') {
+      const rows = this.db.prepare(`SELECT * FROM videos WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const mapped = this.mapVideoRow(r);
+        out[mapped.id] = mapped;
+      }
+      return out;
+    }
+    if (entityType === 'gallery_albums') {
+      const rows = this.db.prepare(`SELECT * FROM gallery_albums WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const id = String(r.id);
+        out[id] = {
+          id,
+          slug: String(r.slug),
+          title: String(r.title),
+          description: String(r.description),
+          category: String(r.category),
+          coverImage: String(r.cover_image),
+          status: r.status as GalleryAlbumRecord['status'],
+          publishedAt: String(r.published_at),
+          createdAt: String(r.created_at),
+        };
+      }
+      return out;
+    }
+    if (entityType === 'gallery_photos') {
+      const rows = this.db.prepare(`SELECT * FROM gallery_photos WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const p of rows) {
+        const id = String(p.id);
+        out[id] = {
+          id,
+          albumId: String(p.album_id),
+          title: String(p.title),
+          caption: p.caption ? String(p.caption) : undefined,
+          altText: String(p.alt_text),
+          imageUrl: String(p.image_url),
+          cropMode: String(p.crop_mode || 'cover'),
+          sortOrder: Number(p.sort_order || 0),
+          createdAt: String(p.created_at),
+        };
+      }
+      return out;
+    }
+    if (entityType === 'documents') {
+      const rows = this.db.prepare(`SELECT * FROM documents WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const mapped = this.mapDocRow(r);
+        out[mapped.id] = mapped;
+      }
+      return out;
+    }
+    if (entityType === 'announcements') {
+      const rows = this.db.prepare(`SELECT * FROM announcements WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const id = String(r.id);
+        out[id] = {
+          id,
+          text: String(r.text),
+          label: String(r.label),
+          href: String(r.href),
+          pinned: Boolean(r.pinned),
+          priority: Number(r.priority),
+          active: Boolean(r.active),
+          startsAt: r.starts_at ? String(r.starts_at) : null,
+          endsAt: r.ends_at ? String(r.ends_at) : null,
+          createdAt: String(r.created_at),
+        };
+      }
+      return out;
+    }
+    if (entityType === 'media') {
+      const rows = this.db.prepare(`SELECT * FROM media_assets WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const id = String(r.id);
+        out[id] = {
+          id,
+          folder: String(r.folder),
+          fileName: String(r.file_name),
+          mimeType: String(r.mime_type),
+          sizeBytes: Number(r.size_bytes),
+          url: String(r.url),
+          altText: r.alt_text ? String(r.alt_text) : undefined,
+          caption: r.caption ? String(r.caption) : undefined,
+          width: r.width ? Number(r.width) : undefined,
+          height: r.height ? Number(r.height) : undefined,
+          createdAt: String(r.created_at),
+        };
+      }
+      return out;
+    }
+    if (entityType === 'ad_slots') {
+      const rows = this.db.prepare(`SELECT * FROM ad_slots WHERE id IN (${ph})`).all(...batchIds) as Record<string, unknown>[];
+      for (const r of rows) {
+        const id = String(r.id);
+        let extra: Partial<AdSlotRecord> = {};
+        try {
+          if (r.extra_json) extra = JSON.parse(String(r.extra_json)) as Partial<AdSlotRecord>;
+        } catch {
+          extra = {};
+        }
+        out[id] = {
+          id,
+          slotKey: String(r.slot_key),
+          name: String(r.name),
+          recommendedSize: String(r.recommended_size),
+          enabled: Boolean(r.enabled),
+          mode: r.mode as AdSlotRecord['mode'],
+          provider: extra.provider,
+          customImageUrl: r.custom_image_url ? String(r.custom_image_url) : undefined,
+          customLinkUrl: r.custom_link_url ? String(r.custom_link_url) : undefined,
+          customLabel: r.custom_label ? String(r.custom_label) : undefined,
+          startDate: extra.startDate ?? null,
+          expiryDate: extra.expiryDate ?? null,
+          alignment: extra.alignment || 'center',
+          backgroundColor: extra.backgroundColor,
+          spacingY: extra.spacingY,
+          impressions: Number(r.impressions || 0),
+          clicks: Number(r.clicks || 0),
+          devices: JSON.parse(String(r.devices_json || '["desktop","tablet","mobile"]')) as string[],
+          updatedAt: String(r.updated_at),
+        };
+      }
+      return out;
+    }
+    return out;
+  }
+
+  async deleteRecordsByIds(entityType: HomeImportEntityType, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const tableMap: Partial<Record<HomeImportEntityType, string>> = {
+      articles: 'articles',
+      pages: 'pages',
+      videos: 'videos',
+      gallery_albums: 'gallery_albums',
+      gallery_photos: 'gallery_photos',
+      documents: 'documents',
+      announcements: 'announcements',
+      media: 'media_assets',
+      ad_slots: 'ad_slots',
+    };
+    const tableName = tableMap[entityType];
+    if (!tableName) return;
+    for (const chunk of chunkArray(ids, 60)) {
+      const ph = chunk.map(() => '?').join(', ');
+      this.db.prepare(`DELETE FROM ${tableName} WHERE id IN (${ph})`).run(...chunk);
+    }
   }
 }

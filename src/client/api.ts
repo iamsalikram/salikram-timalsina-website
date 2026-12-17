@@ -27,10 +27,15 @@ import type {
   HomeImportExecuteRequest,
   HomeImportExecuteResult,
   HomeImportHistoryEntry,
+  HomeImportJob,
   HomeImportMode,
+  HomeImportRollbackStepResponse,
+  HomeImportStepResponse,
   HomeTemplateMeta,
   ImportComparisonReport,
   ImportSectionKey,
+  RollbackConflictResolution,
+  RollbackInspectionReport,
   TemplateValidationReport,
 } from '../shared/homeImport';
 
@@ -288,12 +293,40 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    startHomeImport: (payload: HomeImportExecuteRequest) =>
+      req<{ ok: boolean; job: HomeImportJob; importEntry: HomeImportHistoryEntry; progressPercent: number }>(
+        '/api/admin/home/import/start',
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    stepHomeImport: (jobId: string) =>
+      req<HomeImportStepResponse>('/api/admin/home/import/step', {
+        method: 'POST',
+        body: JSON.stringify({ jobId }),
+      }),
+    cancelHomeImport: (jobId: string) =>
+      req<{
+        ok: boolean;
+        done: boolean;
+        remainingItems: number;
+        job: HomeImportJob;
+        importEntry: HomeImportHistoryEntry;
+      }>('/api/admin/home/import/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ jobId }),
+      }),
+    getHomeImportJob: (jobId: string) =>
+      req<{ job: HomeImportJob }>(`/api/admin/home/import/jobs/${encodeURIComponent(jobId)}`),
+    approveScheduledSampleContent: (payload: { articleIds: string[]; publishNow?: boolean }) =>
+      req<{ ok: boolean; approvedCount: number }>('/api/admin/home/import/approve-scheduled', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
     executeHomeImport: (payload: HomeImportExecuteRequest) =>
       req<HomeImportExecuteResult>('/api/admin/home/import/execute', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    publishImportedHome: (payload?: { importId?: string; note?: string }) =>
+    publishImportedHome: (payload?: { importId?: string; note?: string; approveScheduledIds?: string[] }) =>
       req<{
         ok: boolean;
         publishedLayout: HomeLayoutDocument;
@@ -305,7 +338,20 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         body: JSON.stringify(payload || {}),
       }),
     listHomeImportHistory: () => req<{ history: HomeImportHistoryEntry[] }>('/api/admin/home/import/history'),
-    rollbackHomeImport: (importId: string) =>
+    inspectHomeImportRollback: (jobId: string) =>
+      req<RollbackInspectionReport>('/api/admin/home/import/rollback/inspect', {
+        method: 'POST',
+        body: JSON.stringify({ jobId }),
+      }),
+    stepHomeImportRollback: (payload: {
+      jobId: string;
+      conflictResolutions?: Record<string, RollbackConflictResolution>;
+    }) =>
+      req<HomeImportRollbackStepResponse>('/api/admin/home/import/rollback/step', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    rollbackHomeImport: (importId: string, conflictResolutions?: Record<string, RollbackConflictResolution>) =>
       req<{
         ok: boolean;
         importEntry: HomeImportHistoryEntry;
@@ -314,7 +360,7 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         settings: SiteSettings;
       }>('/api/admin/home/import/rollback', {
         method: 'POST',
-        body: JSON.stringify({ importId }),
+        body: JSON.stringify({ importId, conflictResolutions }),
       }),
 
     listArticles: () => req<ArticleRecord[]>('/api/admin/articles'),

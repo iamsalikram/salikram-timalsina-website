@@ -41,15 +41,28 @@ import type {
 import { D1CmsAdapter, type D1DatabaseLike } from './db/d1Adapter';
 import type { CmsRepository } from './db/repository';
 import {
+  approveScheduledSampleContent,
+  cancelHomeTemplateImportStep,
   executeHomeTemplateImport,
   getOriginalTemplateLivePreview,
+  inspectHomeImportRollback,
   listAvailableHomeTemplates,
   previewHomeTemplateImport,
   publishImportedHomeAndContent,
   rollbackHomeTemplateImport,
+  startHomeTemplateImport,
+  stepHomeImportRollback,
+  stepHomeTemplateImport,
   validateHomeTemplate,
+  type ValidateTemplateOptions,
 } from './homeImportService';
-import type { HomeImportExecuteRequest, HomeImportMode, ImportSectionKey } from '../shared/homeImport';
+import {
+  getOriginalWebsiteTemplateBundle,
+  type HomeImportExecuteRequest,
+  type HomeImportMode,
+  type ImportSectionKey,
+  type RollbackConflictResolution,
+} from '../shared/homeImport';
 
 export interface R2ObjectBodyLike {
   body: ReadableStream<Uint8Array>;
@@ -63,6 +76,7 @@ export interface R2ObjectBodyLike {
 }
 
 export interface R2BucketLike {
+  head?(key: string): Promise<{ size: number; etag?: string; httpMetadata?: { contentType?: string } } | null>;
   get(
     key: string,
     options?: {
@@ -1066,6 +1080,91 @@ async function handleAdminApi(
       })
     );
   }
+  const resolveWorkerTemplateValidationOpts = async (): Promise<ValidateTemplateOptions> => {
+    const bundle = getOriginalWebsiteTemplateBundle({ draftStatus: false });
+    const urls = new Set<string>();
+    for (const b of bundle.homeLayout.blocks) {
+      for (const k of ['portraitImage', 'backgroundImage', 'imageOverride']) {
+        const val = b.content?.[k];
+        if (typeof val === 'string' && val.trim()) urls.add(val.trim());
+      }
+    }
+    for (const a of bundle.articles) if (a.coverImage) urls.add(a.coverImage);
+    for (const v of bundle.videos) if (v.thumbnailUrl) urls.add(v.thumbnailUrl);
+    for (const al of bundle.albums) if (al.coverImage) urls.add(al.coverImage);
+    for (const ph of bundle.photos) if (ph.imageUrl) urls.add(ph.imageUrl);
+    for (const d of bundle.documents) if (d.fileUrl) urls.add(d.fileUrl);
+
+    const localUrls = Array.from(urls).filter((u) => u.startsWith('/'));
+    const mediaDomain = env.MEDIA_DOMAIN || 'media.salikramtimalsina.com.np';
+
+    const existingR2Urls = new Set<string>();
+    if (env.MEDIA_BUCKET) {
+      await Promise.all(
+        Array.from(urls).map(async (u) => {
+          const candidates: string[] = [];
+          if (u.startsWith(`https://${mediaDomain}/`)) {
+            candidates.push(u.slice(`https://${mediaDomain}/`.length));
+          } else if (u.startsWith('/media/')) {
+            candidates.push(u.slice('/media/'.length));
+          } else if (u.startsWith('/')) {
+            candidates.push(u.replace(/^\/+/, ''));
+          }
+          for (const key of candidates) {
+            if (!key) continue;
+            try {
+              if (env.MEDIA_BUCKET!.head) {
+                const meta = await env.MEDIA_BUCKET!.head(key);
+                if (meta) {
+                  existingR2Urls.add(u);
+                  return;
+                }
+              } else {
+                const obj = await env.MEDIA_BUCKET!.get(key);
+                if (obj) {
+                  await obj.body?.cancel?.().catch(() => {});
+                  existingR2Urls.add(u);
+                  return;
+                }
+              }
+            } catch {
+              // R2 key missing or inaccessible
+            }
+          }
+        })
+      );
+    }
+
+    let existingAssetChecker: ((assetPath: string) => boolean) | undefined;
+    if (env.ASSETS) {
+      const existingStatic = new Set<string>();
+      await Promise.all(
+        localUrls.map(async (u) => {
+          try {
+            const headRes = await env.ASSETS!.fetch(new Request(new URL(u, request.url), { method: 'HEAD' }));
+            if (headRes.ok) {
+              existingStatic.add(u);
+              return;
+            }
+            if (headRes.status === 405) {
+              const getRes = await env.ASSETS!.fetch(new Request(new URL(u, request.url), { method: 'GET' }));
+              await getRes.body?.cancel?.().catch(() => {});
+              if (getRes.ok) existingStatic.add(u);
+            }
+          } catch {
+            // Asset absent
+          }
+        })
+      );
+      existingAssetChecker = (p: string) => existingStatic.has(p);
+    }
+
+    return {
+      existingAssetChecker,
+      existingR2Urls,
+    };
+  };
+
   if (pathname === '/api/admin/home/templates' && method === 'GET') {
     return send({ templates: listAvailableHomeTemplates() });
   }
@@ -1075,7 +1174,8 @@ async function handleAdminApi(
   if (pathname === '/api/admin/home/import/validate' && method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as { templateId?: string };
     try {
-      return send(await validateHomeTemplate(repo, body.templateId));
+      const opts = await resolveWorkerTemplateValidationOpts();
+      return send(await validateHomeTemplate(repo, body.templateId, opts));
     } catch (err) {
       return send({ error: (err as Error).message }, 400);
     }
@@ -1087,7 +1187,69 @@ async function handleAdminApi(
       selectedKeys?: ImportSectionKey[];
     };
     try {
-      return send(await previewHomeTemplateImport(repo, body));
+      const opts = await resolveWorkerTemplateValidationOpts();
+      return send(await previewHomeTemplateImport(repo, { ...body, ...opts }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/start' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can start template imports.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as HomeImportExecuteRequest;
+    try {
+      return send(await startHomeTemplateImport(repo, body, { email: user.email, name: user.name }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/step' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can run template import stages.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { jobId?: string };
+    if (!body.jobId) return send({ error: 'jobId is required.' }, 400);
+    try {
+      const existing = await repo.getHomeImportJob(body.jobId);
+      const nextUncompleted = existing?.stages.find((s) => !existing.completedStages.includes(s));
+      const opts = nextUncompleted === 'validating' ? await resolveWorkerTemplateValidationOpts() : undefined;
+      return send(await stepHomeTemplateImport(repo, body.jobId, { email: user.email, name: user.name }, opts));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/cancel' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can cancel template imports.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { jobId?: string };
+    if (!body.jobId) return send({ error: 'jobId is required.' }, 400);
+    try {
+      return send(await cancelHomeTemplateImportStep(repo, body.jobId, { email: user.email, name: user.name }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname.startsWith('/api/admin/home/import/jobs/') && method === 'GET') {
+    const jobId = decodeURIComponent(pathname.slice('/api/admin/home/import/jobs/'.length));
+    const job = await repo.getHomeImportJob(jobId);
+    if (!job) return send({ error: 'Import job not found.' }, 404);
+    return send({ job });
+  }
+  if (pathname === '/api/admin/home/import/approve-scheduled' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can approve sample scheduled content.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { articleIds?: string[]; publishNow?: boolean };
+    try {
+      return send(
+        await approveScheduledSampleContent(
+          repo,
+          { articleIds: body.articleIds || [], publishNow: body.publishNow },
+          { email: user.email, name: user.name }
+        )
+      );
     } catch (err) {
       return send({ error: (err as Error).message }, 400);
     }
@@ -1098,7 +1260,8 @@ async function handleAdminApi(
     }
     const body = (await request.json().catch(() => ({}))) as HomeImportExecuteRequest;
     try {
-      return send(await executeHomeTemplateImport(repo, body, { email: user.email, name: user.name }));
+      const opts = await resolveWorkerTemplateValidationOpts();
+      return send(await executeHomeTemplateImport(repo, body, { email: user.email, name: user.name }, opts));
     } catch (err) {
       return send({ error: (err as Error).message }, 400);
     }
@@ -1107,7 +1270,11 @@ async function handleAdminApi(
     if (user.role !== 'owner') {
       return send({ error: 'Only website owners can publish imported website content.' }, 403);
     }
-    const body = (await request.json().catch(() => ({}))) as { importId?: string; note?: string };
+    const body = (await request.json().catch(() => ({}))) as {
+      importId?: string;
+      note?: string;
+      approveScheduledIds?: string[];
+    };
     try {
       return send(await publishImportedHomeAndContent(repo, body, { email: user.email, name: user.name }));
     } catch (err) {
@@ -1117,14 +1284,55 @@ async function handleAdminApi(
   if (pathname === '/api/admin/home/import/history' && method === 'GET') {
     return send({ history: await repo.getHomeImportHistory() });
   }
+  if (pathname === '/api/admin/home/import/rollback/inspect' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can inspect template import rollbacks.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { importId?: string; jobId?: string };
+    const id = body.jobId || body.importId;
+    if (!id) return send({ error: 'jobId or importId is required.' }, 400);
+    try {
+      return send(await inspectHomeImportRollback(repo, id));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/rollback/step' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can roll back template imports.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      importId?: string;
+      jobId?: string;
+      conflictResolutions?: Record<string, RollbackConflictResolution>;
+    };
+    const id = body.jobId || body.importId;
+    if (!id) return send({ error: 'jobId or importId is required.' }, 400);
+    try {
+      return send(
+        await stepHomeImportRollback(
+          repo,
+          { jobId: id, conflictResolutions: body.conflictResolutions },
+          { email: user.email, name: user.name }
+        )
+      );
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
   if (pathname === '/api/admin/home/import/rollback' && method === 'POST') {
     if (user.role !== 'owner') {
       return send({ error: 'Only website owners can roll back template imports.' }, 403);
     }
-    const body = (await request.json().catch(() => ({}))) as { importId?: string };
+    const body = (await request.json().catch(() => ({}))) as {
+      importId?: string;
+      conflictResolutions?: Record<string, RollbackConflictResolution>;
+    };
     if (!body.importId) return send({ error: 'importId is required.' }, 400);
     try {
-      return send(await rollbackHomeTemplateImport(repo, body.importId, { email: user.email, name: user.name }));
+      return send(
+        await rollbackHomeTemplateImport(repo, body.importId, { email: user.email, name: user.name }, body.conflictResolutions)
+      );
     } catch (err) {
       return send({ error: (err as Error).message }, 400);
     }

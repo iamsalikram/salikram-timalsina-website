@@ -1,14 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Eye,
+  FileText,
+  Film,
   GitCompare,
   History,
+  Image as ImageIcon,
   Info,
   Layers,
+  Loader2,
   Monitor,
   Moon,
+  Play,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -22,14 +27,18 @@ import {
   ALL_IMPORT_SECTION_KEYS,
   DEFAULT_MISSING_CONTENT_KEYS,
   HOME_IMPORT_OPTIONS,
+  HOME_IMPORT_STAGE_DEFINITIONS,
   ORIGINAL_TEMPLATE_ID,
   ORIGINAL_TEMPLATE_META,
   type HomeImportExecuteResult,
   type HomeImportHistoryEntry,
+  type HomeImportJob,
   type HomeImportMode,
   type HomeTemplateMeta,
   type ImportComparisonReport,
   type ImportSectionKey,
+  type RollbackConflictResolution,
+  type RollbackInspectionReport,
 } from '../../shared/homeImport';
 import type { HomeLayoutDocument } from '../../shared/types';
 import { createAdminClient, type PublicBootstrapData } from '../api';
@@ -108,19 +117,34 @@ export function HomeTemplatesImportTab({
   const [history, setHistory] = useState<HomeImportHistoryEntry[]>([]);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [runningImport, setRunningImport] = useState(false);
+  const [cancellingImport, setCancellingImport] = useState(false);
+  const [activeJob, setActiveJob] = useState<HomeImportJob | null>(null);
+  const [jobProgressPercent, setJobProgressPercent] = useState(0);
+  const [activeStageLabel, setActiveStageLabel] = useState<string>('');
   const [publishingImport, setPublishingImport] = useState(false);
-  const [rollingBackId, setRollingBackId] = useState<string | null>(null);
+  const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
+  const [approveScheduledSample, setApproveScheduledSample] = useState(false);
+  const [showMediaMatrix, setShowMediaMatrix] = useState(false);
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<HomeImportExecuteResult | null>(null);
   const [confirmExecute, setConfirmExecute] = useState<'draft' | 'apply' | null>(null);
-  const [confirmRollbackId, setConfirmRollbackId] = useState<string | null>(null);
   const [importNote, setImportNote] = useState('Restore missing homepage content from Original AI Studio Website');
+
+  // Non-destructive per-import rollback inspection modal state
+  const [inspectingRollbackId, setInspectingRollbackId] = useState<string | null>(null);
+  const [rollbackInspection, setRollbackInspection] = useState<RollbackInspectionReport | null>(null);
+  const [conflictResolutions, setConflictResolutions] = useState<Record<string, RollbackConflictResolution>>({});
+  const [runningRollback, setRunningRollback] = useState(false);
+  const [rollbackProgressText, setRollbackProgressText] = useState<string | null>(null);
 
   // Full interactive live template preview modal state
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState<PublicBootstrapData | null>(null);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+
+  const cancelRequestedRef = useRef(false);
 
   const loadComparisonAndHistory = useCallback(async () => {
     if (!client) return;
@@ -138,13 +162,25 @@ export function HomeTemplatesImportTab({
       ]);
       if (tplRes.templates[0]) setTemplateMeta(tplRes.templates[0]);
       setComparison(cmpRes);
-      setHistory(histRes.history || []);
+      const list = histRes.history || [];
+      setHistory(list);
+
+      const resumable = list.find((h) => h.status === 'running' || h.status === 'failed');
+      if (resumable && (!activeJob || activeJob.id === resumable.id)) {
+        const jobRes = await client.getHomeImportJob(resumable.id).catch(() => null);
+        if (jobRes?.job) {
+          setActiveJob(jobRes.job);
+          setJobProgressPercent(
+            Math.round((jobRes.job.completedStages.length / Math.max(1, jobRes.job.stages.length)) * 100)
+          );
+        }
+      }
     } catch (e) {
       setErrorMsg((e as Error).message || 'Unable to load template comparison');
     } finally {
       setLoadingPreview(false);
     }
-  }, [client, importMode, selectedKeys]);
+  }, [client, importMode, selectedKeys, activeJob?.id]);
 
   useEffect(() => {
     loadComparisonAndHistory().catch(() => {});
@@ -181,32 +217,121 @@ export function HomeTemplatesImportTab({
     }
   };
 
+  const driveImportStages = async (initialJob: HomeImportJob, isDraftMode: boolean) => {
+    if (!client) return;
+    setRunningImport(true);
+    cancelRequestedRef.current = false;
+    setActiveJob(initialJob);
+    setConfirmExecute(null);
+    let current = initialJob;
+
+    try {
+      let guard = 0;
+      while (guard < 25) {
+        guard += 1;
+        if (cancelRequestedRef.current) {
+          break;
+        }
+        const nextStage = current.stages.find((s) => !current.completedStages.includes(s));
+        if (!nextStage) break;
+        const def = HOME_IMPORT_STAGE_DEFINITIONS.find((d) => d.key === nextStage);
+        setActiveStageLabel(def?.label || nextStage);
+
+        const stepRes = await client.stepHomeImport(current.id);
+        current = stepRes.job;
+        setActiveJob(stepRes.job);
+        setJobProgressPercent(stepRes.progressPercent);
+        setActiveStageLabel(stepRes.stageLabel);
+
+        if (stepRes.done) {
+          const resultObj: HomeImportExecuteResult = {
+            ok: true,
+            importEntry: stepRes.importEntry,
+            draftLayout: stepRes.draftLayout || draft,
+            settings: stepRes.settings || ({} as any),
+            createdCounts: stepRes.job.createdCounts,
+            updatedCounts: stepRes.job.updatedCounts,
+            skippedCounts: stepRes.job.skippedCounts,
+            warnings: stepRes.job.warnings,
+            safetyBackupId: stepRes.job.safetyBackupId || '',
+          };
+          setLastResult(resultObj);
+          if (stepRes.draftLayout) onApplyDraftLayout(stepRes.draftLayout);
+          if (onRefreshAll) await onRefreshAll();
+          await loadComparisonAndHistory();
+          const totalCreated = Object.values(stepRes.job.createdCounts).reduce((a, b) => a + b, 0);
+          const totalUpdated = Object.values(stepRes.job.updatedCounts).reduce((a, b) => a + b, 0);
+          onStatusMessage(
+            `${isDraftMode ? 'Staged draft import' : 'Imported selected content'}: ${totalCreated} created, ${totalUpdated} updated. Safety backup ${stepRes.job.safetyBackupId || 'saved'}.`
+          );
+          break;
+        }
+      }
+    } catch (e) {
+      setErrorMsg((e as Error).message || 'Import stage interrupted. Use Retry or Resume below to continue.');
+      const refreshed = await client.getHomeImportJob(current.id).catch(() => null);
+      if (refreshed?.job) setActiveJob(refreshed.job);
+      await loadComparisonAndHistory().catch(() => {});
+    } finally {
+      setRunningImport(false);
+    }
+  };
+
   const handleExecuteImport = async (draftOnlyOverride: boolean) => {
     if (!client || selectedKeys.length === 0) return;
     setRunningImport(true);
     setErrorMsg(null);
+    const effectiveMode: HomeImportMode = draftOnlyOverride ? 'draft_only' : importMode;
     try {
-      const res = await client.executeHomeImport({
+      const startRes = await client.startHomeImport({
         templateId: ORIGINAL_TEMPLATE_ID,
-        mode: draftOnlyOverride ? 'draft_only' : importMode,
+        mode: effectiveMode,
         selectedKeys,
         importAsDraftOnly: draftOnlyOverride || importMode === 'draft_only',
         note: importNote,
       });
-      setLastResult(res);
-      setConfirmExecute(null);
-      onApplyDraftLayout(res.draftLayout);
+      setJobProgressPercent(startRes.progressPercent);
+      await driveImportStages(startRes.job, Boolean(startRes.job.draftOnly));
+    } catch (e) {
+      setErrorMsg((e as Error).message || 'Unable to start staged import');
+      setRunningImport(false);
+    }
+  };
+
+  const handleResumeJob = async (jobOrId: HomeImportJob | string) => {
+    if (!client) return;
+    setErrorMsg(null);
+    try {
+      const job =
+        typeof jobOrId === 'string' ? (await client.getHomeImportJob(jobOrId)).job : jobOrId;
+      await driveImportStages(job, job.draftOnly);
+    } catch (e) {
+      setErrorMsg((e as Error).message || 'Unable to resume import job');
+    }
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    if (!client) return;
+    cancelRequestedRef.current = true;
+    setCancellingImport(true);
+    setErrorMsg(null);
+    setActiveStageLabel('Cancelling & reverting partial staged records...');
+    try {
+      let guard = 0;
+      let lastRes: Awaited<ReturnType<AdminClient['cancelHomeImport']>> | null = null;
+      while (guard < 12) {
+        guard += 1;
+        lastRes = await client.cancelHomeImport(jobId);
+        setActiveJob(lastRes.job);
+        if (lastRes.done) break;
+      }
       if (onRefreshAll) await onRefreshAll();
       await loadComparisonAndHistory();
-      const totalCreated = Object.values(res.createdCounts).reduce((a, b) => a + b, 0);
-      const totalUpdated = Object.values(res.updatedCounts).reduce((a, b) => a + b, 0);
-      onStatusMessage(
-        `${draftOnlyOverride || importMode === 'draft_only' ? 'Staged draft import' : 'Imported selected content'}: ${totalCreated} created, ${totalUpdated} updated. Safety backup ${res.safetyBackupId} created.`
-      );
+      onStatusMessage(`Cancelled import ${jobId} and reverted any partially staged changes.`);
     } catch (e) {
-      setErrorMsg((e as Error).message || 'Import execution failed');
+      setErrorMsg((e as Error).message || 'Failed to cancel import job cleanly');
     } finally {
-      setRunningImport(false);
+      setCancellingImport(false);
     }
   };
 
@@ -223,12 +348,15 @@ export function HomeTemplatesImportTab({
       const res = await client.publishImportedHome({
         importId: stagedEntry?.id,
         note: importNote || 'Published imported Original AI Studio Website content',
+        approveScheduledIds: approveScheduledSample ? ['art-9'] : undefined,
       });
+      setConfirmPublishOpen(false);
+      setApproveScheduledSample(false);
       onApplyDraftLayout(res.publishedLayout);
       if (onRefreshAll) await onRefreshAll();
       await loadComparisonAndHistory();
       onStatusMessage(
-        `Published imported homepage v${res.publishedLayout.versionNumber} live (${res.promotedCount} staged draft item${res.promotedCount === 1 ? '' : 's'} promoted).`
+        `Published imported homepage v${res.publishedLayout.versionNumber} live (${res.promotedCount} staged item${res.promotedCount === 1 ? '' : 's'} promoted; drafts kept draft).`
       );
     } catch (e) {
       setErrorMsg((e as Error).message || 'Failed to publish imported content');
@@ -237,21 +365,65 @@ export function HomeTemplatesImportTab({
     }
   };
 
-  const handleRollbackImport = async (importId: string) => {
+  const handleOpenRollbackInspect = async (importId: string) => {
     if (!client) return;
-    setRollingBackId(importId);
+    setInspectingRollbackId(importId);
     setErrorMsg(null);
     try {
-      const res = await client.rollbackHomeImport(importId);
-      setConfirmRollbackId(null);
-      onApplyDraftLayout(res.draftLayout);
+      const report = await client.inspectHomeImportRollback(importId);
+      const defaults: Record<string, RollbackConflictResolution> = {};
+      for (const item of report.items) {
+        if (item.hasConflict) {
+          defaults[item.itemId] = 'preserve_manual';
+        }
+      }
+      setConflictResolutions(defaults);
+      setRollbackInspection(report);
+    } catch (e) {
+      setErrorMsg((e as Error).message || 'Failed to inspect import rollback changes');
+    } finally {
+      setInspectingRollbackId(null);
+    }
+  };
+
+  const handleConfirmStepRollback = async () => {
+    if (!client || !rollbackInspection) return;
+    setRunningRollback(true);
+    setErrorMsg(null);
+    let totalDeleted = 0;
+    let totalRestored = 0;
+    let totalPreserved = 0;
+    try {
+      let guard = 0;
+      let lastRes: Awaited<ReturnType<AdminClient['stepHomeImportRollback']>> | null = null;
+      while (guard < 15) {
+        guard += 1;
+        lastRes = await client.stepHomeImportRollback({
+          jobId: rollbackInspection.jobId,
+          conflictResolutions,
+        });
+        totalDeleted += lastRes.deletedCount;
+        totalRestored += lastRes.restoredCount;
+        totalPreserved += lastRes.preservedManualCount;
+        setRollbackProgressText(
+          `${lastRes.stageLabel} (${lastRes.remainingItems} remaining)...`
+        );
+        if (lastRes.done) break;
+      }
+      if (lastRes?.draftLayout) {
+        onApplyDraftLayout(lastRes.draftLayout);
+      }
+      setRollbackInspection(null);
+      setRollbackProgressText(null);
       if (onRefreshAll) await onRefreshAll();
       await loadComparisonAndHistory();
-      onStatusMessage('Pre-import backup restored cleanly and newly imported records removed.');
+      onStatusMessage(
+        `Import rollback complete: ${totalDeleted} deleted, ${totalRestored} restored, ${totalPreserved} manual edit(s) preserved. Safety backup preserved.`
+      );
     } catch (e) {
       setErrorMsg((e as Error).message || 'Rollback failed');
     } finally {
-      setRollingBackId(null);
+      setRunningRollback(false);
     }
   };
 
@@ -284,13 +456,135 @@ export function HomeTemplatesImportTab({
         </div>
       )}
 
-      {lastResult && (
+      {/* Resumable Multi-Stage Progress & Checkpoint Panel */}
+      {activeJob && ['running', 'failed', 'cancelled'].includes(activeJob.status) && (
+        <section
+          data-testid="staged-import-progress"
+          className={`p-4 rounded-xl border space-y-3 ${
+            activeJob.status === 'failed'
+              ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-800'
+              : activeJob.status === 'cancelled'
+                ? 'bg-slate-50 dark:bg-[#031B38] border-slate-300 dark:border-[#183E6B]'
+                : 'bg-blue-50/80 dark:bg-[#07264D] border-blue-200 dark:border-[#183E6B]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              {runningImport || cancellingImport ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#155EEF]" />
+              ) : activeJob.status === 'failed' ? (
+                <AlertTriangle className="w-4 h-4 text-red-600" />
+              ) : (
+                <History className="w-4 h-4 text-[#155EEF]" />
+              )}
+              <span>
+                {cancellingImport
+                  ? 'Cancelling import & reverting staged items...'
+                  : activeJob.status === 'failed'
+                    ? 'Import Interrupted — Ready to Retry or Cancel'
+                    : activeJob.status === 'cancelled'
+                      ? 'Import Cancelled'
+                      : `Staged Import in Progress (${jobProgressPercent}%)`}
+              </span>
+              <span className="font-mono text-[10.5px] opacity-75">{activeJob.id}</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!runningImport && !cancellingImport && (activeJob.status === 'failed' || activeJob.status === 'running') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleResumeJob(activeJob)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#155EEF] text-white font-semibold"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{activeJob.status === 'failed' ? 'Retry Failed Stage' : 'Resume Import'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCancelJob(activeJob.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-300 text-red-700 dark:text-red-300 font-semibold"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Cancel &amp; Revert</span>
+                  </button>
+                </>
+              )}
+              {runningImport && !cancellingImport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelRequestedRef.current = true;
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-300 text-red-600 font-semibold"
+                >
+                  Pause / Cancel
+                </button>
+              )}
+              {!runningImport && activeJob.status === 'cancelled' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveJob(null)}
+                  className="px-2.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B]"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="w-full h-2 rounded-full bg-white/80 dark:bg-[#02162E] overflow-hidden border border-blue-200/70 dark:border-[#123661]">
+            <div
+              className="h-full bg-[#155EEF] transition-all duration-300"
+              style={{ width: `${Math.max(4, jobProgressPercent)}%` }}
+            />
+          </div>
+
+          {activeStageLabel && (
+            <div className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+              Current step: <strong>{activeStageLabel}</strong>
+              {activeJob.safetyBackupId ? ` · Safety backup: ${activeJob.safetyBackupId}` : ''}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+            {activeJob.stages.map((stageKey) => {
+              const def = HOME_IMPORT_STAGE_DEFINITIONS.find((d) => d.key === stageKey);
+              const done = activeJob.completedStages.includes(stageKey);
+              const current = !done && activeJob.currentStage === stageKey;
+              return (
+                <div
+                  key={stageKey}
+                  className={`px-2 py-1.5 rounded-lg border text-[10.5px] flex items-center gap-1.5 ${
+                    done
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-semibold'
+                      : current
+                        ? 'bg-white dark:bg-[#041F3E] border-[#155EEF] text-[#155EEF] dark:text-[#38BDF8] font-bold'
+                        : 'bg-white/50 dark:bg-[#02162E]/60 border-[#E2E8F0] dark:border-[#123661] text-slate-500'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  ) : current && runningImport ? (
+                    <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
+                  ) : (
+                    <span className="w-2 h-2 rounded-full bg-current opacity-40 shrink-0" />
+                  )}
+                  <span className="truncate">{def?.label || stageKey}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {lastResult && activeJob?.status !== 'running' && activeJob?.status !== 'failed' && (
         <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-bold">
               <CheckCircle2 className="w-4 h-4" />
               <span>
-                Import completed ({lastResult.importEntry.status === 'staged_draft' ? 'Staged as Draft' : 'Applied to Draft & Missing Collections'})
+                Import completed ({lastResult.importEntry.status === 'staged_draft' ? 'Staged as Draft' : 'Applied to Draft & Selected Collections'})
               </span>
             </div>
             <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
@@ -406,7 +700,7 @@ export function HomeTemplatesImportTab({
         <div className="p-3 rounded-lg bg-blue-50/80 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B] flex items-start gap-2.5 text-[11.5px]">
           <ShieldCheck className="w-4 h-4 text-[#155EEF] dark:text-[#38BDF8] shrink-0 mt-0.5" />
           <div className="text-slate-700 dark:text-slate-200">
-            <strong>Production Safety Guarantee:</strong> User accounts, Cloudflare Access settings, integration keys, messages, comments, subscribers, and audit logs are strictly excluded. All imported statistical counters (views, downloads, impressions, clicks) initialize to <strong>0</strong>, and a pre-import backup is saved automatically before any change.
+            <strong>Production Safety Guarantee:</strong> Executes cleanly inside Cloudflare D1 query limits via resumable checkpoints. User accounts, Cloudflare Access settings, integration keys, messages, comments, subscribers, and audit logs are excluded. Counters start at <strong>0</strong>, draft/scheduled statuses stay preserved, and partial stages remain non-public until finalized.
           </div>
         </div>
       </section>
@@ -559,7 +853,7 @@ export function HomeTemplatesImportTab({
         <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display font-bold text-sm">3. Compare With Live Website & Validation Report</h3>
+              <h3 className="font-display font-bold text-sm">3. Compare With Live Website &amp; Validation Report</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Live site ({comparison.liveSummary.siteName}, Published v{published.versionNumber}, Draft v{draft.versionNumber}, {comparison.liveSummary.totalLiveRecords} records) vs Original Template ({comparison.templateSummary.totalTemplateRecords} records)
               </p>
@@ -628,13 +922,119 @@ export function HomeTemplatesImportTab({
             </table>
           </div>
 
+          {/* Media, Documents & External Video Verification Breakdown */}
+          <div className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] bg-[#F8FAFC] dark:bg-[#02162E] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-[#155EEF]" />
+                  <span>Template Media &amp; R2 Storage Verification</span>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 text-[10.5px] font-semibold">
+                  {comparison.validation.assetsSummary.r2VerifiedCount} Verified in R2
+                </span>
+                <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-[#155EEF] dark:text-[#38BDF8] text-[10.5px] font-semibold">
+                  {comparison.validation.assetsSummary.staticOnlyCount} Static Bundle Only
+                </span>
+                {comparison.validation.assetsSummary.missingCount > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 text-[10.5px] font-bold">
+                    {comparison.validation.assetsSummary.missingCount} Missing
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMediaMatrix((v) => !v)}
+                className="text-[11px] font-semibold text-[#155EEF] dark:text-[#38BDF8] underline"
+              >
+                {showMediaMatrix ? 'Hide Asset Details' : 'Inspect Asset Storage & Formats'}
+              </button>
+            </div>
+
+            {showMediaMatrix && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 pt-2 border-t border-[#E2E8F0] dark:border-[#123661]">
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[11px] flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Images ({comparison.validation.assetsSummary.mediaAssets.length})</span>
+                  </div>
+                  <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                    {comparison.validation.assetsSummary.mediaAssets.map((m) => (
+                      <div key={m.url} className="flex items-center justify-between gap-2 text-[10.5px] py-0.5">
+                        <span className="truncate font-mono">{m.fileName}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 dark:bg-[#0A2547] text-[9.5px] font-bold">{m.format}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${
+                              m.storageStatus === 'r2_verified'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : m.storageStatus === 'static_bundle_only'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {m.storageStatus === 'r2_verified' ? 'R2' : m.storageStatus === 'static_bundle_only' ? 'Static' : 'Missing'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[11px] flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Starter Documents ({comparison.validation.assetsSummary.documentFiles.length})</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {comparison.validation.assetsSummary.documentFiles.map((d) => (
+                      <div key={d.id} className="text-[10.5px] p-1.5 rounded bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{d.fileName}</div>
+                          <div className="text-[9.5px] text-amber-600 dark:text-amber-300">Starter Sample File</div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 dark:bg-[#0A2547] text-[9.5px] font-bold">{d.fileType}</span>
+                          <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold ${d.existsInR2 ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                            {d.existsInR2 ? 'R2' : d.existsOnDisk ? 'Static' : 'Missing'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[11px] flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Videos ({comparison.validation.assetsSummary.externalSampleVideos.length})</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {comparison.validation.assetsSummary.externalSampleVideos.map((v) => (
+                      <div key={v.id} className="text-[10.5px] p-1.5 rounded bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{v.title}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold shrink-0 ${
+                            v.isSampleExternalUrl ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {v.isSampleExternalUrl ? 'Demo Embed' : 'Valid'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Validation Findings */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
                   <AlertTriangle className="w-4 h-4" />
-                  <span>Starter Files & Sample Video Warnings ({comparison.validation.warnings.length})</span>
+                  <span>Starter Files &amp; Sample Video Warnings ({comparison.validation.warnings.length})</span>
                 </div>
                 {onNavigateModule && (
                   <div className="flex items-center gap-1.5">
@@ -685,89 +1085,128 @@ export function HomeTemplatesImportTab({
           </div>
 
           {/* 4. Execution Action Bar with Explicit Owner Confirmation */}
-          <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#123661] flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[11.5px] text-slate-600 dark:text-slate-300">
-              Ready: <strong>{selectedKeys.length}</strong> section groups selected ({totalNewSelected} new item{totalNewSelected === 1 ? '' : 's'} detected vs live site).
+          <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#123661] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[11.5px] text-slate-600 dark:text-slate-300">
+                Ready: <strong>{selectedKeys.length}</strong> section groups selected ({totalNewSelected} new item{totalNewSelected === 1 ? '' : 's'} detected vs live site).
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {confirmExecute ? (
+                  <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-blue-50 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B]">
+                    <span className="font-semibold text-[11.5px]">
+                      {confirmExecute === 'draft'
+                        ? 'Confirm staging selected items as Draft (live site stays unchanged)?'
+                        : `Confirm staged import of ${selectedKeys.length} groups in "${importMode}" mode?`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={runningImport || selectedKeys.length === 0}
+                      onClick={() => handleExecuteImport(confirmExecute === 'draft')}
+                      className="px-3 py-1.5 rounded-lg bg-[#155EEF] text-white font-bold disabled:opacity-50"
+                    >
+                      {runningImport ? 'Importing...' : 'Confirm Import'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmExecute(null)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={selectedKeys.length === 0 || runningImport}
+                      onClick={() => setConfirmExecute('draft')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] font-semibold hover:border-[#155EEF] disabled:opacity-45"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      <span>Import as Draft</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedKeys.length === 0 || runningImport}
+                      onClick={() => setConfirmExecute('apply')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-[#0A294E] hover:bg-slate-800 text-white font-semibold disabled:opacity-45"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      <span>Import Selected Content</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishingImport || runningImport || (!stagedEntry && draft.blocks.length === 0)}
+                      onClick={() => setConfirmPublishOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white font-bold disabled:opacity-45"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{publishingImport ? 'Publishing...' : 'Publish Imported Content'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {confirmExecute ? (
-                <div className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-blue-50 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B]">
-                  <span className="font-semibold text-[11.5px]">
-                    {confirmExecute === 'draft'
-                      ? 'Confirm staging selected items as Draft (live site stays unchanged)?'
-                      : `Confirm importing ${selectedKeys.length} groups in "${importMode}" mode (safety backup auto-created)?`}
-                  </span>
+
+            {confirmPublishOpen && (
+              <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B] space-y-2.5">
+                <div className="font-bold text-slate-800 dark:text-slate-100">
+                  Publish Imported Homepage &amp; Approved Items
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Original publication states are strictly preserved: <strong>7 published articles</strong> go live, <strong>1 draft article remains draft</strong>, <strong>1 scheduled article stays scheduled</strong> (never auto-published by cron until approved), inactive ticker updates stay inactive, and disabled ad placements remain disabled.
+                </p>
+                <label className="flex items-center gap-2 text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={approveScheduledSample}
+                    onChange={(e) => setApproveScheduledSample(e.target.checked)}
+                  />
+                  <span>Also explicitly approve &amp; publish the sample scheduled article (art-9) now</span>
+                </label>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={runningImport || selectedKeys.length === 0}
-                    onClick={() => handleExecuteImport(confirmExecute === 'draft')}
-                    className="px-3 py-1.5 rounded-lg bg-[#155EEF] text-white font-bold disabled:opacity-50"
+                    disabled={publishingImport}
+                    onClick={handlePublishImported}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#155EEF] text-white font-bold disabled:opacity-50"
                   >
-                    {runningImport ? 'Importing...' : 'Confirm Import'}
+                    {publishingImport ? 'Publishing...' : 'Confirm Publish Live'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmExecute(null)}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B]"
+                    onClick={() => setConfirmPublishOpen(false)}
+                    className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B]"
                   >
                     Cancel
                   </button>
                 </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={selectedKeys.length === 0 || runningImport}
-                    onClick={() => setConfirmExecute('draft')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] font-semibold hover:border-[#155EEF] disabled:opacity-45"
-                  >
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    <span>Import as Draft</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={selectedKeys.length === 0 || runningImport}
-                    onClick={() => setConfirmExecute('apply')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-[#0A294E] hover:bg-slate-800 text-white font-semibold disabled:opacity-45"
-                  >
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    <span>Import Selected Content</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={publishingImport || (!stagedEntry && draft.blocks.length === 0)}
-                    onClick={handlePublishImported}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white font-bold disabled:opacity-45"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{publishingImport ? 'Publishing...' : 'Publish Imported Content'}</span>
-                  </button>
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      {/* 5. Import History & One-Click Rollback */}
+      {/* 5. Import History & Non-Destructive Rollback */}
       <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-display font-bold text-sm flex items-center gap-1.5">
             <History className="w-4 h-4 text-[#155EEF]" />
-            <span>Import History & Rollback</span>
+            <span>Import History &amp; Per-Import Rollback</span>
           </h3>
           <span className="text-[11px] text-slate-500">{history.length} recorded run{history.length === 1 ? '' : 's'}</span>
         </div>
 
         {history.length === 0 ? (
           <div className="p-4 rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#183E6B] text-center text-slate-500 dark:text-slate-400">
-            No template imports have been executed yet. Any future import creates a pre-import backup listed here for one-click rollback.
+            No template imports have been executed yet. Each import tracks its exact item ledger and pre-import safety backup here.
           </div>
         ) : (
           <div className="divide-y divide-[#E2E8F0] dark:divide-[#123661]">
             {history.map((entry) => {
               const createdSum = Object.values(entry.createdCounts || {}).reduce((a, b) => a + b, 0);
               const updatedSum = Object.values(entry.updatedCounts || {}).reduce((a, b) => a + b, 0);
+              const isResumable = entry.status === 'running' || entry.status === 'failed';
               return (
                 <div key={entry.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
@@ -780,49 +1219,43 @@ export function HomeTemplatesImportTab({
                         className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                           entry.status === 'published'
                             ? 'bg-emerald-100 text-emerald-700'
-                            : entry.status === 'rolled_back'
+                            : entry.status === 'rolled_back' || entry.status === 'cancelled'
                               ? 'bg-slate-200 text-slate-700'
-                              : 'bg-purple-100 text-purple-700'
+                              : entry.status === 'failed'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-purple-100 text-purple-700'
                         }`}
                       >
                         {entry.status}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {entry.importedAt} · by {entry.importedByEmail} · +{createdSum} created, {updatedSum} updated · Backup: <span className="font-mono">{entry.safetyBackupId}</span>
+                      {entry.importedAt} · by {entry.importedByEmail} · +{createdSum} created, {updatedSum} updated · Backup: <span className="font-mono">{entry.safetyBackupId || 'pending'}</span>
                     </div>
                     {entry.note && <div className="text-[11px] text-slate-600 dark:text-slate-300">{entry.note}</div>}
+                    {entry.errorMessage && <div className="text-[11px] text-red-600">{entry.errorMessage}</div>}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {entry.status !== 'rolled_back' && (
-                      confirmRollbackId === entry.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={rollingBackId === entry.id}
-                            onClick={() => handleRollbackImport(entry.id)}
-                            className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-semibold"
-                          >
-                            {rollingBackId === entry.id ? 'Restoring...' : 'Confirm Rollback'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRollbackId(null)}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRollbackId(entry.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 text-red-600 font-semibold hover:bg-red-50"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Rollback</span>
-                        </button>
-                      )
+                    {isResumable && (
+                      <button
+                        type="button"
+                        onClick={() => handleResumeJob(entry.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#155EEF] text-white font-semibold"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Resume</span>
+                      </button>
+                    )}
+                    {!['rolled_back', 'cancelled'].includes(entry.status) && (
+                      <button
+                        type="button"
+                        disabled={inspectingRollbackId === entry.id}
+                        onClick={() => handleOpenRollbackInspect(entry.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 text-red-600 font-semibold hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{inspectingRollbackId === entry.id ? 'Checking...' : 'Rollback'}</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -831,6 +1264,136 @@ export function HomeTemplatesImportTab({
           </div>
         )}
       </section>
+
+      {/* Non-Destructive Per-Import Rollback Inspection & Conflict Modal */}
+      {rollbackInspection && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-red-600" />
+                <span className="font-display font-bold text-sm">Inspect Import Rollback ({rollbackInspection.jobId})</span>
+              </div>
+              <button
+                type="button"
+                disabled={runningRollback}
+                onClick={() => setRollbackInspection(null)}
+                className="text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B] text-[11.5px]">
+                <strong>Non-Destructive Selective Rollback:</strong> Only items touched by this specific import will be reverted. Unrelated CMS records stay intact, and your full safety backup (<span className="font-mono">{rollbackInspection.safetyBackupId || 'N/A'}</span>) remains preserved in Backups.
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661]">
+                  <div className="font-display font-bold text-sm text-red-600">{rollbackInspection.summary.willDeleteCount}</div>
+                  <div className="text-[10.5px] text-slate-500">Created items to remove</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661]">
+                  <div className="font-display font-bold text-sm text-[#155EEF]">{rollbackInspection.summary.willRestoreCount}</div>
+                  <div className="text-[10.5px] text-slate-500">Updated items to restore</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661]">
+                  <div className="font-display font-bold text-sm text-amber-600">{rollbackInspection.summary.conflictCount}</div>
+                  <div className="text-[10.5px] text-slate-500">Manually edited conflicts</div>
+                </div>
+                <div className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661]">
+                  <div className="font-display font-bold text-sm text-slate-500">{rollbackInspection.summary.alreadyMissingCount}</div>
+                  <div className="text-[10.5px] text-slate-500">Already removed</div>
+                </div>
+              </div>
+
+              {rollbackInspection.summary.conflictCount > 0 && (
+                <div className="space-y-2">
+                  <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>Post-Import Manual Edits Detected ({rollbackInspection.summary.conflictCount})</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {rollbackInspection.items
+                      .filter((it) => it.hasConflict)
+                      .map((item) => (
+                        <div key={item.itemId} className="p-3 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold">{item.label}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B]">
+                              {item.entityType} · {item.entityId}
+                            </span>
+                          </div>
+                          {item.changedFields.length > 0 && (
+                            <div className="space-y-1 text-[10.5px] bg-white/80 dark:bg-[#02162E] p-2 rounded-lg border border-amber-200/70 dark:border-[#123661]">
+                              {item.changedFields.slice(0, 4).map((diff) => (
+                                <div key={diff.field}>
+                                  <strong>{diff.field}:</strong> imported &ldquo;{diff.importedValue}&rdquo; → current &ldquo;{diff.currentValue}&rdquo;
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-4 pt-1">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-emerald-700 dark:text-emerald-300">
+                              <input
+                                type="radio"
+                                name={`conflict-${item.itemId}`}
+                                checked={(conflictResolutions[item.itemId] || 'preserve_manual') === 'preserve_manual'}
+                                onChange={() =>
+                                  setConflictResolutions((prev) => ({ ...prev, [item.itemId]: 'preserve_manual' }))
+                                }
+                              />
+                              <span>Preserve my manual edit (Recommended)</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-red-700 dark:text-red-300">
+                              <input
+                                type="radio"
+                                name={`conflict-${item.itemId}`}
+                                checked={conflictResolutions[item.itemId] === 'restore_pre_import'}
+                                onChange={() =>
+                                  setConflictResolutions((prev) => ({ ...prev, [item.itemId]: 'restore_pre_import' }))
+                                }
+                              />
+                              <span>Overwrite with pre-import state</span>
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {rollbackProgressText && (
+                <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-[#07264D] text-[#155EEF] dark:text-[#38BDF8] font-semibold flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{rollbackProgressText}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={runningRollback}
+                onClick={() => setRollbackInspection(null)}
+                className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={runningRollback}
+                onClick={handleConfirmStepRollback}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{runningRollback ? 'Rolling Back...' : 'Confirm Selective Rollback'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Live Template Preview Modal */}
       {previewOpen && (

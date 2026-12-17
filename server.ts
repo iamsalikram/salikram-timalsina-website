@@ -37,15 +37,26 @@ import {
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
 import {
+  approveScheduledSampleContent,
+  cancelHomeTemplateImportStep,
   executeHomeTemplateImport,
   getOriginalTemplateLivePreview,
+  inspectHomeImportRollback,
   listAvailableHomeTemplates,
   previewHomeTemplateImport,
   publishImportedHomeAndContent,
   rollbackHomeTemplateImport,
+  startHomeTemplateImport,
+  stepHomeImportRollback,
+  stepHomeTemplateImport,
   validateHomeTemplate,
 } from './src/server/homeImportService';
-import type { HomeImportExecuteRequest, HomeImportMode, ImportSectionKey } from './src/shared/homeImport';
+import type {
+  HomeImportExecuteRequest,
+  HomeImportMode,
+  ImportSectionKey,
+  RollbackConflictResolution,
+} from './src/shared/homeImport';
 import {
   checkRateLimit,
   confinePath,
@@ -992,7 +1003,7 @@ async function startServer() {
   app.post('/api/admin/home/import/validate', async (req, res) => {
     try {
       const { templateId } = (req.body || {}) as { templateId?: string };
-      res.json(await validateHomeTemplate(repo, templateId, checkPublicAssetExists));
+      res.json(await validateHomeTemplate(repo, templateId, { existingAssetChecker: checkPublicAssetExists }));
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -1016,6 +1027,87 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/home/import/start', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can start template imports.' });
+    }
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(await startHomeTemplateImport(repo, req.body as HomeImportExecuteRequest, actor));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/step', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can run template import stages.' });
+    }
+    const { jobId } = (req.body || {}) as { jobId?: string };
+    if (!jobId) return res.status(400).json({ error: 'jobId is required.' });
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(
+        await stepHomeTemplateImport(repo, jobId, actor, {
+          existingAssetChecker: checkPublicAssetExists,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/cancel', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can cancel template imports.' });
+    }
+    const { jobId } = (req.body || {}) as { jobId?: string };
+    if (!jobId) return res.status(400).json({ error: 'jobId is required.' });
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(await cancelHomeTemplateImportStep(repo, jobId, actor));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/admin/home/import/jobs/:id', async (req, res) => {
+    const job = await repo.getHomeImportJob(req.params.id);
+    if (!job) return res.status(404).json({ error: 'Import job not found.' });
+    res.json({ job });
+  });
+
+  app.post('/api/admin/home/import/approve-scheduled', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can approve sample scheduled content.' });
+    }
+    const body = (req.body || {}) as { articleIds?: string[]; publishNow?: boolean };
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(
+        await approveScheduledSampleContent(
+          repo,
+          { articleIds: body.articleIds || [], publishNow: body.publishNow },
+          actor
+        )
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/admin/home/import/execute', async (req: AuthedRequest, res) => {
     if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
       return res.status(403).json({ error: 'Only website owners can execute template imports.' });
@@ -1029,7 +1121,7 @@ async function startServer() {
         repo,
         req.body as HomeImportExecuteRequest,
         actor,
-        checkPublicAssetExists
+        { existingAssetChecker: checkPublicAssetExists }
       );
       res.json(result);
     } catch (err) {
@@ -1057,18 +1149,57 @@ async function startServer() {
     res.json({ history: await repo.getHomeImportHistory() });
   });
 
+  app.post('/api/admin/home/import/rollback/inspect', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can inspect template import rollbacks.' });
+    }
+    const { jobId, importId } = (req.body || {}) as { jobId?: string; importId?: string };
+    const id = jobId || importId;
+    if (!id) return res.status(400).json({ error: 'jobId or importId is required.' });
+    try {
+      res.json(await inspectHomeImportRollback(repo, id));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/rollback/step', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can roll back template imports.' });
+    }
+    const { jobId, importId, conflictResolutions } = (req.body || {}) as {
+      jobId?: string;
+      importId?: string;
+      conflictResolutions?: Record<string, RollbackConflictResolution>;
+    };
+    const id = jobId || importId;
+    if (!id) return res.status(400).json({ error: 'jobId or importId is required.' });
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(await stepHomeImportRollback(repo, { jobId: id, conflictResolutions }, actor));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/admin/home/import/rollback', async (req: AuthedRequest, res) => {
     if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
       return res.status(403).json({ error: 'Only website owners can roll back template imports.' });
     }
-    const { importId } = (req.body || {}) as { importId?: string };
+    const { importId, conflictResolutions } = (req.body || {}) as {
+      importId?: string;
+      conflictResolutions?: Record<string, RollbackConflictResolution>;
+    };
     if (!importId) return res.status(400).json({ error: 'importId is required.' });
     try {
       const actor = {
         email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
         name: req.adminSession?.name || 'Salikram Timalsina',
       };
-      res.json(await rollbackHomeTemplateImport(repo, importId, actor));
+      res.json(await rollbackHomeTemplateImport(repo, importId, actor, conflictResolutions));
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

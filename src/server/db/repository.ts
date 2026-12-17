@@ -140,4 +140,55 @@ export interface CmsRepository {
 
   getHomeImportHistory(): Promise<import('../../shared/homeImport').HomeImportHistoryEntry[]>;
   saveHomeImportHistory(entries: import('../../shared/homeImport').HomeImportHistoryEntry[]): Promise<void>;
+
+  // Staged Home Import Jobs, Ledger & Bounded Batch Operations (Cloudflare D1 Free Plan <= 50 queries/req)
+  createHomeImportJob(job: import('../../shared/homeImport').HomeImportJob): Promise<import('../../shared/homeImport').HomeImportJob>;
+  getHomeImportJob(id: string): Promise<import('../../shared/homeImport').HomeImportJob | null>;
+  listHomeImportJobs(limit?: number): Promise<import('../../shared/homeImport').HomeImportJob[]>;
+  updateHomeImportJob(job: import('../../shared/homeImport').HomeImportJob): Promise<import('../../shared/homeImport').HomeImportJob>;
+
+  upsertHomeImportItemsBatch(items: import('../../shared/homeImport').HomeImportItemRecord[]): Promise<void>;
+  listHomeImportItems(
+    jobId: string,
+    opts?: {
+      onlyPendingRollback?: boolean;
+      entityTypes?: import('../../shared/homeImport').HomeImportEntityType[];
+    }
+  ): Promise<import('../../shared/homeImport').HomeImportItemRecord[]>;
+  markHomeImportItemsRolledBack(itemIds: string[]): Promise<void>;
+  clearPendingScheduledApprovalFlag(articleIds: string[]): Promise<void>;
+
+  listGalleryPhotos(): Promise<GalleryPhotoRecord[]>;
+  upsertArticlesBatch(articles: ArticleRecord[]): Promise<void>;
+  upsertPagesBatch(pages: PageRecord[]): Promise<void>;
+  upsertVideosBatch(videos: VideoRecord[]): Promise<void>;
+  upsertGalleryAlbumsBatch(albums: GalleryAlbumRecord[]): Promise<void>;
+  upsertGalleryPhotosBatch(photos: GalleryPhotoRecord[]): Promise<void>;
+  upsertDocumentsBatch(docs: DocumentRecord[]): Promise<void>;
+  upsertAnnouncementsBatch(announcements: AnnouncementRecord[]): Promise<void>;
+  upsertMediaBatch(media: MediaAssetRecord[]): Promise<void>;
+  upsertAdSlotsBatch(adSlots: AdSlotRecord[]): Promise<void>;
+
+  promoteImportedItemsBatch(params: {
+    articlePublishIds?: string[];
+    articlePublishes?: Array<{ id: string; publishedAt: string }>;
+    articlePublishDisplayDate: string;
+    articleSchedules: Array<{ id: string; scheduledAt: string; publishedAt?: string | null }>;
+    videoIds: string[];
+    albumIds: string[];
+    documentIds: string[];
+    pageIds: string[];
+    announcementActivateIds: string[];
+    adSlotEnableIds: string[];
+  }): Promise<number>;
+
+  getRecordsByIds(
+    entityType: import('../../shared/homeImport').HomeImportEntityType,
+    ids: string[]
+  ): Promise<Record<string, unknown>>;
+
+  deleteRecordsByIds(
+    entityType: import('../../shared/homeImport').HomeImportEntityType,
+    ids: string[]
+  ): Promise<void>;
 }
