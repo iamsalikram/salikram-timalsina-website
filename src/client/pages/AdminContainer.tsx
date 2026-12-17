@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import type {
   AdSlotRecord,
   AdminOverviewData,
@@ -44,6 +44,8 @@ export function AdminContainer({
   const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
   const [token, setToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse & { authMode?: string; user?: { email: string } } | null>(null);
+  const [authStatusLoading, setAuthStatusLoading] = useState(isAdminHost);
+  const [authStatusError, setAuthStatusError] = useState<string | null>(null);
   const [email, setEmail] = useState('iamsalikram2057@gmail.com');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -61,6 +63,12 @@ export function AdminContainer({
     albums: GalleryAlbumRecord[];
     documents: DocumentRecord[];
     adSlots: AdSlotRecord[];
+  } | null>(null);
+  const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState<{
+    message: string;
+    endpoint?: string;
+    status?: number;
   } | null>(null);
   const [startCreatingArticle, setStartCreatingArticle] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -100,43 +108,114 @@ export function AdminContainer({
   // Check authentication status for protected admin routes
   useEffect(() => {
     if (previewDemo && import.meta.env.DEV) return;
+    setAuthStatusLoading(true);
+    setAuthStatusError(null);
     fetch('/api/auth/status', {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      headers: token ? { Authorization: `Bearer ${token}` } : { 'X-Requested-With': 'XMLHttpRequest' },
       credentials: 'same-origin',
     })
-      .then((r) => r.json())
-      .then((s: AuthStatusResponse & { authenticated?: boolean; user?: { email: string }; authMode?: string }) => {
-        setAuthStatus(s);
+      .then(async (r) => {
+        const s = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          throw new Error((s as { error?: string }).error || `Authentication check failed (${r.status})`);
+        }
+        setAuthStatus(s as AuthStatusResponse & { authenticated?: boolean; user?: { email: string }; authMode?: string });
       })
-      .catch(() => {});
+      .catch((err) => {
+        setAuthStatusError((err as Error).message || 'Unable to verify authentication status');
+      })
+      .finally(() => {
+        setAuthStatusLoading(false);
+      });
   }, [previewDemo, token]);
 
   const loadOverviewAndHome = useCallback(async () => {
     if (!isAuthorized) return;
-    const [ov, hm, settings, announcements, articles, videos, albums, documents, adSlots] = await Promise.all([
-      client.getOverview(),
-      client.getHome(),
-      client.getSettings(),
-      client.listAnnouncements(),
-      client.listArticles(),
-      client.listVideos(),
-      client.listGallery(),
-      client.listDocuments(),
-      client.listAds(),
-    ]);
-    setOverview(ov);
-    setHomeBundle({
-      draft: hm.draft,
-      published: hm.published,
-      revisions: hm.revisions,
-      settings,
-      announcements,
-      articles,
-      videos,
-      albums,
-      documents,
-      adSlots,
-    });
+    setAdminLoading(true);
+    setAdminError(null);
+
+    try {
+      const [
+        ovRes,
+        hmRes,
+        settingsRes,
+        announcementsRes,
+        articlesRes,
+        videosRes,
+        albumsRes,
+        documentsRes,
+        adSlotsRes,
+      ] = await Promise.allSettled([
+        client.getOverview(),
+        client.getHome(),
+        client.getSettings(),
+        client.listAnnouncements(),
+        client.listArticles(),
+        client.listVideos(),
+        client.listGallery(),
+        client.listDocuments(),
+        client.listAds(),
+      ]);
+
+      // Check critical endpoints: overview, home, settings
+      if (ovRes.status === 'rejected') {
+        const err = ovRes.reason as Error & { status?: number };
+        setAdminError({
+          message: err.message || 'Failed to load administration overview',
+          endpoint: '/api/admin/overview',
+          status: err.status,
+        });
+        return;
+      }
+
+      if (hmRes.status === 'rejected') {
+        const err = hmRes.reason as Error & { status?: number };
+        setAdminError({
+          message: err.message || 'Failed to load homepage layout and revisions',
+          endpoint: '/api/admin/home',
+          status: err.status,
+        });
+        return;
+      }
+
+      if (settingsRes.status === 'rejected') {
+        const err = settingsRes.reason as Error & { status?: number };
+        setAdminError({
+          message: err.message || 'Failed to load site settings',
+          endpoint: '/api/admin/settings',
+          status: err.status,
+        });
+        return;
+      }
+
+      // Non-critical endpoints default to empty arrays if rejected
+      const announcements = announcementsRes.status === 'fulfilled' ? announcementsRes.value : [];
+      const articles = articlesRes.status === 'fulfilled' ? articlesRes.value : [];
+      const videos = videosRes.status === 'fulfilled' ? videosRes.value : [];
+      const albums = albumsRes.status === 'fulfilled' ? albumsRes.value : [];
+      const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : [];
+      const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : [];
+
+      setOverview(ovRes.value);
+      setHomeBundle({
+        draft: hmRes.value.draft,
+        published: hmRes.value.published,
+        revisions: hmRes.value.revisions,
+        settings: settingsRes.value,
+        announcements,
+        articles,
+        videos,
+        albums,
+        documents,
+        adSlots,
+      });
+    } catch (e) {
+      setAdminError({
+        message: (e as Error).message || 'Unexpected error loading administration workspace',
+      });
+    } finally {
+      setAdminLoading(false);
+    }
   }, [client, isAuthorized]);
 
   useEffect(() => {
@@ -209,7 +288,88 @@ export function AdminContainer({
     [overview]
   );
 
+  if (isAdminHost && authStatusLoading) {
+    return (
+      <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
+        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 text-center space-y-4">
+          <div className="flex justify-center">
+            <STLogoMark size={52} />
+          </div>
+          <div className="space-y-1">
+            <h1 className="font-display font-bold text-lg">Verifying Session...</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-300">
+              Validating Cloudflare Access credentials and administrator authorization.
+            </p>
+          </div>
+          <div className="w-6 h-6 border-2 border-[#155EEF] border-t-transparent rounded-full animate-spin mx-auto" />
+        </div>
+      </div>
+    );
+  }
+
   if (!isAuthorized) {
+    if (isAdminHost) {
+      return (
+        <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
+          <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 space-y-5">
+            <div className="text-center space-y-1.5">
+              <div className="flex justify-center">
+                <STLogoMark size={52} />
+              </div>
+              <h1 className="font-display font-extrabold text-xl">Cloudflare Access Session Required</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-300">
+                {authStatusError ||
+                  'Your Cloudflare Access session could not be verified or has expired. Please re-authenticate to access the Administration Console.'}
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <a
+                href="/cdn-cgi/access/logout"
+                className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Re-authenticate via Cloudflare Access</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthStatusLoading(true);
+                  setAuthStatusError(null);
+                  fetch('/api/auth/status', {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                  })
+                    .then(async (r) => {
+                      const s = await r.json().catch(() => ({}));
+                      if (!r.ok) throw new Error((s as { error?: string }).error || `Check failed (${r.status})`);
+                      setAuthStatus(s as any);
+                    })
+                    .catch((e) => setAuthStatusError((e as Error).message))
+                    .finally(() => setAuthStatusLoading(false));
+                }}
+                className="w-full h-9 rounded-lg border border-[#CBD5E1] dark:border-[#123661] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-[#062347] transition-colors"
+              >
+                Retry Verification
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.href = getPublicSiteUrl('/');
+                }}
+                className="hover:text-[#155EEF] font-medium"
+              >
+                ← Return to Public Website
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const needsBootstrap = authStatus?.needsBootstrap;
     return (
       <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
@@ -315,8 +475,66 @@ export function AdminContainer({
         </div>
       )}
 
-      {!overview ? (
-        <div className="p-8 text-center text-xs text-slate-500">Loading administration workspace...</div>
+      {adminError && !overview ? (
+        <div className="max-w-xl mx-auto my-12 p-6 bg-white dark:bg-[#041F3E] rounded-xl border border-red-200 dark:border-red-900/50 shadow-sm space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-red-100 dark:bg-red-950/60 text-red-600 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 flex-1">
+              <h2 className="font-display font-bold text-base text-red-900 dark:text-red-200">
+                {adminError.status === 401 || adminError.status === 403
+                  ? 'Administrative Authorization Required'
+                  : 'Unable to Load Administration Workspace'}
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {adminError.message}
+              </p>
+              {adminError.endpoint && (
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  Endpoint: <span className="text-[#155EEF]">{adminError.endpoint}</span>
+                  {adminError.status && <span> (HTTP {adminError.status})</span>}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 dark:border-[#103057] flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={adminLoading}
+              onClick={() => loadOverviewAndHome()}
+              className="px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${adminLoading ? 'animate-spin' : ''}`} />
+              <span>{adminLoading ? 'Retrying...' : 'Retry'}</span>
+            </button>
+
+            {isAdminHost && (adminError.status === 401 || adminError.status === 403) && (
+              <a
+                href="/cdn-cgi/access/logout"
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold"
+              >
+                Re-authenticate via Cloudflare Access
+              </a>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = getPublicSiteUrl('/');
+              }}
+              className="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#155EEF]"
+            >
+              Return to Public Website →
+            </button>
+          </div>
+        </div>
+      ) : !overview ? (
+        <div className="p-12 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
+          <div className="w-5 h-5 border-2 border-[#155EEF] border-t-transparent rounded-full animate-spin" />
+          <span>Loading administration workspace...</span>
+        </div>
       ) : activeModule === 'dashboard' ? (
         <AdminDashboardView
           overview={overview}

@@ -691,7 +691,13 @@ export function AdminDashboardView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9] dark:divide-[#0D2E54]">
-                  {overview.recentArticles.slice(0, 4).map((art, i) => (
+                  {overview.recentArticles.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
+                        No articles recorded yet.
+                      </td>
+                    </tr>
+                  ) : overview.recentArticles.slice(0, 4).map((art, i) => (
                     <tr key={art.id} className="hover:bg-slate-50/70 dark:hover:bg-[#0A2547]/40">
                       <td className="py-2 pr-1.5 tabular-nums text-slate-400">{i + 1}</td>
                       <td className="py-2 pr-2.5">
@@ -802,53 +808,65 @@ export function AdminDashboardView({
 
             {commTab === 'comments' ? (
               <div className="space-y-2">
-                {overview.recentComments.slice(0, 3).map((cm) => (
-                  <div key={cm.id} className="flex items-center justify-between gap-2 text-[10.5px] py-1 border-b border-slate-100 dark:border-[#0D2E54] last:border-0">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="w-7 h-7 rounded-full bg-slate-200 dark:bg-[#0D2E54] font-bold text-[10px] flex items-center justify-center shrink-0">
-                        {cm.authorName.slice(0, 2).toUpperCase()}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-bold truncate">{cm.authorName}</div>
-                        <div className="text-[10px] text-slate-500 truncate">{cm.content}</div>
+                {overview.recentComments.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
+                    No comments recorded yet.
+                  </div>
+                ) : (
+                  overview.recentComments.slice(0, 3).map((cm) => (
+                    <div key={cm.id} className="flex items-center justify-between gap-2 text-[10.5px] py-1 border-b border-slate-100 dark:border-[#0D2E54] last:border-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="w-7 h-7 rounded-full bg-slate-200 dark:bg-[#0D2E54] font-bold text-[10px] flex items-center justify-center shrink-0">
+                          {cm.authorName.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">{cm.authorName}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{cm.content}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 max-w-[100px]">
+                        <div className="text-[10px] text-[#155EEF] truncate">{cm.targetTitle}</div>
+                        <div className="text-[9.5px] text-slate-400">{cm.createdAt}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onApproveComment(cm.id)}
+                          title="Approve"
+                          className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center hover:bg-emerald-100"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateModule('comments')}
+                          title="Reply"
+                          className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center hover:bg-blue-100"
+                        >
+                          <Reply className="w-3 h-3" />
+                        </button>
                       </div>
                     </div>
-                    <div className="text-right shrink-0 max-w-[100px]">
-                      <div className="text-[10px] text-[#155EEF] truncate">{cm.targetTitle}</div>
-                      <div className="text-[9.5px] text-slate-400">{cm.createdAt}</div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onApproveComment(cm.id)}
-                        title="Approve"
-                        className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center hover:bg-emerald-100"
-                      >
-                        <Check className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigateModule('comments')}
-                        title="Reply"
-                        className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center hover:bg-blue-100"
-                      >
-                        <Reply className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             ) : (
               <div className="space-y-2">
-                {overview.recentMessages.slice(0, 3).map((m) => (
-                  <div key={m.id} className="flex items-center justify-between gap-2 text-[10.5px] py-1 border-b border-slate-100 dark:border-[#0D2E54] last:border-0">
-                    <div className="min-w-0">
-                      <div className="font-bold truncate">{m.senderName} — {m.subject}</div>
-                      <div className="text-[10px] text-slate-500 truncate">{m.body}</div>
-                    </div>
-                    <span className="text-[9.5px] text-slate-400 shrink-0">{m.createdAt}</span>
+                {overview.recentMessages.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
+                    No messages received yet.
                   </div>
-                ))}
+                ) : (
+                  overview.recentMessages.slice(0, 3).map((m) => (
+                    <div key={m.id} className="flex items-center justify-between gap-2 text-[10.5px] py-1 border-b border-slate-100 dark:border-[#0D2E54] last:border-0">
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{m.senderName} — {m.subject}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{m.body}</div>
+                      </div>
+                      <span className="text-[9.5px] text-slate-400 shrink-0">{m.createdAt}</span>
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
@@ -1002,17 +1020,23 @@ export function AdminDashboardView({
             </button>
           </div>
           <div className="space-y-1.5 text-[10.5px]">
-            {overview.auditLogs.slice(0, 7).map((log) => (
-              <div key={log.id} className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-5 h-5 rounded bg-blue-50 dark:bg-blue-950/60 text-[#155EEF] flex items-center justify-center shrink-0">
-                    <FileText className="w-3 h-3" />
-                  </span>
-                  <span className="truncate">{log.summary}</span>
-                </div>
-                <span className="text-[9.5px] text-slate-400 shrink-0 tabular-nums">{log.createdAt}</span>
+            {overview.auditLogs.length === 0 ? (
+              <div className="py-6 text-center text-slate-400 dark:text-slate-500 text-xs">
+                No administration activity recorded yet.
               </div>
-            ))}
+            ) : (
+              overview.auditLogs.slice(0, 7).map((log) => (
+                <div key={log.id} className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 h-5 rounded bg-blue-50 dark:bg-blue-950/60 text-[#155EEF] flex items-center justify-center shrink-0">
+                      <FileText className="w-3 h-3" />
+                    </span>
+                    <span className="truncate">{log.summary}</span>
+                  </div>
+                  <span className="text-[9.5px] text-slate-400 shrink-0 tabular-nums">{log.createdAt}</span>
+                </div>
+              ))
+            )}
           </div>
         </div>
 

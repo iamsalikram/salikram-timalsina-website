@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   createAdminClient,
+  fetchAdminPublicPreview,
   fetchPublicBootstrap,
   fetchPublicMaintenanceStatus,
   trackPublicPageView,
@@ -61,27 +62,24 @@ function AppRoutes() {
   const previewSiteQuery = import.meta.env.DEV && query.get('previewSite') === '1';
 
   const reloadPublicData = useCallback(() => {
+    if (isAdminHostname && !isIframePreview) {
+      return Promise.resolve();
+    }
     if (isIframePreview && isAdminHostname) {
-      return import('./client/api').then((api) =>
-        api
-          .fetchAdminPublicPreview()
-          .then((d) => {
-            setPublicData(d);
-            setLoadError(null);
-          })
-          .catch((e) => setLoadError((e as Error).message))
-      );
+      return fetchAdminPublicPreview()
+        .then((d) => {
+          setPublicData(d);
+          setLoadError(null);
+        })
+        .catch((e) => setLoadError((e as Error).message));
     }
     if (isIframePreview && import.meta.env.DEV && query.get('previewDemo') === '1') {
-      return import('./client/api').then((api) =>
-        api
-          .fetchAdminPublicPreview({ previewDemo: true })
-          .then((d) => {
-            setPublicData(d);
-            setLoadError(null);
-          })
-          .catch((e) => setLoadError((e as Error).message))
-      );
+      return fetchAdminPublicPreview({ previewDemo: true })
+        .then((d) => {
+          setPublicData(d);
+          setLoadError(null);
+        })
+        .catch((e) => setLoadError((e as Error).message));
     }
     return fetchPublicBootstrap(previewHomeDraft)
       .then((d) => {
@@ -92,8 +90,9 @@ function AppRoutes() {
   }, [isIframePreview, isAdminHostname, previewHomeDraft, query]);
 
   useEffect(() => {
+    if (isAdminHostname && !isIframePreview) return;
     reloadPublicData();
-  }, [reloadPublicData]);
+  }, [isAdminHostname, isIframePreview, reloadPublicData]);
 
   // Listen to Home Manager draft updates when rendered inside the isolated preview iframe
   useEffect(() => {
@@ -124,7 +123,7 @@ function AppRoutes() {
   const isAdminPreviewRoute =
     import.meta.env.DEV && (pathname === '/__preview/admin' || pathname.startsWith('/__preview/admin/'));
   const isProtectedAdminRoute =
-    isAdminHostname || pathname === '/admin' || pathname.startsWith('/admin/') || pathname === '/home-manager';
+    (isAdminHostname && !isIframePreview) || pathname === '/admin' || pathname.startsWith('/admin/') || (pathname === '/home-manager' && !isIframePreview);
 
   // Open-tab live Maintenance switching: continuously verify public maintenance status while visible + on focus/visibilitychange
   useEffect(() => {
@@ -188,36 +187,10 @@ function AppRoutes() {
     </div>
   );
 
-  if (loadError) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
-        <div className="max-w-md text-center space-y-2">
-          <h1 className="font-display font-bold text-lg">Unable to load site data</h1>
-          <p className="text-xs text-slate-500">{loadError}</p>
-          <button
-            type="button"
-            onClick={() => reloadPublicData()}
-            className="px-4 py-2 rounded-lg bg-[#155EEF] text-white text-xs font-semibold"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!publicData) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A]">
-        <div className="text-xs font-medium text-slate-500">Loading Salikram Timalsina...</div>
-      </div>
-    );
-  }
-
   // Isolated dev preview admin route — compiled out in production
   if (isAdminPreviewRoute) {
     return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
+      <ThemeProvider siteDefault="light">
         <Suspense fallback={adminFallback}>
           <AdminContainer previewDemo={true} onPublicDataChanged={reloadPublicData} />
         </Suspense>
@@ -225,8 +198,50 @@ function AppRoutes() {
     );
   }
 
-  // Isolated Home Manager draft preview inside responsive iframe (must precede isAdminHostname check)
+  // Protected live Admin Console & Home Manager routes (never blocked by public bootstrap or maintenance)
+  if ((isAdminHostname && !isIframePreview) || pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return (
+      <ThemeProvider siteDefault="light">
+        <Suspense fallback={adminFallback}>
+          <AdminContainer
+            previewDemo={false}
+            initialModule={pathname === '/home-manager' || pathname === '/admin/home-manager' ? 'home-manager' : undefined}
+            onPublicDataChanged={reloadPublicData}
+          />
+        </Suspense>
+      </ThemeProvider>
+    );
+  }
+
+  if (pathname === '/home-manager' && !isIframePreview) {
+    return (
+      <ThemeProvider siteDefault="light">
+        <Suspense fallback={adminFallback}>
+          <AdminContainer previewDemo={false} initialModule="home-manager" onPublicDataChanged={reloadPublicData} />
+        </Suspense>
+      </ThemeProvider>
+    );
+  }
+
+  // Isolated Home Manager draft preview inside responsive iframe (loads published baseline via protected admin preview endpoint)
   if (isIframePreview) {
+    if (loadError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
+          <div className="max-w-md text-center space-y-2">
+            <h1 className="font-display font-bold text-sm">Unable to load preview</h1>
+            <p className="text-xs text-slate-500">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => reloadPublicData()}
+              className="px-3 py-1.5 rounded-lg bg-[#155EEF] text-white text-xs font-semibold"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
     if (!publicData) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A]">
@@ -258,28 +273,30 @@ function AppRoutes() {
     );
   }
 
-  // Protected live Admin Console & Home Manager routes (never blocked by Maintenance Mode)
-  if (isAdminHostname || pathname === '/admin' || pathname.startsWith('/admin/')) {
+  // ==================== PUBLIC WEBSITE ROUTES ====================
+  if (loadError) {
     return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
-        <Suspense fallback={adminFallback}>
-          <AdminContainer
-            previewDemo={false}
-            initialModule={pathname === '/home-manager' || pathname === '/admin/home-manager' ? 'home-manager' : undefined}
-            onPublicDataChanged={reloadPublicData}
-          />
-        </Suspense>
-      </ThemeProvider>
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
+        <div className="max-w-md text-center space-y-2">
+          <h1 className="font-display font-bold text-lg">Unable to load site data</h1>
+          <p className="text-xs text-slate-500">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => reloadPublicData()}
+            className="px-4 py-2 rounded-lg bg-[#155EEF] text-white text-xs font-semibold"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
     );
   }
 
-  if (pathname === '/home-manager') {
+  if (!publicData) {
     return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
-        <Suspense fallback={adminFallback}>
-          <AdminContainer previewDemo={false} initialModule="home-manager" onPublicDataChanged={reloadPublicData} />
-        </Suspense>
-      </ThemeProvider>
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A]">
+        <div className="text-xs font-medium text-slate-500">Loading Salikram Timalsina...</div>
+      </div>
     );
   }
 

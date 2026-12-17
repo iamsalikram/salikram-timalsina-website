@@ -221,4 +221,42 @@ describe('Cloudflare D1 Adapter & Worker Request Routing', () => {
     assert.equal(res.earnings.monetizationActive, false);
     assert.equal(res.earnings.estimatedEarnings, '$0.00');
   });
+
+  it('rejects /api/public/bootstrap on the admin subdomain with 401/404 to ensure administrative API isolation', async () => {
+    const unauthRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/public/bootstrap'),
+      env
+    );
+    // On the admin subdomain, public APIs are never served: returns 401 (unauthenticated) or 404
+    assert.ok(unauthRes.status === 401 || unauthRes.status === 404);
+  });
+
+  it('serves /api/public/bootstrap on the public website domain with complete bootstrap structure', async () => {
+    const pubRes = await handleWorkerRequest(
+      new Request('https://salikramtimalsina.com.np/api/public/bootstrap'),
+      env
+    );
+    assert.equal(pubRes.status, 200);
+    const data = (await pubRes.json()) as any;
+    assert.ok(data.homeLayout);
+    assert.ok(data.settings);
+    assert.ok(Array.isArray(data.articles));
+    assert.ok(Array.isArray(data.announcements));
+    assert.ok(Array.isArray(data.videos));
+    assert.ok(Array.isArray(data.albums));
+    assert.ok(Array.isArray(data.documents));
+    assert.ok(Array.isArray(data.adSlots));
+  });
+
+  it('handles completely empty analytics telemetry safely without NaN or division by zero', () => {
+    const emptyResult = aggregateRealAnalytics([], [], [], [], Date.now());
+    assert.equal(emptyResult.analytics.totalVisitors, '0');
+    assert.equal(emptyResult.analytics.uniqueVisitors, '0');
+    assert.equal(emptyResult.analytics.pageViews, '0');
+    assert.equal(emptyResult.analytics.avgEngagement, '0m 00s');
+    assert.equal(emptyResult.earnings.estimatedEarnings, '$0.00');
+    assert.equal(emptyResult.earnings.monetizationActive, false);
+    assert.ok(Array.isArray(emptyResult.analytics.sources));
+    assert.ok(Array.isArray(emptyResult.analytics.devices));
+  });
 });

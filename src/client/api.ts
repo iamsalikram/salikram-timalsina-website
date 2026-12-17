@@ -82,7 +82,11 @@ export async function fetchAdminPublicPreview(opts?: {
     headers['Authorization'] = `Bearer ${opts.token}`;
   }
   const res = await fetch('/api/admin/public-preview', { headers, credentials: 'same-origin' });
-  if (!res.ok) throw new Error('Failed to load authenticated preview data');
+  if (!res.ok) {
+    const err = new Error('Failed to load authenticated preview data');
+    (err as any).status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -245,7 +249,11 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
       headers: headers(init?.headers as Record<string, string> | undefined),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const err = new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+      (err as any).status = res.status;
+      throw err;
+    }
     return data as T;
   }
 
