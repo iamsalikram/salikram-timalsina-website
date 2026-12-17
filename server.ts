@@ -1,0 +1,1813 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createServer as createViteServer } from 'vite';
+import {
+  DEFAULT_HOME_LAYOUT,
+  DEMO_ADMIN_OVERVIEW,
+} from './src/shared/defaults';
+import type {
+  AdSlotRecord,
+  AnnouncementRecord,
+  ArticleRecord,
+  DocumentRecord,
+  GalleryAlbumRecord,
+  GalleryPhotoRecord,
+  HomeLayoutDocument,
+  MediaAssetRecord,
+  MaintenanceConfig,
+  MaintenanceHistoryEntry,
+  MaintenanceStatus,
+  PageRecord,
+  RedirectRecord,
+  SiteSettings,
+  UserRecord,
+  VideoRecord,
+} from './src/shared/types';
+import crypto from 'node:crypto';
+import {
+  computeRetryAfterSeconds,
+  evaluateMaintenanceState,
+  extendMaintenanceEndTime,
+  getDefaultMaintenanceConfig,
+  kathmanduDateTimeToIso,
+  validateScheduleWindow,
+} from './src/shared/maintenance';
+import { getServerConfig } from './src/server/config';
+import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
+import {
+  checkRateLimit,
+  confinePath,
+  escapeXml,
+  hasPermission,
+  hashPassword,
+  sanitizeHtml,
+  sanitizeUrl,
+  signSessionToken,
+  verifyCloudflareAccessJwt,
+  verifyPassword,
+  verifySessionToken,
+  verifyTurnstileToken,
+  type SessionPayload,
+} from './src/server/security';
+import type { NewsletterCampaignRecord } from './src/shared/types';
+
+const config = getServerConfig();
+const PORT = config.port;
+const IS_PROD = config.isProd;
+const ALLOW_PREVIEW_ADMIN = config.enablePreviewAdmin;
+
+interface AuthedRequest extends Request {
+  adminSession?: SessionPayload;
+  isDemoPreview?: boolean;
+}
+
+const DB_PATH = config.sqliteDbPath;
+
+const repo = new SqliteCmsRepository(DB_PATH);
+
+// Scheduled publisher loop every 30 seconds + maintenance state sync every 2 seconds
+setInterval(() => {
+  repo.publishDueScheduledItems(new Date().toISOString()).catch(() => {});
+}, 30_000);
+
+setInterval(() => {
+  repo.getSiteSettings().catch(() => {});
+}, 2_000);
+
+function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+
+async function resolveAdminAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  // 1. Check Cloudflare Access JWT
+  const cfJwt = req.headers['cf-access-jwt-assertion'];
+  if (typeof cfJwt === 'string' && cfJwt.length > 0) {
+    const verified = await verifyCloudflareAccessJwt(cfJwt);
+    if (verified) {
+      const user = await repo.getUserByEmail(verified.email);
+      if (user && user.status === 'active') {
+        req.adminSession = {
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+        return next();
+      }
+    }
+  }
+
+  // 2. Check Bearer token
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const session = verifySessionToken(token);
+    if (session) {
+      req.adminSession = session;
+      return next();
+    }
+  }
+
+  // 3. Isolated Development Preview Bypass (ONLY non-production + explicit preview header)
+  if (ALLOW_PREVIEW_ADMIN && req.headers['x-preview-demo'] === '1') {
+    req.isDemoPreview = true;
+    req.adminSession = {
+      userId: 'preview-demo',
+      email: 'iamsalikram2057@gmail.com',
+      name: 'Salikram Timalsina',
+      role: 'owner',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    return next();
+  }
+
+  return res.status(401).json({ error: 'Authentication required for administration console.' });
+}
+
+function isReservedSystemPath(slug: string): boolean {
+  const clean = slug.replace(/^\/+/, '').toLowerCase();
+  return [
+    '',
+    'about',
+    'articles',
+    'videos',
+    'gallery',
+    'documents',
+    'contact',
+    'search',
+    'privacy-policy',
+    'terms-of-service',
+    'sitemap',
+    'newsletter',
+    'admin',
+    'home-manager',
+    '__preview',
+    'api',
+  ].includes(clean.split('/')[0]);
+}
+
+function parseDeviceFromUa(ua: string): 'Desktop' | 'Mobile' | 'Tablet' {
+  const lower = (ua || '').toLowerCase();
+  if (/ipad|tablet|playbook|silk|(android(?!.*mobi))/i.test(lower)) return 'Tablet';
+  if (/mobile|iphone|ipod|android|blackberry|iemobile|opera mini/i.test(lower)) return 'Mobile';
+  return 'Desktop';
+}
+
+function parseSourceFromReferrer(ref: string, siteDomain: string): string {
+  if (!ref) return 'Direct';
+  try {
+    const host = new URL(ref).hostname.toLowerCase();
+    if (!host || host.includes(siteDomain.toLowerCase())) return 'Direct';
+    if (/google|bing|duckduckgo|yahoo|baidu/.test(host)) return 'Organic Search';
+    if (/facebook|instagram|youtube|tiktok|linkedin|twitter|t\.co|x\.com/.test(host)) return 'Social Media';
+    return 'Referral';
+  } catch {
+    return 'Direct';
+  }
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '6mb' }));
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Serve generated/uploaded public files safely
+  const uploadsDir = path.resolve(process.cwd(), 'public/uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  app.use('/uploads', express.static(uploadsDir));
+
+  // ============== PUBLIC API ROUTES ==============
+  app.get('/api/health', async (_req, res) => {
+    const settings = await repo.getSiteSettings();
+    res.json({
+      ok: true,
+      timezone: 'Asia/Kathmandu',
+      maintenanceActive: settings.maintenanceMode,
+      previewEnabled: ALLOW_PREVIEW_ADMIN,
+      siteDomain: config.siteDomain,
+      adminDomain: config.adminDomain,
+      mediaDomain: config.mediaDomain,
+      turnstileConfigured: Boolean(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
+    });
+  });
+
+  app.get('/api/public/maintenance-status', async (_req, res) => {
+    try {
+      const settings = await repo.getSiteSettings();
+      const maint = settings.maintenance;
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.json({
+        ok: true,
+        serverNowIso: new Date().toISOString(),
+        maintenanceActive: settings.maintenanceMode,
+        status: maint?.status || (settings.maintenanceMode ? 'Maintenance Active' : 'Online'),
+        startsAtIso: maint?.startsAtIso || null,
+        endsAtIso: maint?.endsAtIso || null,
+        autoRestore: maint?.autoRestore ?? true,
+        previewEnabled: ALLOW_PREVIEW_ADMIN,
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to check maintenance status', detail: String(err) });
+    }
+  });
+
+  app.get('/api/public/bootstrap', async (req, res) => {
+    try {
+      const settings = await repo.getSiteSettings();
+      const previewHome = ALLOW_PREVIEW_ADMIN && req.query.previewHome === '1';
+      const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || null;
+
+      if (settings.maintenanceMode && !previewHome) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        return res.json({
+          previewEnabled: ALLOW_PREVIEW_ADMIN,
+          serverNowIso: new Date().toISOString(),
+          turnstileSiteKey,
+          homeLayout: { ...DEFAULT_HOME_LAYOUT, blocks: [] },
+          settings: {
+            ...settings,
+            integrations: undefined,
+            maintenance: settings.maintenance ? { ...settings.maintenance, history: [] } : undefined,
+          },
+          announcements: [],
+          articles: [],
+          videos: [],
+          albums: [],
+          documents: [],
+          adSlots: [],
+          pages: [],
+        });
+      }
+
+      const [homeLayout, announcements, articles, videos, albums, documents, adSlots, pages] = await Promise.all([
+        repo.getPublishedHomeLayout(),
+        repo.listAnnouncements(true),
+        repo.listArticles({ status: 'published' }),
+        repo.listVideos(false),
+        repo.listGalleryAlbums(false),
+        repo.listDocuments(false),
+        repo.listAdSlots(),
+        repo.listPages(false),
+      ]);
+
+      const activeLayout = previewHome ? await repo.getDraftHomeLayout() : homeLayout;
+
+      res.json({
+        previewEnabled: ALLOW_PREVIEW_ADMIN,
+        serverNowIso: new Date().toISOString(),
+        turnstileSiteKey,
+        homeLayout: activeLayout,
+        settings: {
+          ...settings,
+          integrations: undefined,
+          maintenance: settings.maintenance
+            ? {
+                ...settings.maintenance,
+                history: [],
+              }
+            : undefined,
+        },
+        announcements,
+        articles,
+        videos,
+        albums,
+        documents,
+        adSlots: adSlots.filter((a) => a.enabled),
+        pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to load site data', detail: String(err) });
+    }
+  });
+
+  // Server-side Maintenance Mode HTTP 503 gate for public content & interactive APIs
+  const enforcePublicMaintenanceApi = async (req: Request, res: Response, next: NextFunction) => {
+    const settings = await repo.getSiteSettings();
+    if (!settings.maintenanceMode) return next();
+    const retryAfter = String(computeRetryAfterSeconds(settings.maintenance?.endsAtIso));
+    res.setHeader('Retry-After', retryAfter);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.status(503).json({
+      error: 'Website is temporarily unavailable due to scheduled maintenance.',
+      maintenanceActive: true,
+      retryAfterSeconds: Number(retryAfter),
+    });
+  };
+  app.use('/api/public', enforcePublicMaintenanceApi);
+  app.use('/api/documents', enforcePublicMaintenanceApi);
+
+  app.get('/api/public/articles', async (req, res) => {
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'latest';
+    const list = await repo.listArticles({ status: 'published', category, search });
+    if (sort === 'views') {
+      list.sort((a, b) => b.views - a.views);
+    } else if (sort === 'trending') {
+      list.sort((a, b) => {
+        const scoreA = a.views + (a.featured ? 4000 : 0) + (Date.parse(a.createdAt) || 0) / 1e10;
+        const scoreB = b.views + (b.featured ? 4000 : 0) + (Date.parse(b.createdAt) || 0) / 1e10;
+        return scoreB - scoreA;
+      });
+    }
+    res.json(list);
+  });
+
+  app.get('/api/public/articles/:slug', async (req, res) => {
+    const article = await repo.getArticleBySlug(req.params.slug, false);
+    if (!article) return res.status(404).json({ error: 'Article not found' });
+    await repo.incrementArticleViews(article.slug);
+    const [comments, allArticles] = await Promise.all([
+      repo.listComments(article.slug, true),
+      repo.listArticles({ status: 'published' }),
+    ]);
+    const related = allArticles.filter((a) => a.slug !== article.slug).slice(0, 3);
+    res.json({ article, comments, related });
+  });
+
+  app.get('/api/public/pages/:slug', async (req, res) => {
+    const page = await repo.getPageBySlug(req.params.slug, false);
+    if (!page) return res.status(404).json({ error: 'Page not found' });
+    res.json(page);
+  });
+
+  app.get('/api/public/videos', async (_req, res) => {
+    res.json(await repo.listVideos(false));
+  });
+
+  app.get('/api/public/videos/:slug', async (req, res) => {
+    const video = await repo.getVideoBySlug(req.params.slug, false);
+    if (!video) return res.status(404).json({ error: 'Video not found' });
+    const all = await repo.listVideos(false);
+    res.json({ video, related: all.filter((v) => v.slug !== video.slug).slice(0, 4) });
+  });
+
+  app.get('/api/public/gallery', async (_req, res) => {
+    res.json(await repo.listGalleryAlbums(false));
+  });
+
+  app.get('/api/public/gallery/:slug', async (req, res) => {
+    const album = await repo.getGalleryAlbumBySlug(req.params.slug, false);
+    if (!album) return res.status(404).json({ error: 'Album not found' });
+    res.json(album);
+  });
+
+  app.get('/api/public/documents', async (_req, res) => {
+    res.json(await repo.listDocuments(false));
+  });
+
+  app.get('/api/public/documents/:slug', async (req, res) => {
+    const doc = await repo.getDocumentBySlug(req.params.slug, false);
+    if (!doc) return res.status(404).json({ error: 'Document not found' });
+    res.json(doc);
+  });
+
+  app.get('/api/documents/:slug/download', async (req, res) => {
+    const doc = await repo.getDocumentBySlug(req.params.slug, false);
+    if (!doc || !doc.allowDownload) return res.status(404).json({ error: 'File unavailable' });
+    await repo.incrementDocumentDownloads(doc.slug);
+
+    const filesBase = path.resolve(process.cwd(), 'public');
+    const rel = doc.fileUrl.replace(/^\/+/, '');
+    const safePath = confinePath(filesBase, rel);
+    if (safePath && fs.existsSync(safePath)) {
+      return res.download(safePath, doc.fileName);
+    }
+    return res.status(404).json({ error: 'Document binary not found on disk' });
+  });
+
+  app.get('/api/public/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const type = typeof req.query.type === 'string' ? req.query.type : 'all';
+    if (!q) {
+      return res.json({ query: '', results: [] });
+    }
+    const [articles, videos, albums, documents, pages] = await Promise.all([
+      repo.listArticles({ status: 'published' }),
+      repo.listVideos(false),
+      repo.listGalleryAlbums(false),
+      repo.listDocuments(false),
+      repo.listPages(false),
+    ]);
+
+    const results: Array<{ id: string; type: string; title: string; excerpt: string; href: string; thumbnail?: string; meta: string }> = [];
+    if (type === 'all' || type === 'articles') {
+      for (const a of articles) {
+        if (`${a.title} ${a.excerpt} ${a.category} ${a.tags.join(' ')}`.toLowerCase().includes(q)) {
+          results.push({ id: a.id, type: 'Article', title: a.title, excerpt: a.excerpt, href: `/articles/${a.slug}`, thumbnail: a.coverImage, meta: `${a.category} · ${a.publishedAt || ''}` });
+        }
+      }
+    }
+    if (type === 'all' || type === 'videos') {
+      for (const v of videos) {
+        if (`${v.title} ${v.description} ${v.category}`.toLowerCase().includes(q)) {
+          results.push({ id: v.id, type: 'Video', title: v.title, excerpt: v.description, href: `/videos/${v.slug}`, thumbnail: v.thumbnailUrl, meta: `${v.category} · ${v.duration}` });
+        }
+      }
+    }
+    if (type === 'all' || type === 'gallery') {
+      for (const al of albums) {
+        if (`${al.title} ${al.description} ${al.category}`.toLowerCase().includes(q)) {
+          results.push({ id: al.id, type: 'Gallery', title: al.title, excerpt: al.description, href: `/gallery/${al.slug}`, thumbnail: al.coverImage, meta: `${al.category} · ${al.photoCount || 0} photos` });
+        }
+      }
+    }
+    if (type === 'all' || type === 'documents') {
+      for (const d of documents) {
+        if (`${d.title} ${d.description} ${d.category} ${d.fileType}`.toLowerCase().includes(q)) {
+          results.push({ id: d.id, type: 'Document', title: d.title, excerpt: d.description, href: `/documents/${d.slug}`, meta: `${d.fileType} · ${d.fileSize}` });
+        }
+      }
+    }
+    if (type === 'all' || type === 'pages') {
+      for (const p of pages) {
+        if (`${p.title} ${p.seoDescription || ''}`.toLowerCase().includes(q)) {
+          results.push({ id: p.id, type: 'Page', title: p.title, excerpt: p.seoDescription || '', href: `/${p.slug}`, meta: 'Page' });
+        }
+      }
+    }
+    res.json({ query: q, results });
+  });
+
+  app.post('/api/public/track', async (req, res) => {
+    const body = (req.body || {}) as {
+      path?: string;
+      entityType?: string;
+      entitySlug?: string;
+      referrer?: string;
+      durationSeconds?: number;
+    };
+    const ip = getClientIp(req);
+    const ua = String(req.headers['user-agent'] || '');
+    const day = new Date().toISOString().slice(0, 10);
+    const visitorHash = crypto.createHash('sha256').update(`${ip}|${ua}|${day}`).digest('hex').slice(0, 16);
+    await repo.recordAnalyticsEvent({
+      path: body.path || '/',
+      entityType: body.entityType,
+      entitySlug: body.entitySlug,
+      visitorHash,
+      referrerSource: parseSourceFromReferrer(body.referrer || '', config.siteDomain),
+      deviceType: parseDeviceFromUa(ua),
+      durationSeconds: body.durationSeconds,
+    });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/public/ad-event', async (req, res) => {
+    const { slotKey, eventType, path: reqPath } = (req.body || {}) as {
+      slotKey?: string;
+      eventType?: 'impression' | 'click';
+      path?: string;
+    };
+    if (!slotKey || !['impression', 'click'].includes(eventType || '')) {
+      return res.status(400).json({ error: 'Invalid ad event payload.' });
+    }
+    const ua = String(req.headers['user-agent'] || '');
+    await repo.recordAdEvent(slotKey, eventType as 'impression' | 'click', reqPath || '/', parseDeviceFromUa(ua));
+    res.json({ ok: true });
+  });
+
+  app.post('/api/public/comments', async (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`comment:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ error: 'Too many submissions. Please wait a moment.' });
+    }
+    const { targetSlug, targetTitle, authorName, authorEmail, content, turnstileToken } = req.body as Record<string, string>;
+    const turnstile = await verifyTurnstileToken({
+      secretKey: process.env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    });
+    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+
+    if (!targetSlug || !authorName?.trim() || !content?.trim()) {
+      return res.status(400).json({ error: 'Name and comment text are required.' });
+    }
+    const article = await repo.getArticleBySlug(targetSlug, false);
+    if (!article || !article.commentsEnabled) {
+      return res.status(403).json({ error: 'Comments are closed for this article.' });
+    }
+    const comment = await repo.createComment({
+      id: `cmt-${Date.now()}`,
+      targetType: 'article',
+      targetSlug,
+      targetTitle: targetTitle || article.title,
+      authorName: authorName.trim().slice(0, 80),
+      authorEmail: authorEmail?.trim().slice(0, 120),
+      content: content.trim().slice(0, 1500),
+      status: 'pending',
+      createdAt: 'Just now',
+    });
+    res.status(201).json({ comment, message: 'Comment submitted for moderation.' });
+  });
+
+  app.post('/api/public/contact', async (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`contact:${ip}`, 6, 60_000)) {
+      return res.status(429).json({ error: 'Too many contact requests. Please wait a minute.' });
+    }
+    const { name, email, subject, category, message, turnstileToken } = req.body as Record<string, string>;
+    const turnstile = await verifyTurnstileToken({
+      secretKey: process.env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    });
+    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+
+    if (!name?.trim() || !email?.includes('@') || !subject?.trim() || !message?.trim()) {
+      return res.status(400).json({ error: 'Please complete all required fields with a valid email.' });
+    }
+
+    const emailConfigured = Boolean(process.env.EMAIL_PROVIDER_API_KEY?.trim());
+    const record = await repo.createMessage({
+      id: `msg-${Date.now()}`,
+      senderName: name.trim().slice(0, 100),
+      senderEmail: email.trim().slice(0, 160),
+      subject: subject.trim().slice(0, 180),
+      category: (category || 'General Inquiry').trim().slice(0, 60),
+      body: message.trim().slice(0, 4000),
+      status: 'unread',
+      deliveryStatus: emailConfigured ? 'queued_for_delivery' : 'stored_pending_email_provider',
+      createdAt: 'Just now',
+    });
+
+    res.status(201).json({
+      id: record.id,
+      deliveryStatus: record.deliveryStatus,
+      recipient: config.contactRecipientEmail,
+      automatedSender: config.automatedSenderEmail,
+      message: emailConfigured
+        ? `Your message has been saved for ${config.contactRecipientEmail} and queued via ${config.automatedSenderEmail}.`
+        : `Your message has been saved in the inbox for ${config.contactRecipientEmail}. Outbound email delivery (${config.automatedSenderEmail}) is Not Configured.`,
+    });
+  });
+
+  app.post('/api/public/newsletter', async (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`newsletter:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+    }
+    const { email, name, groupName, turnstileToken } = req.body as Record<string, string>;
+    const turnstile = await verifyTurnstileToken({
+      secretKey: process.env.TURNSTILE_SECRET_KEY,
+      token: turnstileToken,
+      remoteIp: ip,
+    });
+    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const result = await repo.subscribeNewsletter(email, name?.trim(), groupName || 'General');
+    if (result.status === 'duplicate') {
+      return res.json({ status: 'duplicate', message: 'You are already subscribed to updates.' });
+    }
+    res.status(201).json({ status: 'created', message: 'Thank you for subscribing! Your consent has been recorded.' });
+  });
+
+  app.post('/api/public/newsletter/unsubscribe', async (req, res) => {
+    const email = String((req.body as { email?: string })?.email || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const unsubscribed = await repo.unsubscribeNewsletter(email);
+    res.json({
+      ok: true,
+      unsubscribed,
+      message: unsubscribed
+        ? 'You have been unsubscribed from future newsletter updates.'
+        : 'No active subscription matched that email address.',
+    });
+  });
+
+  app.get('/sitemap.xml', async (_req, res) => {
+    const [pages, articles, videos, albums, docs, settings] = await Promise.all([
+      repo.listPages(false),
+      repo.listArticles({ status: 'published' }),
+      repo.listVideos(false),
+      repo.listGalleryAlbums(false),
+      repo.listDocuments(false),
+      repo.getSiteSettings(),
+    ]);
+    const base = `https://${settings.domain}`;
+    const urls = [
+      '/',
+      '/articles',
+      '/videos',
+      '/gallery',
+      '/documents',
+      '/sitemap',
+      ...pages.filter((p) => p.showInSitemap).map((p) => `/${p.slug}`),
+      ...articles.map((a) => `/articles/${a.slug}`),
+      ...videos.map((v) => `/videos/${v.slug}`),
+      ...albums.map((al) => `/gallery/${al.slug}`),
+      ...docs.map((d) => `/documents/${d.slug}`),
+    ];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map((u) => `  <url><loc>${escapeXml(`${base}${u}`)}</loc></url>`)
+      .join('\n')}\n</urlset>`;
+    res.type('application/xml').send(xml);
+  });
+
+  app.get('/rss.xml', async (_req, res) => {
+    const [articles, settings] = await Promise.all([
+      repo.listArticles({ status: 'published' }),
+      repo.getSiteSettings(),
+    ]);
+    const base = `https://${settings.domain}`;
+    const items = articles
+      .slice(0, 20)
+      .map(
+        (a) =>
+          `  <item>\n    <title>${escapeXml(a.title)}</title>\n    <link>${escapeXml(`${base}/articles/${a.slug}`)}</link>\n    <guid>${escapeXml(`${base}/articles/${a.slug}`)}</guid>\n    <description>${escapeXml(a.excerpt)}</description>\n  </item>`
+      )
+      .join('\n');
+    const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n<channel>\n  <title>${escapeXml(settings.siteName)}</title>\n  <link>${escapeXml(base)}</link>\n  <description>${escapeXml(settings.bio)}</description>\n${items}\n</channel>\n</rss>`;
+    res.type('application/rss+xml').send(rss);
+  });
+
+  app.get('/robots.txt', async (_req, res) => {
+    const settings = await repo.getSiteSettings();
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /__preview\nDisallow: /api/admin\nSitemap: https://${settings.domain}/sitemap.xml\n`);
+  });
+
+  // ============== AUTH ENDPOINTS ==============
+  app.get('/api/auth/status', async (req: AuthedRequest, res) => {
+    const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    const hasClaimedPassword = await repo.hasAnyAdminPassword();
+    const authHeader = req.headers.authorization;
+    let session: SessionPayload | null = null;
+    if (authHeader?.startsWith('Bearer ')) {
+      session = verifySessionToken(authHeader.slice(7).trim());
+    }
+    res.json({
+      authenticated: Boolean(session),
+      user: session,
+      // First-run administrator claiming is strictly disabled in production
+      needsBootstrap: !IS_PROD && !passcodeConfigured && !hasClaimedPassword,
+      passcodeConfigured,
+      previewAllowed: ALLOW_PREVIEW_ADMIN,
+    });
+  });
+
+  app.post('/api/auth/bootstrap', async (req, res) => {
+    if (IS_PROD) {
+      return res.status(403).json({ error: 'First-run administrator claiming is disabled in production.' });
+    }
+    const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    const hasClaimed = await repo.hasAnyAdminPassword();
+    if (passcodeConfigured || hasClaimed) {
+      return res.status(409).json({ error: 'Administrator credentials are already configured.' });
+    }
+    const { email, password } = req.body as { email?: string; password?: string };
+    if (!password || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+    const targetEmail = (email || 'iamsalikram2057@gmail.com').trim().toLowerCase();
+    const existing = await repo.getUserByEmail(targetEmail);
+    const now = new Date().toISOString();
+    const user: UserRecord & { passwordHash?: string | null } = existing
+      ? { ...existing, passwordHash: hashPassword(password), lastLoginAt: now }
+      : {
+          id: `usr-${Date.now()}`,
+          email: targetEmail,
+          name: 'Salikram Timalsina',
+          role: 'owner',
+          permissions: ['*'],
+          mfaEnabled: true,
+          status: 'active',
+          passwordHash: hashPassword(password),
+          lastLoginAt: now,
+          createdAt: now,
+        };
+    await repo.upsertUser(user);
+    const token = signSessionToken({ userId: user.id, email: user.email, name: user.name, role: user.role });
+    res.status(201).json({ token, user: { userId: user.id, email: user.email, name: user.name, role: user.role } });
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`login:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ error: 'Too many login attempts. Try again later.' });
+    }
+    const { email, password } = req.body as { email?: string; password?: string };
+    if (!password) return res.status(400).json({ error: 'Password is required.' });
+
+    const envPasscode = process.env.ADMIN_PASSCODE;
+    if (envPasscode && envPasscode.trim().length > 0) {
+      if (password === envPasscode) {
+        const token = signSessionToken({
+          userId: 'usr-1',
+          email: email?.trim() || 'iamsalikram2057@gmail.com',
+          name: 'Salikram Timalsina',
+          role: 'owner',
+        });
+        return res.json({ token, user: { userId: 'usr-1', email: 'iamsalikram2057@gmail.com', name: 'Salikram Timalsina', role: 'owner' } });
+      }
+      return res.status(401).json({ error: 'Invalid administrator credentials.' });
+    }
+
+    const user = await repo.getUserByEmail((email || 'iamsalikram2057@gmail.com').trim());
+    if (!user || user.status !== 'active' || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ error: 'Invalid administrator credentials.' });
+    }
+    const token = signSessionToken({ userId: user.id, email: user.email, name: user.name, role: user.role });
+    res.json({ token, user: { userId: user.id, email: user.email, name: user.name, role: user.role } });
+  });
+
+  // ============== PROTECTED ADMIN API ROUTES ==============
+  app.use('/api/admin', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
+  app.use('/api/admin', resolveAdminAuth);
+  app.use('/api/admin', async (req: AuthedRequest, res, next) => {
+    if (req.isDemoPreview || req.adminSession?.role === 'owner') return next();
+    const user = req.adminSession?.email ? await repo.getUserByEmail(req.adminSession.email) : null;
+    if (!user || user.status !== 'active') {
+      return res.status(403).json({ error: 'Account inactive or revoked.' });
+    }
+    const p = req.path;
+    const m = req.method;
+    let needed = 'dashboard.read';
+    if (m === 'GET' || m === 'HEAD') {
+      needed = p.startsWith('/audit') || p.startsWith('/users') ? 'settings.write' : 'dashboard.read';
+    } else if (p.startsWith('/home')) needed = 'home.write';
+    else if (p.startsWith('/articles')) needed = 'articles.write';
+    else if (p.startsWith('/pages')) needed = 'pages.write';
+    else if (p.startsWith('/videos')) needed = 'videos.write';
+    else if (p.startsWith('/gallery')) needed = 'gallery.write';
+    else if (p.startsWith('/documents')) needed = 'documents.write';
+    else if (p.startsWith('/upload') || p.startsWith('/media')) needed = 'media.write';
+    else if (p.startsWith('/comments')) needed = 'comments.moderate';
+    else if (p.startsWith('/messages')) needed = 'messages.write';
+    else if (p.startsWith('/newsletter')) needed = 'newsletter.write';
+    else if (p.startsWith('/announcements')) needed = 'announcements.write';
+    else if (p.startsWith('/ads')) needed = 'ads.write';
+    else if (p.startsWith('/maintenance')) needed = 'maintenance.write';
+    else if (p.startsWith('/redirects')) needed = 'seo.write';
+    else if (p.startsWith('/backup')) needed = 'backup.write';
+    else if (p.startsWith('/users')) needed = 'users.write';
+    else needed = 'settings.write';
+
+    if (!hasPermission(user, needed)) {
+      return res.status(403).json({ error: `Permission "${needed}" required.` });
+    }
+    return next();
+  });
+
+  app.get('/api/admin/overview', async (req: AuthedRequest, res) => {
+    const [articles, pages, videos, albums, docs, comments, messages, logs, ads, media, backups, settings, announcements, analyticsData] =
+      await Promise.all([
+        repo.listArticles(),
+        repo.listPages(true),
+        repo.listVideos(true),
+        repo.listGalleryAlbums(true),
+        repo.listDocuments(true),
+        repo.listComments(),
+        repo.listMessages(),
+        repo.listAuditLogs(15),
+        repo.listAdSlots(),
+        repo.listMedia(),
+        repo.listBackups(),
+        repo.getSiteSettings(),
+        repo.listAnnouncements(false),
+        repo.getAnalyticsSummary(),
+      ]);
+
+    const photoCount = albums.reduce((sum, al) => sum + (al.photoCount || 0), 0);
+    const storageBytes = media.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
+    const calendarEvents = [
+      ...articles
+        .filter((a) => a.status === 'scheduled' && a.scheduledAt)
+        .map((a) => ({
+          id: `cal-art-${a.id}`,
+          title: 'Scheduled Article',
+          subtitle: a.title,
+          dateIso: a.scheduledAt!,
+          kind: 'article' as const,
+        })),
+      ...announcements
+        .filter((an) => an.active && an.startsAt)
+        .map((an) => ({
+          id: `cal-ann-${an.id}`,
+          title: 'Announcement',
+          subtitle: an.text,
+          dateIso: an.startsAt!,
+          kind: 'announcement' as const,
+        })),
+      ...(settings.maintenance?.startsAtIso && settings.maintenance.enabled
+        ? [
+            {
+              id: 'cal-maint-1',
+              title: 'Maintenance Window',
+              subtitle: settings.maintenance.heading,
+              dateIso: settings.maintenance.startsAtIso,
+              kind: 'maintenance' as const,
+            },
+          ]
+        : []),
+    ];
+
+    if (req.isDemoPreview) {
+      return res.json({
+        ...DEMO_ADMIN_OVERVIEW,
+        storageBytes,
+        mediaCount: media.length,
+        latestBackupAt: backups[0]?.createdAt || '2026-12-15T22:00:00+05:45',
+        lastUpdatedAt: new Date().toISOString(),
+        pendingUpdatesCount: comments.filter((c) => c.status === 'pending').length + messages.filter((m) => m.status === 'unread').length,
+        calendarEvents,
+        recentArticles: articles.slice(0, 4),
+        recentComments: comments,
+        recentMessages: messages,
+        auditLogs: logs,
+        adSlots: ads,
+      });
+    }
+
+    return res.json({
+      isDemoMode: false,
+      kpis: {
+        totalArticles: articles.length,
+        publishedArticles: articles.filter((a) => a.status === 'published').length,
+        draftArticles: articles.filter((a) => a.status === 'draft').length,
+        scheduledArticles: articles.filter((a) => a.status === 'scheduled').length,
+        totalPages: pages.length,
+        totalVideos: videos.length,
+        galleryPhotos: photoCount,
+        documents: docs.length,
+      },
+      analytics: analyticsData.analytics,
+      earnings: analyticsData.earnings,
+      storageBytes,
+      mediaCount: media.length,
+      latestBackupAt: backups[0]?.createdAt || null,
+      lastUpdatedAt: new Date().toISOString(),
+      pendingUpdatesCount:
+        comments.filter((c) => c.status === 'pending').length +
+        messages.filter((m) => m.status === 'unread').length +
+        articles.filter((a) => a.status === 'scheduled').length,
+      calendarEvents,
+      recentArticles: articles.slice(0, 6),
+      recentComments: comments,
+      recentMessages: messages,
+      auditLogs: logs,
+      adSlots: ads,
+    });
+  });
+
+  // Home Manager API
+  app.get('/api/admin/home', async (_req, res) => {
+    const [draft, published, revisions] = await Promise.all([
+      repo.getDraftHomeLayout(),
+      repo.getPublishedHomeLayout(),
+      repo.listHomeRevisions(),
+    ]);
+    res.json({ draft, published, revisions });
+  });
+
+  app.put('/api/admin/home/draft', async (req: AuthedRequest, res) => {
+    const layout = req.body as HomeLayoutDocument;
+    if (!layout || !Array.isArray(layout.blocks)) {
+      return res.status(400).json({ error: 'Invalid layout document' });
+    }
+    const saved = await repo.saveDraftHomeLayout({
+      ...layout,
+      editorName: req.adminSession?.name || 'Salikram Timalsina',
+    });
+    res.json(saved);
+  });
+
+  app.post('/api/admin/home/publish', async (req: AuthedRequest, res) => {
+    const { note } = req.body as { note?: string };
+    const published = await repo.publishHomeLayout('home-draft-current', req.adminSession?.name || 'Salikram Timalsina', note);
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: req.adminSession?.name || 'Salikram Timalsina',
+      action: 'home.publish',
+      entityType: 'home_layout',
+      entityId: published.id,
+      summary: `Homepage v${published.versionNumber} published`,
+      iconType: 'home',
+      createdAt: 'Just now',
+    });
+    res.json(published);
+  });
+
+  app.post('/api/admin/home/schedule', async (req: AuthedRequest, res) => {
+    const { scheduledAt, layout } = req.body as { scheduledAt: string; layout: HomeLayoutDocument };
+    if (!scheduledAt || !layout) return res.status(400).json({ error: 'scheduledAt and layout are required.' });
+    const sched = await repo.scheduleHomeLayout(layout, scheduledAt);
+    res.json(sched);
+  });
+
+  app.post('/api/admin/home/rollback', async (req: AuthedRequest, res) => {
+    const { versionId } = req.body as { versionId: string };
+    const draft = await repo.rollbackHomeLayout(versionId, req.adminSession?.name || 'Salikram Timalsina');
+    res.json(draft);
+  });
+
+  app.post('/api/admin/home/reset', async (req: AuthedRequest, res) => {
+    const draft = await repo.saveDraftHomeLayout({
+      ...DEFAULT_HOME_LAYOUT,
+      id: 'home-draft-current',
+      status: 'draft',
+      editorName: req.adminSession?.name || 'Salikram Timalsina',
+      note: 'Reset to original default template',
+    });
+    res.json(draft);
+  });
+
+  // Articles CRUD
+  app.get('/api/admin/articles', async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    res.json(await repo.listArticles({ status, category, search }));
+  });
+
+  app.post('/api/admin/articles', async (req: AuthedRequest, res) => {
+    const body = req.body as ArticleRecord;
+    if (!body.title?.trim() || !body.slug?.trim()) {
+      return res.status(400).json({ error: 'Title and slug are required.' });
+    }
+    const cleanArticle: ArticleRecord = {
+      ...body,
+      id: body.id || `art-${Date.now()}`,
+      slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+      bodyHtml: sanitizeHtml(body.bodyHtml || ''),
+      coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
+      createdAt: body.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await repo.upsertArticle(cleanArticle);
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: req.adminSession?.name || 'Salikram Timalsina',
+      action: `article.${saved.status}`,
+      entityType: 'article',
+      entityId: saved.id,
+      summary: `Article ${saved.status}: "${saved.title}"`,
+      iconType: 'article',
+      createdAt: 'Just now',
+    });
+    res.json(saved);
+  });
+
+  app.post('/api/admin/articles/bulk', async (req: AuthedRequest, res) => {
+    const { ids, action } = req.body as {
+      ids?: string[];
+      action?: 'published' | 'draft' | 'archived' | 'trashed' | 'delete';
+    };
+    if (!Array.isArray(ids) || !ids.length || !action) {
+      return res.status(400).json({ error: 'ids array and action are required.' });
+    }
+    const allowed = ['published', 'draft', 'archived', 'trashed', 'delete'];
+    if (!allowed.includes(action)) {
+      return res.status(400).json({ error: 'Invalid bulk action.' });
+    }
+    const affected = await repo.bulkArticlesAction(ids, action);
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: req.adminSession?.name || 'Salikram Timalsina',
+      action: `article.bulk_${action}`,
+      entityType: 'article',
+      summary: `Bulk action (${action}) applied to ${affected} article(s)`,
+      iconType: 'article',
+      createdAt: 'Just now',
+    });
+    res.json({ ok: true, affected });
+  });
+
+  app.delete('/api/admin/articles/:id', async (req, res) => {
+    await repo.deleteArticle(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Pages CRUD
+  app.get('/api/admin/pages', async (_req, res) => res.json(await repo.listPages(true)));
+  app.post('/api/admin/pages', async (req, res) => {
+    const body = req.body as PageRecord;
+    const cleanSlug = body.slug.trim().toLowerCase().replace(/^\/+/, '').replace(/[^a-z0-9-/]+/g, '-');
+    if (!body.id && isReservedSystemPath(cleanSlug)) {
+      return res.status(400).json({ error: `Slug "${cleanSlug}" is a reserved system route.` });
+    }
+    const saved = await repo.upsertPage({ ...body, id: body.id || `pg-${Date.now()}`, slug: cleanSlug });
+    res.json(saved);
+  });
+  app.delete('/api/admin/pages/:id', async (req, res) => {
+    await repo.deletePage(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Videos CRUD
+  app.get('/api/admin/videos', async (_req, res) => res.json(await repo.listVideos(true)));
+  app.post('/api/admin/videos', async (req, res) => {
+    const v = req.body as VideoRecord;
+    const saved = await repo.upsertVideo({
+      ...v,
+      id: v.id || `vid-${Date.now()}`,
+      sourceUrl: sanitizeUrl(v.sourceUrl),
+      createdAt: v.createdAt || new Date().toISOString(),
+    });
+    res.json(saved);
+  });
+  app.delete('/api/admin/videos/:id', async (req, res) => {
+    await repo.deleteVideo(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Gallery CRUD
+  app.get('/api/admin/gallery', async (_req, res) => res.json(await repo.listGalleryAlbums(true)));
+  app.post('/api/admin/gallery', async (req, res) => {
+    const al = req.body as GalleryAlbumRecord;
+    const saved = await repo.upsertGalleryAlbum({
+      ...al,
+      id: al.id || `alb-${Date.now()}`,
+      createdAt: al.createdAt || new Date().toISOString(),
+    });
+    res.json(saved);
+  });
+  app.delete('/api/admin/gallery/:id', async (req, res) => {
+    await repo.deleteGalleryAlbum(req.params.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/gallery/photos', async (req, res) => {
+    const ph = req.body as GalleryPhotoRecord;
+    const saved = await repo.upsertGalleryPhoto({
+      ...ph,
+      id: ph.id || `ph-${Date.now()}`,
+      createdAt: ph.createdAt || new Date().toISOString(),
+    });
+    res.json(saved);
+  });
+  app.delete('/api/admin/gallery/photos/:id', async (req, res) => {
+    await repo.deleteGalleryPhoto(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Documents CRUD
+  app.get('/api/admin/documents', async (_req, res) => res.json(await repo.listDocuments(true)));
+  app.post('/api/admin/documents', async (req, res) => {
+    const d = req.body as DocumentRecord;
+    const saved = await repo.upsertDocument({
+      ...d,
+      id: d.id || `doc-${Date.now()}`,
+      createdAt: d.createdAt || new Date().toISOString(),
+    });
+    res.json(saved);
+  });
+  app.delete('/api/admin/documents/:id', async (req, res) => {
+    await repo.deleteDocument(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Media Library & Safe Base64 Upload + Usage Lookup + Replacement
+  app.get('/api/admin/media', async (_req, res) => res.json(await repo.listMedia()));
+  app.get('/api/admin/media/:id/usage', async (req, res) => {
+    const all = await repo.listMedia();
+    const target = all.find((m) => m.id === req.params.id);
+    if (!target) return res.json({ refs: [] });
+    res.json({ refs: await repo.findMediaUsage(target.url) });
+  });
+  app.post('/api/admin/upload', async (req, res) => {
+    const { fileName, mimeType, base64Data, folder, altText, replaceAssetId } = req.body as {
+      fileName: string;
+      mimeType: string;
+      base64Data: string;
+      folder?: string;
+      altText?: string;
+      replaceAssetId?: string;
+    };
+    const allowedMimes = [
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    ];
+    if (!fileName || !allowedMimes.includes(mimeType)) {
+      return res.status(400).json({ error: 'Unsupported file type.' });
+    }
+    const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length > 4_500_000) {
+      return res.status(400).json({ error: 'File exceeds 4.5 MB limit.' });
+    }
+    const existing = replaceAssetId ? (await repo.listMedia()).find((m) => m.id === replaceAssetId) : undefined;
+    const safeName =
+      existing && existing.url.startsWith('/uploads/')
+        ? path.basename(existing.url).replace(/[^a-zA-Z0-9._-]/g, '_')
+        : `${Date.now()}-${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const dest = confinePath(uploadsDir, safeName);
+    if (!dest) return res.status(400).json({ error: 'Invalid upload path.' });
+    fs.writeFileSync(dest, buffer);
+
+    const asset: MediaAssetRecord = {
+      id: existing?.id || replaceAssetId || `med-${Date.now()}`,
+      folder: existing?.folder || folder || 'general',
+      fileName: existing?.fileName || safeName,
+      mimeType,
+      sizeBytes: buffer.length,
+      url: existing?.url || `/uploads/${safeName}`,
+      altText: altText ?? existing?.altText ?? fileName,
+      createdAt: existing?.createdAt || new Date().toISOString(),
+    };
+    await repo.upsertMedia(asset);
+    res.status(201).json(asset);
+  });
+  app.delete('/api/admin/media/:id', async (req, res) => {
+    await repo.deleteMedia(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Comments Moderation
+  app.get('/api/admin/comments', async (_req, res) => res.json(await repo.listComments()));
+  app.patch('/api/admin/comments/:id', async (req, res) => {
+    const updated = await repo.updateComment(req.params.id, req.body);
+    res.json(updated);
+  });
+  app.delete('/api/admin/comments/:id', async (req, res) => {
+    await repo.deleteComment(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Messages Inbox
+  app.get('/api/admin/messages', async (_req, res) => res.json(await repo.listMessages()));
+  app.patch('/api/admin/messages/:id', async (req, res) => {
+    const updated = await repo.updateMessage(req.params.id, req.body);
+    res.json(updated);
+  });
+
+  // Newsletter & Campaigns
+  app.get('/api/admin/newsletter', async (_req, res) => res.json(await repo.listSubscribers()));
+  app.get('/api/admin/newsletter/campaigns', async (_req, res) => res.json(await repo.listNewsletterCampaigns()));
+  app.post('/api/admin/newsletter/campaigns', async (req, res) => {
+    const body = req.body as NewsletterCampaignRecord;
+    if (!body.subject?.trim()) return res.status(400).json({ error: 'Subject is required.' });
+    const saved = await repo.upsertNewsletterCampaign({
+      ...body,
+      id: body.id || `camp-${Date.now()}`,
+      bodyHtml: sanitizeHtml(body.bodyHtml || ''),
+      createdAt: body.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    res.json(saved);
+  });
+  app.delete('/api/admin/newsletter/campaigns/:id', async (req, res) => {
+    await repo.deleteNewsletterCampaign(req.params.id);
+    res.json({ ok: true });
+  });
+  app.patch('/api/admin/newsletter/:id', async (req, res) => {
+    await repo.updateSubscriber(req.params.id, req.body);
+    res.json({ ok: true });
+  });
+
+  // Announcements
+  app.get('/api/admin/announcements', async (_req, res) => res.json(await repo.listAnnouncements(false)));
+  app.post('/api/admin/announcements', async (req, res) => {
+    const a = req.body as AnnouncementRecord;
+    res.json(await repo.upsertAnnouncement({ ...a, id: a.id || `ann-${Date.now()}`, createdAt: a.createdAt || new Date().toISOString() }));
+  });
+  app.delete('/api/admin/announcements/:id', async (req, res) => {
+    await repo.deleteAnnouncement(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Ad Slots
+  app.get('/api/admin/ads', async (_req, res) => res.json(await repo.listAdSlots()));
+  app.post('/api/admin/ads', async (req, res) => {
+    const slot = req.body as AdSlotRecord;
+    res.json(await repo.upsertAdSlot(slot));
+  });
+
+  // Site Settings (Theme, Nav, Footer, Social, General, SEO, Integrations)
+  app.get('/api/admin/settings', async (_req, res) => res.json(await repo.getSiteSettings()));
+  app.put('/api/admin/settings', async (req: AuthedRequest, res) => {
+    const incoming = req.body as SiteSettings;
+    const current = await repo.getSiteSettings();
+    const merged: SiteSettings = {
+      ...current,
+      ...incoming,
+      maintenance: incoming.maintenance
+        ? {
+            ...(current.maintenance || getDefaultMaintenanceConfig(current.contactEmail)),
+            ...incoming.maintenance,
+            history:
+              Array.isArray(incoming.maintenance.history) && incoming.maintenance.history.length > 0
+                ? incoming.maintenance.history
+                : current.maintenance?.history || [],
+          }
+        : current.maintenance,
+    };
+    const saved = await repo.updateSiteSettings(merged);
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: req.adminSession?.name || 'Salikram Timalsina',
+      action: 'settings.update',
+      entityType: 'site_settings',
+      summary: 'Website settings saved',
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+    res.json(saved);
+  });
+
+  // Maintenance Management APIs (Authenticated Admin Only)
+  app.get('/api/admin/maintenance', async (_req, res) => {
+    const settings = await repo.getSiteSettings();
+    res.json({
+      serverNowIso: new Date().toISOString(),
+      maintenanceMode: settings.maintenanceMode,
+      status: settings.maintenance?.status || (settings.maintenanceMode ? 'Maintenance Active' : 'Online'),
+      maintenance: settings.maintenance,
+      settings,
+    });
+  });
+
+  app.put('/api/admin/maintenance/config', async (req: AuthedRequest, res) => {
+    const patch = req.body as Partial<MaintenanceConfig>;
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+
+    const nextMaint: MaintenanceConfig = {
+      ...prevMaint,
+      ...patch,
+      customLogoUrl: patch.customLogoUrl !== undefined ? (patch.customLogoUrl ? sanitizeUrl(patch.customLogoUrl) : '') : prevMaint.customLogoUrl,
+      backgroundImageUrl:
+        patch.backgroundImageUrl !== undefined
+          ? patch.backgroundImageUrl
+            ? sanitizeUrl(patch.backgroundImageUrl)
+            : ''
+          : prevMaint.backgroundImageUrl,
+      history: prevMaint.history || [],
+    };
+
+    const saved = await repo.updateSiteSettings({
+      ...current,
+      maintenance: nextMaint,
+    });
+    res.json({
+      serverNowIso: new Date().toISOString(),
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  app.post('/api/admin/maintenance/activate', async (req: AuthedRequest, res) => {
+    const body = (req.body || {}) as Partial<MaintenanceConfig>;
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+    const nowIso = new Date().toISOString();
+
+    let endsAtIso: string | null = null;
+    if (body.endDate && body.endTime) {
+      const parsedEnd = kathmanduDateTimeToIso(body.endDate, body.endTime);
+      if (!parsedEnd) {
+        return res.status(400).json({ error: 'Invalid ending date or time (Asia/Kathmandu).' });
+      }
+      if (Date.parse(parsedEnd) <= Date.now()) {
+        return res.status(400).json({ error: 'Ending date and time must be later than current time.' });
+      }
+      endsAtIso = parsedEnd;
+    }
+
+    const actor = req.adminSession?.name || req.adminSession?.email || 'Salikram Timalsina';
+    const activateHistory: MaintenanceHistoryEntry[] = [
+      {
+        id: `mhist-${Date.now()}`,
+        action: 'Activated maintenance immediately',
+        status: 'Maintenance Active' as MaintenanceStatus,
+        actor,
+        startsAt: nowIso,
+        endsAt: endsAtIso,
+        timestamp: nowIso,
+        note: endsAtIso ? `Auto-restore scheduled for ${body.endDate} ${body.endTime} NPT` : 'Manual restoration required unless scheduled',
+      },
+      ...(prevMaint.history || []),
+    ].slice(0, 50);
+
+    const nextMaint: MaintenanceConfig = {
+      ...prevMaint,
+      ...body,
+      customLogoUrl: body.customLogoUrl !== undefined ? (body.customLogoUrl ? sanitizeUrl(body.customLogoUrl) : '') : prevMaint.customLogoUrl,
+      backgroundImageUrl:
+        body.backgroundImageUrl !== undefined ? (body.backgroundImageUrl ? sanitizeUrl(body.backgroundImageUrl) : '') : prevMaint.backgroundImageUrl,
+      enabled: true,
+      mode: 'immediate',
+      status: 'Maintenance Active',
+      startsAtIso: nowIso,
+      endsAtIso,
+      history: activateHistory,
+    };
+
+    const saved = await repo.updateSiteSettings({
+      ...current,
+      maintenanceMode: true,
+      maintenance: nextMaint,
+    });
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: actor,
+      action: 'maintenance.activate',
+      entityType: 'site_settings',
+      summary: 'Maintenance Mode activated immediately',
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+
+    res.json({
+      serverNowIso: nowIso,
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  app.post('/api/admin/maintenance/extend', async (req: AuthedRequest, res) => {
+    const minutes = Math.max(5, Math.min(1440, Number((req.body as { minutes?: number })?.minutes || 30)));
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+    const extended = extendMaintenanceEndTime(prevMaint, minutes);
+    const nowIso = new Date().toISOString();
+    const actor = req.adminSession?.name || req.adminSession?.email || 'Salikram Timalsina';
+
+    const nextMaint: MaintenanceConfig = {
+      ...prevMaint,
+      enabled: true,
+      autoRestore: true,
+      mode: prevMaint.mode === 'off' ? 'immediate' : prevMaint.mode,
+      endsAtIso: extended.endsAtIso,
+      endDate: extended.endDate,
+      endTime: extended.endTime,
+      history: [
+        {
+          id: `mhist-${Date.now()}`,
+          action: `Extended maintenance window by ${minutes} minutes`,
+          status: prevMaint.status,
+          actor,
+          startsAt: prevMaint.startsAtIso,
+          endsAt: extended.endsAtIso,
+          timestamp: nowIso,
+          note: `New end time: ${extended.endDate} ${extended.endTime} NPT`,
+        },
+        ...(prevMaint.history || []),
+      ].slice(0, 50),
+    };
+
+    const saved = await repo.updateSiteSettings({ ...current, maintenance: nextMaint });
+    res.json({
+      serverNowIso: nowIso,
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  app.post('/api/admin/maintenance/schedule', async (req: AuthedRequest, res) => {
+    const body = (req.body || {}) as Partial<MaintenanceConfig>;
+    const validation = validateScheduleWindow(
+      body.startDate || '',
+      body.startTime || '',
+      body.endDate || '',
+      body.endTime || ''
+    );
+    if (validation.valid === false) {
+      return res.status(400).json({ error: validation.error });
+    }
+
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+    const nowIso = new Date().toISOString();
+    const actor = req.adminSession?.name || req.adminSession?.email || 'Salikram Timalsina';
+
+    const candidateMaint: MaintenanceConfig = {
+      ...prevMaint,
+      ...body,
+      customLogoUrl: body.customLogoUrl !== undefined ? (body.customLogoUrl ? sanitizeUrl(body.customLogoUrl) : '') : prevMaint.customLogoUrl,
+      backgroundImageUrl:
+        body.backgroundImageUrl !== undefined ? (body.backgroundImageUrl ? sanitizeUrl(body.backgroundImageUrl) : '') : prevMaint.backgroundImageUrl,
+      enabled: true,
+      mode: 'scheduled',
+      startDate: body.startDate!,
+      startTime: body.startTime!,
+      endDate: body.endDate!,
+      endTime: body.endTime!,
+      startsAtIso: validation.startsAtIso,
+      endsAtIso: validation.endsAtIso,
+      autoRestore: body.autoRestore !== undefined ? body.autoRestore : prevMaint.autoRestore,
+      history: prevMaint.history || [],
+    };
+
+    const evaluated = evaluateMaintenanceState({ ...current, maintenance: candidateMaint }, Date.now());
+    const finalStatus: MaintenanceStatus = evaluated.status === 'Maintenance Completed' ? 'Maintenance Completed' : evaluated.status;
+
+    const updatedHistory: MaintenanceHistoryEntry[] = [
+      {
+        id: `mhist-${Date.now()}`,
+        action: 'Scheduled maintenance window',
+        status: finalStatus,
+        actor,
+        startsAt: validation.startsAtIso,
+        endsAt: validation.endsAtIso,
+        timestamp: nowIso,
+        note: `${body.startDate} ${body.startTime} → ${body.endDate} ${body.endTime} NPT`,
+      },
+      ...(evaluated.config.history || []),
+    ].slice(0, 50);
+
+    const saved = await repo.updateSiteSettings({
+      ...current,
+      maintenanceMode: evaluated.maintenanceMode,
+      maintenance: {
+        ...evaluated.config,
+        history: updatedHistory,
+      },
+    });
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: actor,
+      action: 'maintenance.schedule',
+      entityType: 'site_settings',
+      summary: `Maintenance scheduled (${body.startDate} ${body.startTime} to ${body.endDate} ${body.endTime} NPT)`,
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+
+    res.json({
+      serverNowIso: nowIso,
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  app.post('/api/admin/maintenance/cancel', async (req: AuthedRequest, res) => {
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+    const nowIso = new Date().toISOString();
+    const actor = req.adminSession?.name || req.adminSession?.email || 'Salikram Timalsina';
+
+    const cancelHistory: MaintenanceHistoryEntry[] = [
+      {
+        id: `mhist-${Date.now()}`,
+        action: 'Cancelled scheduled maintenance',
+        status: 'Maintenance Cancelled' as MaintenanceStatus,
+        actor,
+        startsAt: prevMaint.startsAtIso,
+        endsAt: prevMaint.endsAtIso,
+        timestamp: nowIso,
+        note: 'Scheduled maintenance was cancelled before or during execution.',
+      },
+      ...(prevMaint.history || []),
+    ].slice(0, 50);
+
+    const nextMaint: MaintenanceConfig = {
+      ...prevMaint,
+      enabled: false,
+      mode: 'off',
+      status: 'Maintenance Cancelled',
+      history: cancelHistory,
+    };
+
+    const saved = await repo.updateSiteSettings({
+      ...current,
+      maintenanceMode: false,
+      maintenance: nextMaint,
+    });
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: actor,
+      action: 'maintenance.cancel',
+      entityType: 'site_settings',
+      summary: 'Scheduled maintenance cancelled',
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+
+    res.json({
+      serverNowIso: nowIso,
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  app.post('/api/admin/maintenance/disable', async (req: AuthedRequest, res) => {
+    const current = await repo.getSiteSettings();
+    const prevMaint = current.maintenance || getDefaultMaintenanceConfig(current.contactEmail);
+    const nowIso = new Date().toISOString();
+    const actor = req.adminSession?.name || req.adminSession?.email || 'Salikram Timalsina';
+    const nextStatus: MaintenanceStatus =
+      current.maintenanceMode || prevMaint.status === 'Maintenance Active' ? 'Maintenance Completed' : 'Online';
+
+    const disableHistory: MaintenanceHistoryEntry[] = [
+      {
+        id: `mhist-${Date.now()}`,
+        action: 'Disabled maintenance & restored website',
+        status: nextStatus,
+        actor,
+        startsAt: prevMaint.startsAtIso,
+        endsAt: nowIso,
+        timestamp: nowIso,
+        note: 'Original published website restored immediately with all layout and content preserved.',
+      },
+      ...(prevMaint.history || []),
+    ].slice(0, 50);
+
+    const nextMaint: MaintenanceConfig = {
+      ...prevMaint,
+      enabled: false,
+      mode: 'off',
+      status: nextStatus,
+      lastCompletedAt: nextStatus === 'Maintenance Completed' ? nowIso : prevMaint.lastCompletedAt || null,
+      history: disableHistory,
+    };
+
+    const saved = await repo.updateSiteSettings({
+      ...current,
+      maintenanceMode: false,
+      maintenance: nextMaint,
+    });
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: actor,
+      action: 'maintenance.disable',
+      entityType: 'site_settings',
+      summary: 'Maintenance ended and website restored online',
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+
+    res.json({
+      serverNowIso: nowIso,
+      maintenanceMode: saved.maintenanceMode,
+      maintenance: saved.maintenance,
+      settings: saved,
+    });
+  });
+
+  // Authenticated Site Preview (allows signed-in admins in production/dev to inspect live homepage during maintenance without any public bypass URL)
+  app.get('/api/admin/public-preview', async (_req, res) => {
+    const [homeLayout, settings, announcements, articles, videos, albums, documents, adSlots, pages] = await Promise.all([
+      repo.getPublishedHomeLayout(),
+      repo.getSiteSettings(),
+      repo.listAnnouncements(true),
+      repo.listArticles({ status: 'published' }),
+      repo.listVideos(false),
+      repo.listGalleryAlbums(false),
+      repo.listDocuments(false),
+      repo.listAdSlots(),
+      repo.listPages(false),
+    ]);
+    res.json({
+      previewEnabled: ALLOW_PREVIEW_ADMIN,
+      serverNowIso: new Date().toISOString(),
+      homeLayout,
+      settings,
+      announcements,
+      articles,
+      videos,
+      albums,
+      documents,
+      adSlots: adSlots.filter((a) => a.enabled),
+      pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
+    });
+  });
+
+  // Users & Permissions (prevent removal of last owner)
+  app.get('/api/admin/users', async (_req, res) => res.json(await repo.listUsers()));
+  app.post('/api/admin/users', async (req, res) => {
+    const u = req.body as UserRecord;
+    const allUsers = await repo.listUsers();
+    const activeOwners = allUsers.filter((x) => x.role === 'owner' && x.status === 'active');
+    const target = allUsers.find((x) => x.id === u.id);
+    if (target && target.role === 'owner' && activeOwners.length <= 1 && (u.role !== 'owner' || u.status !== 'active')) {
+      return res.status(400).json({ error: 'Cannot remove or demote the last active owner.' });
+    }
+    res.json(await repo.upsertUser({ ...u, id: u.id || `usr-${Date.now()}`, createdAt: u.createdAt || new Date().toISOString() }));
+  });
+
+  // Redirects
+  app.get('/api/admin/redirects', async (_req, res) => res.json(await repo.listRedirects()));
+  app.post('/api/admin/redirects', async (req, res) => {
+    const r = req.body as RedirectRecord;
+    res.json(await repo.upsertRedirect({ ...r, id: r.id || `red-${Date.now()}`, createdAt: r.createdAt || new Date().toISOString() }));
+  });
+  app.delete('/api/admin/redirects/:id', async (req, res) => {
+    await repo.deleteRedirect(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Global Admin Search
+  app.get('/api/admin/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    res.json(await repo.searchAdminRecords(q));
+  });
+
+  // Audit & Backup & Scheduled Publish Trigger
+  app.get('/api/admin/audit', async (_req, res) => res.json(await repo.listAuditLogs(60)));
+  app.get('/api/admin/backups', async (_req, res) => res.json(await repo.listBackups()));
+  app.get('/api/admin/backup', async (req, res) => {
+    const scope = req.query.scope === 'full' ? 'full' : 'database';
+    const snap = await repo.exportBackupSnapshot(scope);
+    res.json(snap);
+  });
+  app.post('/api/admin/backup', async (req: AuthedRequest, res) => {
+    const { type, note } = (req.body || {}) as { type?: 'database' | 'full'; note?: string };
+    const created = await repo.createPersistedBackup(
+      req.adminSession?.email || 'admin',
+      type === 'full' ? 'full' : 'database',
+      note
+    );
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: req.adminSession?.email || 'admin',
+      actorName: req.adminSession?.name || 'Salikram Timalsina',
+      action: 'backup.create',
+      entityType: 'system',
+      entityId: created.record.id,
+      summary: `Created ${created.record.scope} backup (${created.record.id})`,
+      iconType: 'settings',
+      createdAt: 'Just now',
+    });
+    res.status(201).json(created);
+  });
+  app.post('/api/admin/backup/inspect', async (req, res) => {
+    const snap = req.body as Record<string, unknown>;
+    res.json(await repo.previewBackupConflicts(snap));
+  });
+  app.get('/api/admin/backups/:id/download', async (req, res) => {
+    const snap = await repo.getPersistedBackupSnapshot(req.params.id);
+    if (!snap) return res.status(404).json({ error: 'Backup not found' });
+    res.json(snap);
+  });
+  app.post('/api/admin/backup/restore', async (req: AuthedRequest, res) => {
+    const snap = req.body as Record<string, unknown>;
+    if (!snap || typeof snap !== 'object') {
+      return res.status(400).json({ error: 'Invalid backup snapshot payload.' });
+    }
+    try {
+      const result = await repo.restoreBackupSnapshot(snap, req.adminSession?.email || 'admin');
+      await repo.appendAuditLog({
+        id: `aud-${Date.now()}`,
+        actorEmail: req.adminSession?.email || 'admin',
+        actorName: req.adminSession?.name || 'Salikram Timalsina',
+        action: 'backup.restore',
+        entityType: 'system',
+        summary: `Backup restored (safety snapshot ${result.safetyBackupId})`,
+        iconType: 'settings',
+        createdAt: 'Just now',
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+  app.post('/api/admin/cron/publish-due', async (_req, res) => {
+    const result = await repo.publishDueScheduledItems(new Date().toISOString());
+    res.json(result);
+  });
+
+  // Catch unknown /api routes with 404 JSON
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
+  // ============== VITE / STATIC FRONTEND + HTTP 404 & 503 MAINTENANCE CHECK ==============
+  const checkRouteExists = async (urlPath: string): Promise<{ status: number; redirectTo?: string; isAdminUi?: boolean }> => {
+    const clean = urlPath.split('?')[0].replace(/\/+$/, '') || '/';
+    const isAdminUi =
+      clean === '/admin' ||
+      clean.startsWith('/admin/') ||
+      clean === '/home-manager' ||
+      (ALLOW_PREVIEW_ADMIN && (clean === '/__preview/admin' || clean.startsWith('/__preview/admin/')));
+    if (isAdminUi) return { status: 200, isAdminUi: true };
+
+    const redirects = await repo.listRedirects();
+    const red = redirects.find((r) => r.active && r.fromPath === clean);
+    if (red) return { status: red.statusCode, redirectTo: red.toPath };
+
+    const staticRoutes = new Set([
+      '/',
+      '/about',
+      '/articles',
+      '/videos',
+      '/gallery',
+      '/documents',
+      '/contact',
+      '/search',
+      '/privacy-policy',
+      '/terms-of-service',
+      '/sitemap',
+      '/newsletter/unsubscribe',
+    ]);
+    if (staticRoutes.has(clean)) return { status: 200 };
+
+    const segs = clean.slice(1).split('/');
+    if (segs.length === 2 && segs[0] === 'articles') {
+      return (await repo.getArticleBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
+    }
+    if (segs.length === 2 && segs[0] === 'videos') {
+      return (await repo.getVideoBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
+    }
+    if (segs.length === 2 && segs[0] === 'gallery') {
+      return (await repo.getGalleryAlbumBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
+    }
+    if (segs.length === 2 && segs[0] === 'documents') {
+      return (await repo.getDocumentBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
+    }
+    if (segs.length === 1) {
+      return (await repo.getPageBySlug(segs[0], false)) ? { status: 200 } : { status: 404 };
+    }
+    return { status: 404 };
+  };
+
+  const applyPublicMaintenanceHeadersIfNeeded = async (req: Request, res: Response, routeStatus: number, isAdminUi?: boolean): Promise<number> => {
+    if (isAdminUi) return routeStatus;
+    const isPreviewBypass = ALLOW_PREVIEW_ADMIN && (req.query.previewSite === '1' || req.query.previewHome === '1');
+    if (isPreviewBypass) return routeStatus;
+    const settings = await repo.getSiteSettings();
+    if (!settings.maintenanceMode) return routeStatus;
+    const retryAfter = String(computeRetryAfterSeconds(settings.maintenance?.endsAtIso));
+    res.setHeader('Retry-After', retryAfter);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return 503;
+  };
+
+  if (!IS_PROD) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'custom',
+    });
+    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET' || req.originalUrl.startsWith('/api')) return next();
+      try {
+        const routeCheck = await checkRouteExists(req.originalUrl);
+        if (routeCheck.redirectTo) {
+          return res.redirect(routeCheck.status, routeCheck.redirectTo);
+        }
+        const finalStatus = await applyPublicMaintenanceHeadersIfNeeded(req, res, routeCheck.status, routeCheck.isAdminUi);
+        const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, indexHtml);
+        res.status(finalStatus).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (e) {
+        vite.ssrFixStacktrace(e as Error);
+        next(e);
+      }
+    });
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distPath, { index: false }));
+    app.use(async (req, res) => {
+      const routeCheck = await checkRouteExists(req.originalUrl);
+      if (routeCheck.redirectTo) {
+        return res.redirect(routeCheck.status, routeCheck.redirectTo);
+      }
+      const finalStatus = await applyPublicMaintenanceHeadersIfNeeded(req, res, routeCheck.status, routeCheck.isAdminUi);
+      const html = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
+      res.status(finalStatus).set({ 'Content-Type': 'text/html' }).end(html);
+    });
+  }
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('Unhandled request error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on http://0.0.0.0:${PORT} (previewAdmin=${ALLOW_PREVIEW_ADMIN})`);
+  });
+}
+
+startServer();
+

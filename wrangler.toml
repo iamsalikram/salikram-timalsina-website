@@ -1,0 +1,37 @@
+name = "salikram-timalsina-web"
+main = "src/workers/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
+[vars]
+SITE_DOMAIN = "salikramtimalsina.com.np"
+ADMIN_DOMAIN = "admin.salikramtimalsina.com.np"
+MEDIA_DOMAIN = "media.salikramtimalsina.com.np"
+CF_ACCESS_TEAM_DOMAIN = "iamsalikram.cloudflareaccess.com"
+CONTACT_RECIPIENT_EMAIL = "info@salikramtimalsina.com.np"
+AUTOMATED_EMAIL_FROM = "website@salikramtimalsina.com.np"
+TIMEZONE = "Asia/Kathmandu"
+ENABLE_PREVIEW_ADMIN = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "salikram-cms-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "salikram-cms-media"
+
+[triggers]
+crons = ["*/5 * * * *"]

@@ -1,0 +1,391 @@
+import type {
+  AdSlotRecord,
+  AdminOverviewData,
+  ArticleRecord,
+  AuditLogRecord,
+  BackupRecord,
+  GalleryAlbumRecord,
+  HomeLayoutDocument,
+  MediaAssetRecord,
+  MessageRecord,
+  NewsletterCampaignRecord,
+  PageRecord,
+  RedirectRecord,
+  SiteSettings,
+  SubscriberRecord,
+  UserRecord,
+  VideoRecord,
+  AnnouncementRecord,
+  CommentRecord,
+} from './types';
+
+export interface AnalyticsEventRow {
+  id: string;
+  eventType: string;
+  path: string;
+  entityType?: string | null;
+  entitySlug?: string | null;
+  visitorHash: string;
+  referrerSource: string;
+  deviceType: string;
+  durationSeconds: number;
+  createdAt: string;
+}
+
+export interface AdEventRow {
+  id: string;
+  slotKey: string;
+  eventType: 'impression' | 'click';
+  path: string;
+  deviceType: string;
+  createdAt: string;
+}
+
+export interface BackupSnapshotPayload {
+  formatVersion: '2.0';
+  app: 'salikram-timalsina-cms';
+  exportedAt: string;
+  timezone: 'Asia/Kathmandu';
+  scope: 'database' | 'full';
+  checksumSha256?: string;
+  counts?: Record<string, number>;
+  mediaManifest?: { id: string; url: string; fileName: string; mimeType: string; sizeBytes: number }[];
+  settings?: SiteSettings;
+  homeLayout?: HomeLayoutDocument;
+  homeDraftLayout?: HomeLayoutDocument;
+  homeRevisions?: HomeLayoutDocument[];
+  articles?: ArticleRecord[];
+  pages?: PageRecord[];
+  videos?: VideoRecord[];
+  galleryAlbums?: GalleryAlbumRecord[];
+  documents?: DocumentRecordStub[];
+  mediaAssets?: MediaAssetRecord[];
+  announcements?: AnnouncementRecord[];
+  adSlots?: AdSlotRecord[];
+  redirects?: RedirectRecord[];
+  comments?: CommentRecord[];
+  messages?: MessageRecord[];
+  subscribers?: SubscriberRecord[];
+  newsletterCampaigns?: NewsletterCampaignRecord[];
+  users?: UserRecord[]; // Never includes passwordHash
+  auditLogs?: AuditLogRecord[];
+}
+
+interface DocumentRecordStub {
+  id: string;
+  slug: string;
+  title: string;
+  [key: string]: unknown;
+}
+
+export async function computeSha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function stripSecretsFromUsers(users: UserRecord[]): UserRecord[] {
+  return users.map((u) => ({
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: u.role,
+    permissions: u.permissions,
+    mfaEnabled: u.mfaEnabled,
+    status: u.status,
+    lastLoginAt: u.lastLoginAt,
+    createdAt: u.createdAt,
+  }));
+}
+
+export interface BackupConflictSummary {
+  valid: boolean;
+  errors: string[];
+  formatVersion: string;
+  exportedAt: string;
+  scope: string;
+  checksumMatched: boolean | null;
+  sectionCounts: Record<string, number>;
+  conflicts: {
+    section: string;
+    existingMatchingIds: number;
+    newItems: number;
+  }[];
+}
+
+export async function validateAndInspectBackup(
+  snapshot: Record<string, unknown>,
+  existingSets: {
+    articles: Set<string>;
+    pages: Set<string>;
+    videos: Set<string>;
+    albums: Set<string>;
+    documents: Set<string>;
+    announcements: Set<string>;
+    redirects: Set<string>;
+  }
+): Promise<BackupConflictSummary> {
+  const errors: string[] = [];
+  if (!snapshot || typeof snapshot !== 'object') {
+    errors.push('Backup payload must be a JSON object.');
+  }
+
+  const formatVersion = String(snapshot?.formatVersion || '1.0');
+  const exportedAt = String(snapshot?.exportedAt || '');
+  const scope = String(snapshot?.scope || 'database');
+
+  const hasAnyCmsSection = Boolean(
+    snapshot?.settings ||
+      snapshot?.homeLayout ||
+      Array.isArray(snapshot?.articles) ||
+      Array.isArray(snapshot?.pages) ||
+      Array.isArray(snapshot?.videos) ||
+      Array.isArray(snapshot?.documents)
+  );
+  if (!hasAnyCmsSection) {
+    errors.push('Snapshot contains no recognizable CMS tables (settings, homeLayout, articles, pages, etc.).');
+  }
+
+  let checksumMatched: boolean | null = null;
+  if (typeof snapshot?.checksumSha256 === 'string' && snapshot.checksumSha256.length === 64) {
+    const clone = { ...snapshot };
+    delete clone.checksumSha256;
+    const computed = await computeSha256Hex(JSON.stringify(clone));
+    checksumMatched = computed === snapshot.checksumSha256;
+    if (!checksumMatched) {
+      errors.push('Backup SHA-256 checksum mismatch: file may have been modified or corrupted.');
+    }
+  }
+
+  const countMatches = (arr: unknown, existing: Set<string>, section: string) => {
+    const list = Array.isArray(arr) ? (arr as Array<{ id?: string }>) : [];
+    let matching = 0;
+    let fresh = 0;
+    for (const item of list) {
+      if (item?.id && existing.has(item.id)) matching += 1;
+      else fresh += 1;
+    }
+    return { section, existingMatchingIds: matching, newItems: fresh };
+  };
+
+  const sectionCounts: Record<string, number> = {
+    articles: Array.isArray(snapshot?.articles) ? snapshot.articles.length : 0,
+    pages: Array.isArray(snapshot?.pages) ? snapshot.pages.length : 0,
+    videos: Array.isArray(snapshot?.videos) ? snapshot.videos.length : 0,
+    galleryAlbums: Array.isArray(snapshot?.galleryAlbums) ? snapshot.galleryAlbums.length : 0,
+    documents: Array.isArray(snapshot?.documents) ? snapshot.documents.length : 0,
+    mediaAssets: Array.isArray(snapshot?.mediaAssets) ? snapshot.mediaAssets.length : 0,
+    announcements: Array.isArray(snapshot?.announcements) ? snapshot.announcements.length : 0,
+    comments: Array.isArray(snapshot?.comments) ? snapshot.comments.length : 0,
+    messages: Array.isArray(snapshot?.messages) ? snapshot.messages.length : 0,
+    subscribers: Array.isArray(snapshot?.subscribers) ? snapshot.subscribers.length : 0,
+    newsletterCampaigns: Array.isArray(snapshot?.newsletterCampaigns) ? snapshot.newsletterCampaigns.length : 0,
+    redirects: Array.isArray(snapshot?.redirects) ? snapshot.redirects.length : 0,
+  };
+
+  const conflicts = [
+    countMatches(snapshot?.articles, existingSets.articles, 'Articles'),
+    countMatches(snapshot?.pages, existingSets.pages, 'Pages'),
+    countMatches(snapshot?.videos, existingSets.videos, 'Videos'),
+    countMatches(snapshot?.galleryAlbums, existingSets.albums, 'Gallery Albums'),
+    countMatches(snapshot?.documents, existingSets.documents, 'Documents'),
+    countMatches(snapshot?.announcements, existingSets.announcements, 'Announcements'),
+    countMatches(snapshot?.redirects, existingSets.redirects, 'Redirects'),
+  ];
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    formatVersion,
+    exportedAt,
+    scope,
+    checksumMatched,
+    sectionCounts,
+    conflicts,
+  };
+}
+
+export function formatNumberCompact(n: number): string {
+  return Math.max(0, Math.round(n)).toLocaleString('en-US');
+}
+
+export function formatDurationCompact(avgSeconds: number): string {
+  if (!Number.isFinite(avgSeconds) || avgSeconds <= 0) return '0m 00s';
+  const mins = Math.floor(avgSeconds / 60);
+  const secs = Math.floor(avgSeconds % 60);
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+export function aggregateRealAnalytics(
+  events: AnalyticsEventRow[],
+  adSlots: AdSlotRecord[],
+  articles: ArticleRecord[],
+  adEvents: AdEventRow[] = [],
+  nowMs: number = Date.now()
+): {
+  analytics: AdminOverviewData['analytics'];
+  earnings: AdminOverviewData['earnings'];
+} {
+  const pageViewsCount = events.length;
+  const uniqueHashes = new Set(events.map((e) => e.visitorHash).filter(Boolean));
+  const uniqueCount = uniqueHashes.size;
+
+  const avgDur =
+    events.length > 0
+      ? events.reduce((acc, e) => acc + (Number.isFinite(e.durationSeconds) ? Math.max(0, e.durationSeconds) : 0), 0) / events.length
+      : 0;
+
+  // Source breakdown
+  const sourceCounts = new Map<string, number>();
+  for (const e of events) {
+    const src = e.referrerSource || 'Direct';
+    sourceCounts.set(src, (sourceCounts.get(src) || 0) + 1);
+  }
+  const sourcePalette: Record<string, string> = {
+    'Organic Search': '#2563EB',
+    'Social Media': '#8B5CF6',
+    Direct: '#10B981',
+    Referral: '#F59E0B',
+  };
+  const totalForPct = Math.max(1, pageViewsCount);
+  const sources = ['Organic Search', 'Social Media', 'Direct', 'Referral'].map((name) => ({
+    name,
+    percent: pageViewsCount > 0 ? Number((((sourceCounts.get(name) || 0) / totalForPct) * 100).toFixed(1)) : 0,
+    color: sourcePalette[name] || '#2563EB',
+  }));
+
+  // Device breakdown
+  const deviceCounts = new Map<string, number>();
+  for (const e of events) {
+    const dev = e.deviceType || 'Desktop';
+    deviceCounts.set(dev, (deviceCounts.get(dev) || 0) + 1);
+  }
+  const devPalette: Record<string, string> = {
+    Desktop: '#2563EB',
+    Mobile: '#8B5CF6',
+    Tablet: '#10B981',
+  };
+  const devices = ['Desktop', 'Mobile', 'Tablet'].map((name) => ({
+    name,
+    percent: pageViewsCount > 0 ? Number((((deviceCounts.get(name) || 0) / totalForPct) * 100).toFixed(1)) : 0,
+    color: devPalette[name] || '#2563EB',
+  }));
+
+  // Time series for daily (last 6 four-hour buckets), weekly (last 7 days), monthly (4 weeks)
+  const dailyBuckets = [
+    { label: '00:00', current: 0, previous: 0 },
+    { label: '04:00', current: 0, previous: 0 },
+    { label: '08:00', current: 0, previous: 0 },
+    { label: '12:00', current: 0, previous: 0 },
+    { label: '16:00', current: 0, previous: 0 },
+    { label: '20:00', current: 0, previous: 0 },
+  ];
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const weeklyBuckets = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(nowMs - (6 - i) * 86_400_000);
+    return { label: dayNames[d.getUTCDay()], current: 0, previous: 0 };
+  });
+  const monthlyBuckets = [
+    { label: 'W1', current: 0, previous: 0 },
+    { label: 'W2', current: 0, previous: 0 },
+    { label: 'W3', current: 0, previous: 0 },
+    { label: 'W4', current: 0, previous: 0 },
+  ];
+
+  const oneDayMs = 86_400_000;
+  for (const ev of events) {
+    const t = Date.parse(ev.createdAt);
+    if (Number.isNaN(t)) continue;
+    const ageMs = nowMs - t;
+    if (ageMs >= 0 && ageMs < oneDayMs) {
+      const hr = new Date(t).getHours();
+      const idx = Math.min(5, Math.floor(hr / 4));
+      dailyBuckets[idx].current += 1;
+    } else if (ageMs >= oneDayMs && ageMs < 2 * oneDayMs) {
+      const hr = new Date(t).getHours();
+      const idx = Math.min(5, Math.floor(hr / 4));
+      dailyBuckets[idx].previous += 1;
+    }
+
+    const ageDays = Math.floor(ageMs / oneDayMs);
+    if (ageDays >= 0 && ageDays < 7) {
+      weeklyBuckets[6 - ageDays].current += 1;
+    } else if (ageDays >= 7 && ageDays < 14) {
+      weeklyBuckets[13 - ageDays].previous += 1;
+    }
+
+    if (ageDays >= 0 && ageDays < 28) {
+      const weekIdx = Math.min(3, Math.floor((27 - ageDays) / 7));
+      monthlyBuckets[weekIdx].current += 1;
+    } else if (ageDays >= 28 && ageDays < 56) {
+      const weekIdx = Math.min(3, Math.floor((55 - ageDays) / 7));
+      monthlyBuckets[weekIdx].previous += 1;
+    }
+  }
+
+  // Top pages combining recorded telemetry paths + article view counts if telemetry sparse
+  const pathMap = new Map<string, number>();
+  for (const e of events) {
+    pathMap.set(e.path, (pathMap.get(e.path) || 0) + 1);
+  }
+  const topPagesFromEvents = Array.from(pathMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([p, views]) => ({ path: p === '/' ? '/ (Homepage)' : p, views, delta: 'Live' }));
+
+  const fallbackTop = [...articles]
+    .filter((a) => a.status === 'published')
+    .sort((a, b) => b.views - a.views)
+    .slice(0, 3)
+    .map((a) => ({ path: `/articles/${a.slug}`, views: a.views, delta: 'Views' }));
+
+  // Ad telemetry (real recorded impressions & clicks only, never fabricated revenue!)
+  const totalImpressions = adSlots.reduce((acc, s) => acc + (s.impressions || 0), 0);
+  const totalClicks = adSlots.reduce((acc, s) => acc + (s.clicks || 0), 0);
+  const ctr = totalImpressions > 0 ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%` : '0.00%';
+
+  const revenueSeries = Array.from({ length: 7 }, (_, idx) => {
+    const dayStart = nowMs - (6 - idx) * oneDayMs;
+    const dLabel = new Date(dayStart).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Kathmandu' });
+    const dayCount = adEvents.filter((ae) => {
+      const t = Date.parse(ae.createdAt);
+      return !Number.isNaN(t) && Math.floor((nowMs - t) / oneDayMs) === 6 - idx;
+    }).length;
+    return { date: dLabel, value: dayCount };
+  });
+
+  const hasExternalAdProvider = adSlots.some((s) => s.enabled && s.mode === 'provider' && Boolean(s.provider));
+
+  return {
+    analytics: {
+      totalVisitors: formatNumberCompact(pageViewsCount),
+      uniqueVisitors: formatNumberCompact(uniqueCount),
+      pageViews: formatNumberCompact(pageViewsCount),
+      avgEngagement: formatDurationCompact(avgDur),
+      trafficSeries: {
+        daily: dailyBuckets,
+        weekly: weeklyBuckets,
+        monthly: monthlyBuckets,
+      },
+      sources,
+      devices,
+      topPages: topPagesFromEvents.length > 0 ? topPagesFromEvents : fallbackTop,
+    },
+    earnings: {
+      monetizationActive: hasExternalAdProvider,
+      estimatedEarnings: '$0.00',
+      todayEarnings: '$0.00',
+      monthlyEarnings: '$0.00',
+      impressions: formatNumberCompact(totalImpressions),
+      clicks: formatNumberCompact(totalClicks),
+      ctr,
+      rpm: '$0.00',
+      revenueSeries,
+    },
+  };
+}
+
+export type BackupRecordRow = BackupRecord;
+export type NewsletterCampaignRow = NewsletterCampaignRecord;

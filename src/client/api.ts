@@ -1,0 +1,345 @@
+import type {
+  AdSlotRecord,
+  AdminOverviewData,
+  AnnouncementRecord,
+  ArticleRecord,
+  AuditLogRecord,
+  BackupRecord,
+  CommentRecord,
+  DocumentRecord,
+  GalleryAlbumRecord,
+  GalleryPhotoRecord,
+  HomeLayoutDocument,
+  MediaAssetRecord,
+  MaintenanceConfig,
+  MaintenanceStatus,
+  MessageRecord,
+  NewsletterCampaignRecord,
+  PageRecord,
+  RedirectRecord,
+  SiteSettings,
+  SubscriberRecord,
+  UserRecord,
+  VideoRecord,
+} from '../shared/types';
+import type { BackupConflictSummary } from '../shared/cmsLogic';
+
+export interface PublicBootstrapData {
+  previewEnabled?: boolean;
+  serverNowIso?: string;
+  turnstileSiteKey?: string | null;
+  homeLayout: HomeLayoutDocument;
+  settings: SiteSettings;
+  announcements: AnnouncementRecord[];
+  articles: ArticleRecord[];
+  videos: VideoRecord[];
+  albums: GalleryAlbumRecord[];
+  documents: DocumentRecord[];
+  adSlots: AdSlotRecord[];
+  pages: { id: string; slug: string; title: string; template: string; showInSitemap: boolean }[];
+}
+
+export interface PublicMaintenanceStatusResponse {
+  ok: boolean;
+  serverNowIso: string;
+  maintenanceActive: boolean;
+  status: MaintenanceStatus;
+  startsAtIso: string | null;
+  endsAtIso: string | null;
+  autoRestore: boolean;
+  previewEnabled: boolean;
+}
+
+export async function fetchPublicBootstrap(previewHome = false): Promise<PublicBootstrapData> {
+  const res = await fetch(`/api/public/bootstrap${previewHome ? '?previewHome=1' : ''}`);
+  if (!res.ok) throw new Error('Failed to load site data');
+  return res.json();
+}
+
+export async function fetchPublicMaintenanceStatus(): Promise<PublicMaintenanceStatusResponse> {
+  const res = await fetch('/api/public/maintenance-status', { cache: 'no-store' });
+  if (!res.ok) throw new Error('Failed to check maintenance status');
+  return res.json();
+}
+
+export async function fetchPublicArticle(slug: string): Promise<{ article: ArticleRecord; comments: CommentRecord[]; related: ArticleRecord[] } | null> {
+  const res = await fetch(`/api/public/articles/${encodeURIComponent(slug)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to fetch article');
+  return res.json();
+}
+
+export async function fetchPublicPage(slug: string): Promise<PageRecord | null> {
+  const res = await fetch(`/api/public/pages/${encodeURIComponent(slug)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to fetch page');
+  return res.json();
+}
+
+export async function fetchPublicVideo(slug: string): Promise<{ video: VideoRecord; related: VideoRecord[] } | null> {
+  const res = await fetch(`/api/public/videos/${encodeURIComponent(slug)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to fetch video');
+  return res.json();
+}
+
+export async function fetchPublicAlbum(slug: string): Promise<GalleryAlbumRecord | null> {
+  const res = await fetch(`/api/public/gallery/${encodeURIComponent(slug)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to fetch album');
+  return res.json();
+}
+
+export async function fetchPublicDocument(slug: string): Promise<DocumentRecord | null> {
+  const res = await fetch(`/api/public/documents/${encodeURIComponent(slug)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to fetch document');
+  return res.json();
+}
+
+export async function searchPublic(q: string, type = 'all'): Promise<{ query: string; results: Array<{ id: string; type: string; title: string; excerpt: string; href: string; thumbnail?: string; meta: string }> }> {
+  const res = await fetch(`/api/public/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`);
+  if (!res.ok) throw new Error('Search failed');
+  return res.json();
+}
+
+export async function submitComment(payload: {
+  targetSlug: string;
+  targetTitle: string;
+  authorName: string;
+  authorEmail?: string;
+  content: string;
+  turnstileToken?: string;
+}) {
+  const res = await fetch('/api/public/comments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to submit comment');
+  return data;
+}
+
+export async function submitContact(payload: {
+  name: string;
+  email: string;
+  subject: string;
+  category: string;
+  message: string;
+  turnstileToken?: string;
+}) {
+  const res = await fetch('/api/public/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to send message');
+  return data;
+}
+
+export async function subscribeNewsletter(payload: {
+  email: string;
+  name?: string;
+  groupName?: string;
+  turnstileToken?: string;
+}) {
+  const res = await fetch('/api/public/newsletter', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to subscribe');
+  return data as { status: 'created' | 'duplicate'; message: string };
+}
+
+export async function unsubscribeNewsletter(input: string | { email: string; token?: string }) {
+  const payload = typeof input === 'string' ? { email: input } : input;
+  const res = await fetch('/api/public/newsletter/unsubscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to unsubscribe');
+  return data as { ok: boolean; unsubscribed: boolean; message: string };
+}
+
+export function trackPublicPageView(payload: {
+  path: string;
+  entityType?: string;
+  entitySlug?: string;
+  durationSeconds?: number;
+}) {
+  if (typeof window === 'undefined') return;
+  fetch('/api/public/track', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, referrer: document.referrer || '' }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+export function trackPublicAdEvent(slotKey: string, eventType: 'impression' | 'click', reqPath: string) {
+  if (typeof window === 'undefined') return;
+  fetch('/api/public/ad-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slotKey, eventType, path: reqPath }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+export function createAdminClient(opts: { previewDemo: boolean; token?: string | null }) {
+  const headers = (extra?: Record<string, string>) => {
+    const h: Record<string, string> = { 'Content-Type': 'application/json', ...extra };
+    if (opts.previewDemo && import.meta.env.DEV) {
+      h['x-preview-demo'] = '1';
+    }
+    if (opts.token) {
+      h['Authorization'] = `Bearer ${opts.token}`;
+    }
+    return h;
+  };
+
+  async function req<T>(url: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(url, { ...init, headers: headers(init?.headers as Record<string, string> | undefined) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    return data as T;
+  }
+
+  return {
+    getOverview: () => req<AdminOverviewData>('/api/admin/overview'),
+    getHome: () => req<{ draft: HomeLayoutDocument; published: HomeLayoutDocument; revisions: HomeLayoutDocument[] }>('/api/admin/home'),
+    saveHomeDraft: (layout: HomeLayoutDocument) => req<HomeLayoutDocument>('/api/admin/home/draft', { method: 'PUT', body: JSON.stringify(layout) }),
+    publishHome: (note?: string) => req<HomeLayoutDocument>('/api/admin/home/publish', { method: 'POST', body: JSON.stringify({ note }) }),
+    scheduleHome: (scheduledAt: string, layout: HomeLayoutDocument) =>
+      req<HomeLayoutDocument>('/api/admin/home/schedule', { method: 'POST', body: JSON.stringify({ scheduledAt, layout }) }),
+    rollbackHome: (versionId: string) => req<HomeLayoutDocument>('/api/admin/home/rollback', { method: 'POST', body: JSON.stringify({ versionId }) }),
+    resetHome: () => req<HomeLayoutDocument>('/api/admin/home/reset', { method: 'POST', body: '{}' }),
+
+    listArticles: () => req<ArticleRecord[]>('/api/admin/articles'),
+    saveArticle: (a: ArticleRecord) => req<ArticleRecord>('/api/admin/articles', { method: 'POST', body: JSON.stringify(a) }),
+    bulkArticles: (ids: string[], action: 'published' | 'draft' | 'archived' | 'trashed' | 'delete') =>
+      req<{ ok: boolean; affected: number }>('/api/admin/articles/bulk', { method: 'POST', body: JSON.stringify({ ids, action }) }),
+    deleteArticle: (id: string) => req('/api/admin/articles/' + id, { method: 'DELETE' }),
+
+    listPages: () => req<PageRecord[]>('/api/admin/pages'),
+    savePage: (p: PageRecord) => req<PageRecord>('/api/admin/pages', { method: 'POST', body: JSON.stringify(p) }),
+    deletePage: (id: string) => req('/api/admin/pages/' + id, { method: 'DELETE' }),
+
+    listVideos: () => req<VideoRecord[]>('/api/admin/videos'),
+    saveVideo: (v: VideoRecord) => req<VideoRecord>('/api/admin/videos', { method: 'POST', body: JSON.stringify(v) }),
+    deleteVideo: (id: string) => req('/api/admin/videos/' + id, { method: 'DELETE' }),
+
+    listGallery: () => req<GalleryAlbumRecord[]>('/api/admin/gallery'),
+    saveAlbum: (al: GalleryAlbumRecord) => req<GalleryAlbumRecord>('/api/admin/gallery', { method: 'POST', body: JSON.stringify(al) }),
+    deleteAlbum: (id: string) => req('/api/admin/gallery/' + id, { method: 'DELETE' }),
+    savePhoto: (ph: GalleryPhotoRecord) => req<GalleryPhotoRecord>('/api/admin/gallery/photos', { method: 'POST', body: JSON.stringify(ph) }),
+    deletePhoto: (id: string) => req('/api/admin/gallery/photos/' + id, { method: 'DELETE' }),
+
+    listDocuments: () => req<DocumentRecord[]>('/api/admin/documents'),
+    saveDocument: (d: DocumentRecord) => req<DocumentRecord>('/api/admin/documents', { method: 'POST', body: JSON.stringify(d) }),
+    deleteDocument: (id: string) => req('/api/admin/documents/' + id, { method: 'DELETE' }),
+
+    listMedia: () => req<MediaAssetRecord[]>('/api/admin/media'),
+    getMediaUsage: (id: string) => req<{ refs: { entityType: string; id: string; title: string }[] }>(`/api/admin/media/${id}/usage`),
+    uploadMedia: (payload: { fileName: string; mimeType: string; base64Data: string; folder?: string; altText?: string; replaceAssetId?: string }) =>
+      req<MediaAssetRecord>('/api/admin/upload', { method: 'POST', body: JSON.stringify(payload) }),
+    deleteMedia: (id: string) => req('/api/admin/media/' + id, { method: 'DELETE' }),
+
+    listComments: () => req<CommentRecord[]>('/api/admin/comments'),
+    updateComment: (id: string, patch: Partial<CommentRecord>) => req<CommentRecord>('/api/admin/comments/' + id, { method: 'PATCH', body: JSON.stringify(patch) }),
+    deleteComment: (id: string) => req('/api/admin/comments/' + id, { method: 'DELETE' }),
+
+    listMessages: () => req<MessageRecord[]>('/api/admin/messages'),
+    updateMessage: (id: string, patch: Partial<MessageRecord>) => req<MessageRecord>('/api/admin/messages/' + id, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+    listSubscribers: () => req<SubscriberRecord[]>('/api/admin/newsletter'),
+    updateSubscriber: (id: string, patch: Partial<SubscriberRecord>) => req('/api/admin/newsletter/' + id, { method: 'PATCH', body: JSON.stringify(patch) }),
+    listNewsletterCampaigns: () => req<NewsletterCampaignRecord[]>('/api/admin/newsletter/campaigns'),
+    saveNewsletterCampaign: (c: NewsletterCampaignRecord) =>
+      req<NewsletterCampaignRecord>('/api/admin/newsletter/campaigns', { method: 'POST', body: JSON.stringify(c) }),
+    deleteNewsletterCampaign: (id: string) => req('/api/admin/newsletter/campaigns/' + id, { method: 'DELETE' }),
+
+    listAnnouncements: () => req<AnnouncementRecord[]>('/api/admin/announcements'),
+    saveAnnouncement: (a: AnnouncementRecord) => req<AnnouncementRecord>('/api/admin/announcements', { method: 'POST', body: JSON.stringify(a) }),
+    deleteAnnouncement: (id: string) => req('/api/admin/announcements/' + id, { method: 'DELETE' }),
+
+    listAds: () => req<AdSlotRecord[]>('/api/admin/ads'),
+    saveAd: (ad: AdSlotRecord) => req<AdSlotRecord>('/api/admin/ads', { method: 'POST', body: JSON.stringify(ad) }),
+
+    getSettings: () => req<SiteSettings>('/api/admin/settings'),
+    saveSettings: (s: SiteSettings) => req<SiteSettings>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(s) }),
+
+    getMaintenance: () =>
+      req<{
+        serverNowIso: string;
+        maintenanceMode: boolean;
+        status: MaintenanceStatus;
+        maintenance: MaintenanceConfig;
+        settings: SiteSettings;
+      }>('/api/admin/maintenance'),
+    saveMaintenanceConfig: (patch: Partial<MaintenanceConfig>) =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/config',
+        { method: 'PUT', body: JSON.stringify(patch) }
+      ),
+    activateMaintenance: (payload?: Partial<MaintenanceConfig>) =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/activate',
+        { method: 'POST', body: JSON.stringify(payload || {}) }
+      ),
+    extendMaintenance: (minutes: number) =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/extend',
+        { method: 'POST', body: JSON.stringify({ minutes }) }
+      ),
+    scheduleMaintenance: (payload: Partial<MaintenanceConfig>) =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/schedule',
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    cancelMaintenance: () =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/cancel',
+        { method: 'POST', body: '{}' }
+      ),
+    disableMaintenance: () =>
+      req<{ serverNowIso: string; maintenanceMode: boolean; maintenance: MaintenanceConfig; settings: SiteSettings }>(
+        '/api/admin/maintenance/disable',
+        { method: 'POST', body: '{}' }
+      ),
+    getAdminPublicPreview: () => req<PublicBootstrapData>('/api/admin/public-preview'),
+
+    listUsers: () => req<UserRecord[]>('/api/admin/users'),
+    saveUser: (u: UserRecord) => req<UserRecord>('/api/admin/users', { method: 'POST', body: JSON.stringify(u) }),
+
+    listRedirects: () => req<RedirectRecord[]>('/api/admin/redirects'),
+    saveRedirect: (r: RedirectRecord) => req<RedirectRecord>('/api/admin/redirects', { method: 'POST', body: JSON.stringify(r) }),
+    deleteRedirect: (id: string) => req('/api/admin/redirects/' + id, { method: 'DELETE' }),
+
+    adminSearch: (q: string) =>
+      req<Array<{ id: string; type: string; title: string; subtitle: string; module: string }>>(`/api/admin/search?q=${encodeURIComponent(q)}`),
+    listAudit: () => req<AuditLogRecord[]>('/api/admin/audit'),
+    listBackups: () => req<BackupRecord[]>('/api/admin/backups'),
+    exportBackup: (scope: 'database' | 'full' = 'database') => req<Record<string, unknown>>(`/api/admin/backup?scope=${scope}`),
+    createBackup: (type: 'database' | 'full' = 'database', note?: string) =>
+      req<{ record: BackupRecord; snapshot: Record<string, unknown> }>('/api/admin/backup', {
+        method: 'POST',
+        body: JSON.stringify({ type, note }),
+      }),
+    downloadSavedBackup: (id: string) => req<Record<string, unknown>>(`/api/admin/backups/${id}/download`),
+    inspectBackup: (snapshot: Record<string, unknown>) =>
+      req<BackupConflictSummary>('/api/admin/backup/inspect', { method: 'POST', body: JSON.stringify(snapshot) }),
+    restoreBackup: (snapshot: Record<string, unknown>) =>
+      req<{ ok: boolean; safetyBackupId?: string; summary?: BackupConflictSummary }>('/api/admin/backup/restore', {
+        method: 'POST',
+        body: JSON.stringify(snapshot),
+      }),
+    runScheduledPublish: () => req<{ articlesPublished: number; homePublished: boolean }>('/api/admin/cron/publish-due', { method: 'POST', body: '{}' }),
+  };
+}

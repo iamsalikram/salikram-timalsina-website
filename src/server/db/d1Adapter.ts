@@ -1,0 +1,1546 @@
+import { DEFAULT_HOME_LAYOUT, DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
+import {
+  aggregateRealAnalytics,
+  computeSha256Hex,
+  stripSecretsFromUsers,
+  validateAndInspectBackup,
+  type AdEventRow,
+  type AnalyticsEventRow,
+  type BackupConflictSummary,
+} from '../../shared/cmsLogic';
+import { evaluateMaintenanceState, getDefaultMaintenanceConfig, isAnnouncementVisibleNow } from '../../shared/maintenance';
+import type {
+  AdSlotRecord,
+  AdminOverviewData,
+  AnnouncementRecord,
+  ArticleRecord,
+  AuditLogRecord,
+  BackupRecord,
+  CommentRecord,
+  DocumentRecord,
+  GalleryAlbumRecord,
+  GalleryPhotoRecord,
+  HomeLayoutDocument,
+  MediaAssetRecord,
+  MessageRecord,
+  NewsletterCampaignRecord,
+  PageRecord,
+  RedirectRecord,
+  SiteSettings,
+  SubscriberRecord,
+  UserRecord,
+  VideoRecord,
+} from '../../shared/types';
+import type { AnalyticsTrackInput, CmsRepository } from './repository';
+
+export interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ success: boolean; meta?: { changes?: number } }>;
+}
+
+export interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
+}
+
+/**
+ * Full Cloudflare D1 adapter implementing CmsRepository for production Cloudflare Workers.
+ * Bound via `env.DB` in `src/workers/index.ts`.
+ */
+export class D1CmsAdapter implements CmsRepository {
+  constructor(private db: D1DatabaseLike) {}
+
+  async getPublishedHomeLayout(): Promise<HomeLayoutDocument> {
+    const row = await this.db
+      .prepare("SELECT layout_json FROM home_layouts WHERE status = 'published' ORDER BY version_number DESC LIMIT 1")
+      .first<{ layout_json: string }>();
+    return row ? (JSON.parse(row.layout_json) as HomeLayoutDocument) : DEFAULT_HOME_LAYOUT;
+  }
+
+  async getDraftHomeLayout(): Promise<HomeLayoutDocument> {
+    const draftRow = await this.db
+      .prepare("SELECT layout_json FROM home_layouts WHERE status = 'draft' ORDER BY created_at DESC LIMIT 1")
+      .first<{ layout_json: string }>();
+    if (draftRow) return JSON.parse(draftRow.layout_json) as HomeLayoutDocument;
+    return this.getPublishedHomeLayout();
+  }
+
+  async listHomeRevisions(): Promise<HomeLayoutDocument[]> {
+    const { results } = await this.db
+      .prepare('SELECT layout_json FROM home_layouts ORDER BY version_number DESC, created_at DESC LIMIT 25')
+      .all<{ layout_json: string }>();
+    return results.map((r) => JSON.parse(r.layout_json) as HomeLayoutDocument);
+  }
+
+  async saveDraftHomeLayout(layout: HomeLayoutDocument): Promise<HomeLayoutDocument> {
+    const now = new Date().toISOString();
+    const draftDoc: HomeLayoutDocument = {
+      ...layout,
+      id: 'home-draft-current',
+      status: 'draft',
+    };
+    await this.db
+      .prepare(
+        `INSERT INTO home_layouts (id, version_number, status, layout_json, editor_name, note, scheduled_at, published_at, created_at)
+         VALUES (?, ?, 'draft', ?, ?, ?, NULL, NULL, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           layout_json=excluded.layout_json,
+           version_number=excluded.version_number,
+           editor_name=excluded.editor_name,
+           note=excluded.note,
+           created_at=excluded.created_at`
+      )
+      .bind(draftDoc.id, draftDoc.versionNumber || 2, JSON.stringify(draftDoc), draftDoc.editorName, draftDoc.note ?? '', now)
+      .run();
+    return draftDoc;
+  }
+
+  async publishHomeLayout(layoutId: string, editorName: string, note?: string): Promise<HomeLayoutDocument> {
+    const now = new Date().toISOString();
+    const sourceRow = await this.db
+      .prepare('SELECT layout_json FROM home_layouts WHERE id = ?')
+      .bind(layoutId)
+      .first<{ layout_json: string }>();
+    const sourceDoc = sourceRow ? (JSON.parse(sourceRow.layout_json) as HomeLayoutDocument) : await this.getDraftHomeLayout();
+
+    const maxRow = await this.db
+      .prepare("SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM home_layouts WHERE status != 'draft'")
+      .first<{ max_ver: number }>();
+    const nextVer = Number(maxRow?.max_ver || 0) + 1;
+
+    await this.db.prepare("UPDATE home_layouts SET status = 'archived' WHERE status = 'published'").run();
+
+    const publishedDoc: HomeLayoutDocument = {
+      ...sourceDoc,
+      id: `home-v${nextVer}`,
+      versionNumber: nextVer,
+      status: 'published',
+      editorName,
+      note: note ?? sourceDoc.note ?? `Published v${nextVer}`,
+      publishedAt: now,
+      createdAt: now,
+      scheduledAt: null,
+    };
+
+    await this.db
+      .prepare(
+        `INSERT INTO home_layouts (id, version_number, status, layout_json, editor_name, note, scheduled_at, published_at, created_at)
+         VALUES (?, ?, 'published', ?, ?, ?, NULL, ?, ?)`
+      )
+      .bind(publishedDoc.id, nextVer, JSON.stringify(publishedDoc), editorName, publishedDoc.note ?? '', now, now)
+      .run();
+
+    await this.saveDraftHomeLayout({ ...publishedDoc, versionNumber: nextVer + 1 });
+    return publishedDoc;
+  }
+
+  async scheduleHomeLayout(layout: HomeLayoutDocument, scheduledAt: string): Promise<HomeLayoutDocument> {
+    const now = new Date().toISOString();
+    const maxRow = await this.db
+      .prepare('SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM home_layouts')
+      .first<{ max_ver: number }>();
+    const nextVer = Number(maxRow?.max_ver || 1) + 1;
+    const id = `home-sched-${Date.now()}`;
+    const doc: HomeLayoutDocument = {
+      ...layout,
+      id,
+      versionNumber: nextVer,
+      status: 'scheduled',
+      scheduledAt,
+      createdAt: now,
+    };
+    await this.db
+      .prepare(
+        `INSERT INTO home_layouts (id, version_number, status, layout_json, editor_name, note, scheduled_at, published_at, created_at)
+         VALUES (?, ?, 'scheduled', ?, ?, ?, ?, NULL, ?)`
+      )
+      .bind(id, nextVer, JSON.stringify(doc), doc.editorName, doc.note ?? 'Scheduled update', scheduledAt, now)
+      .run();
+    return doc;
+  }
+
+  async rollbackHomeLayout(versionId: string, editorName: string): Promise<HomeLayoutDocument> {
+    const row = await this.db
+      .prepare('SELECT layout_json FROM home_layouts WHERE id = ?')
+      .bind(versionId)
+      .first<{ layout_json: string }>();
+    if (!row) throw new Error('Revision not found');
+    const doc = JSON.parse(row.layout_json) as HomeLayoutDocument;
+    return this.saveDraftHomeLayout({
+      ...doc,
+      editorName,
+      note: `Rolled back from v${doc.versionNumber}`,
+    });
+  }
+
+  async getSiteSettings(): Promise<SiteSettings> {
+    const row = await this.db
+      .prepare('SELECT value_json FROM site_settings WHERE key = ?')
+      .bind('site_settings')
+      .first<{ value_json: string }>();
+    const parsed = row ? (JSON.parse(row.value_json) as Partial<SiteSettings>) : {};
+    const merged: SiteSettings = {
+      ...DEFAULT_SITE_SETTINGS,
+      ...parsed,
+      maintenance: {
+        ...getDefaultMaintenanceConfig(parsed.contactEmail || DEFAULT_SITE_SETTINGS.contactEmail),
+        ...(parsed.maintenance || {}),
+        history: Array.isArray(parsed.maintenance?.history) ? parsed.maintenance.history : [],
+      },
+      automatedEmail: parsed.automatedEmail || DEFAULT_SITE_SETTINGS.automatedEmail,
+      footerQuickLinks: parsed.footerQuickLinks || DEFAULT_SITE_SETTINGS.footerQuickLinks,
+      footerInfoLinks: parsed.footerInfoLinks || DEFAULT_SITE_SETTINGS.footerInfoLinks,
+      integrations: Array.isArray(parsed.integrations) && parsed.integrations.length ? parsed.integrations : DEFAULT_SITE_SETTINGS.integrations,
+    };
+
+    const evaluated = evaluateMaintenanceState(merged);
+    if (evaluated.changed) {
+      const updated: SiteSettings = {
+        ...merged,
+        maintenanceMode: evaluated.maintenanceMode,
+        maintenance: evaluated.config,
+      };
+      await this.updateSiteSettings(updated);
+      return updated;
+    }
+    return merged;
+  }
+
+  async updateSiteSettings(settings: SiteSettings): Promise<SiteSettings> {
+    const now = new Date().toISOString();
+    await this.db
+      .prepare(
+        `INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at`
+      )
+      .bind('site_settings', JSON.stringify(settings), now)
+      .run();
+    return settings;
+  }
+
+  private mapArticleRow(r: Record<string, unknown>): ArticleRecord {
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      excerpt: String(r.excerpt),
+      bodyHtml: String(r.body_html),
+      quoteText: r.quote_text ? String(r.quote_text) : undefined,
+      quoteAuthor: r.quote_author ? String(r.quote_author) : undefined,
+      category: String(r.category),
+      tags: JSON.parse(String(r.tags_json || '[]')) as string[],
+      coverImage: String(r.cover_image),
+      coverCrop: String(r.cover_crop || 'center'),
+      authorName: String(r.author_name),
+      status: r.status as ArticleRecord['status'],
+      featured: Boolean(r.featured),
+      readingTime: String(r.reading_time),
+      views: Number(r.views || 0),
+      commentsEnabled: Boolean(r.comments_enabled),
+      seoTitle: r.seo_title ? String(r.seo_title) : undefined,
+      seoDescription: r.seo_description ? String(r.seo_description) : undefined,
+      publishedAt: r.published_at ? String(r.published_at) : null,
+      scheduledAt: r.scheduled_at ? String(r.scheduled_at) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  async listArticles(opts?: { status?: string; category?: string; search?: string }): Promise<ArticleRecord[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (opts?.status && opts.status !== 'all') {
+      clauses.push('status = ?');
+      params.push(opts.status);
+    }
+    if (opts?.category && opts.category !== 'All') {
+      clauses.push('category = ?');
+      params.push(opts.category);
+    }
+    if (opts?.search) {
+      clauses.push('(LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ? OR LOWER(category) LIKE ?)');
+      const term = `%${opts.search.toLowerCase()}%`;
+      params.push(term, term, term);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const { results } = await this.db
+      .prepare(`SELECT * FROM articles ${where} ORDER BY created_at DESC`)
+      .bind(...params)
+      .all<Record<string, unknown>>();
+    return results.map((r) => this.mapArticleRow(r));
+  }
+
+  async getArticleBySlug(slug: string, includeUnpublished = false): Promise<ArticleRecord | null> {
+    const sql = includeUnpublished
+      ? 'SELECT * FROM articles WHERE slug = ?'
+      : "SELECT * FROM articles WHERE slug = ? AND status = 'published'";
+    const row = await this.db.prepare(sql).bind(slug).first<Record<string, unknown>>();
+    return row ? this.mapArticleRow(row) : null;
+  }
+
+  async upsertArticle(a: ArticleRecord): Promise<ArticleRecord> {
+    const now = new Date().toISOString();
+    const record = { ...a, updatedAt: now, createdAt: a.createdAt || now };
+    await this.db
+      .prepare(
+        `INSERT INTO articles (id, slug, title, excerpt, body_html, quote_text, quote_author, category, tags_json, cover_image, cover_crop, author_name, status, featured, reading_time, views, comments_enabled, seo_title, seo_description, published_at, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, title=excluded.title, excerpt=excluded.excerpt, body_html=excluded.body_html,
+           quote_text=excluded.quote_text, quote_author=excluded.quote_author, category=excluded.category,
+           tags_json=excluded.tags_json, cover_image=excluded.cover_image, cover_crop=excluded.cover_crop,
+           author_name=excluded.author_name, status=excluded.status, featured=excluded.featured,
+           reading_time=excluded.reading_time, comments_enabled=excluded.comments_enabled,
+           seo_title=excluded.seo_title, seo_description=excluded.seo_description,
+           published_at=excluded.published_at, scheduled_at=excluded.scheduled_at, updated_at=excluded.updated_at`
+      )
+      .bind(
+        record.id,
+        record.slug,
+        record.title,
+        record.excerpt,
+        record.bodyHtml,
+        record.quoteText ?? null,
+        record.quoteAuthor ?? null,
+        record.category,
+        JSON.stringify(record.tags || []),
+        record.coverImage,
+        record.coverCrop || 'center',
+        record.authorName || 'Salikram Timalsina',
+        record.status,
+        record.featured ? 1 : 0,
+        record.readingTime || '5 min read',
+        record.views || 0,
+        record.commentsEnabled ? 1 : 0,
+        record.seoTitle ?? null,
+        record.seoDescription ?? null,
+        record.publishedAt ?? null,
+        record.scheduledAt ?? null,
+        record.createdAt,
+        record.updatedAt
+      )
+      .run();
+    return record;
+  }
+
+  async deleteArticle(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM articles WHERE id = ?').bind(id).run();
+  }
+
+  async incrementArticleViews(slug: string): Promise<void> {
+    await this.db.prepare('UPDATE articles SET views = views + 1 WHERE slug = ?').bind(slug).run();
+  }
+
+  async listPages(includeDrafts = false): Promise<PageRecord[]> {
+    const sql = includeDrafts ? 'SELECT * FROM pages ORDER BY created_at ASC' : "SELECT * FROM pages WHERE status = 'published' ORDER BY created_at ASC";
+    const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      template: r.template as PageRecord['template'],
+      status: r.status as PageRecord['status'],
+      content: JSON.parse(String(r.content_json || '{}')) as Record<string, unknown>,
+      seoTitle: r.seo_title ? String(r.seo_title) : undefined,
+      seoDescription: r.seo_description ? String(r.seo_description) : undefined,
+      showInSitemap: Boolean(r.show_in_sitemap),
+      updatedAt: String(r.updated_at),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getPageBySlug(slug: string, includeDrafts = false): Promise<PageRecord | null> {
+    const sql = includeDrafts ? 'SELECT * FROM pages WHERE slug = ?' : "SELECT * FROM pages WHERE slug = ? AND status = 'published'";
+    const r = await this.db.prepare(sql).bind(slug).first<Record<string, unknown>>();
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      template: r.template as PageRecord['template'],
+      status: r.status as PageRecord['status'],
+      content: JSON.parse(String(r.content_json || '{}')) as Record<string, unknown>,
+      seoTitle: r.seo_title ? String(r.seo_title) : undefined,
+      seoDescription: r.seo_description ? String(r.seo_description) : undefined,
+      showInSitemap: Boolean(r.show_in_sitemap),
+      updatedAt: String(r.updated_at),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async upsertPage(p: PageRecord): Promise<PageRecord> {
+    const now = new Date().toISOString();
+    const record = { ...p, updatedAt: now };
+    await this.db
+      .prepare(
+        `INSERT INTO pages (id, slug, title, template, status, content_json, seo_title, seo_description, show_in_sitemap, updated_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, title=excluded.title, template=excluded.template, status=excluded.status,
+           content_json=excluded.content_json, seo_title=excluded.seo_title, seo_description=excluded.seo_description,
+           show_in_sitemap=excluded.show_in_sitemap, updated_at=excluded.updated_at`
+      )
+      .bind(
+        record.id,
+        record.slug,
+        record.title,
+        record.template,
+        record.status,
+        JSON.stringify(record.content || {}),
+        record.seoTitle ?? null,
+        record.seoDescription ?? null,
+        record.showInSitemap ? 1 : 0,
+        record.updatedAt,
+        record.createdAt || now
+      )
+      .run();
+    return record;
+  }
+
+  async deletePage(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM pages WHERE id = ?').bind(id).run();
+  }
+
+  async listVideos(includeDrafts = false): Promise<VideoRecord[]> {
+    const sql = includeDrafts
+      ? 'SELECT * FROM videos ORDER BY sort_order ASC, created_at DESC'
+      : "SELECT * FROM videos WHERE status = 'published' ORDER BY sort_order ASC, created_at DESC";
+    const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      description: String(r.description),
+      category: String(r.category),
+      duration: String(r.duration),
+      thumbnailUrl: String(r.thumbnail_url),
+      sourceType: r.source_type as VideoRecord['sourceType'],
+      sourceUrl: String(r.source_url),
+      views: Number(r.views || 0),
+      status: r.status as VideoRecord['status'],
+      sortOrder: Number(r.sort_order || 0),
+      publishedAt: String(r.published_at),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getVideoBySlug(slug: string, includeDrafts = false): Promise<VideoRecord | null> {
+    const sql = includeDrafts ? 'SELECT * FROM videos WHERE slug = ?' : "SELECT * FROM videos WHERE slug = ? AND status = 'published'";
+    const r = await this.db.prepare(sql).bind(slug).first<Record<string, unknown>>();
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      description: String(r.description),
+      category: String(r.category),
+      duration: String(r.duration),
+      thumbnailUrl: String(r.thumbnail_url),
+      sourceType: r.source_type as VideoRecord['sourceType'],
+      sourceUrl: String(r.source_url),
+      views: Number(r.views || 0),
+      status: r.status as VideoRecord['status'],
+      sortOrder: Number(r.sort_order || 0),
+      publishedAt: String(r.published_at),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async upsertVideo(v: VideoRecord): Promise<VideoRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO videos (id, slug, title, description, category, duration, thumbnail_url, source_type, source_url, views, status, sort_order, published_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, title=excluded.title, description=excluded.description, category=excluded.category,
+           duration=excluded.duration, thumbnail_url=excluded.thumbnail_url, source_type=excluded.source_type,
+           source_url=excluded.source_url, status=excluded.status, sort_order=excluded.sort_order, published_at=excluded.published_at`
+      )
+      .bind(
+        v.id,
+        v.slug,
+        v.title,
+        v.description,
+        v.category,
+        v.duration,
+        v.thumbnailUrl,
+        v.sourceType,
+        v.sourceUrl,
+        v.views || 0,
+        v.status,
+        v.sortOrder || 0,
+        v.publishedAt,
+        v.createdAt
+      )
+      .run();
+    return v;
+  }
+
+  async deleteVideo(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM videos WHERE id = ?').bind(id).run();
+  }
+
+  async listGalleryAlbums(includeDrafts = false): Promise<GalleryAlbumRecord[]> {
+    const sql = includeDrafts
+      ? 'SELECT * FROM gallery_albums ORDER BY created_at DESC'
+      : "SELECT * FROM gallery_albums WHERE status = 'published' ORDER BY created_at DESC";
+    const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
+    const { results: photoRows } = await this.db
+      .prepare('SELECT * FROM gallery_photos ORDER BY sort_order ASC, created_at ASC')
+      .all<Record<string, unknown>>();
+
+    const byAlbum = new Map<string, GalleryPhotoRecord[]>();
+    for (const p of photoRows) {
+      const albId = String(p.album_id);
+      const list = byAlbum.get(albId) || [];
+      list.push({
+        id: String(p.id),
+        albumId: albId,
+        title: String(p.title),
+        caption: p.caption ? String(p.caption) : undefined,
+        altText: String(p.alt_text),
+        imageUrl: String(p.image_url),
+        cropMode: String(p.crop_mode || 'cover'),
+        sortOrder: Number(p.sort_order || 0),
+        createdAt: String(p.created_at),
+      });
+      byAlbum.set(albId, list);
+    }
+
+    return results.map((r) => {
+      const photos = byAlbum.get(String(r.id)) || [];
+      return {
+        id: String(r.id),
+        slug: String(r.slug),
+        title: String(r.title),
+        description: String(r.description),
+        category: String(r.category),
+        coverImage: String(r.cover_image),
+        status: r.status as GalleryAlbumRecord['status'],
+        publishedAt: String(r.published_at),
+        createdAt: String(r.created_at),
+        photos,
+        photoCount: photos.length,
+      };
+    });
+  }
+
+  async getGalleryAlbumBySlug(slug: string, includeDrafts = false): Promise<GalleryAlbumRecord | null> {
+    const list = await this.listGalleryAlbums(includeDrafts);
+    return list.find((a) => a.slug === slug) ?? null;
+  }
+
+  async upsertGalleryAlbum(al: GalleryAlbumRecord): Promise<GalleryAlbumRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO gallery_albums (id, slug, title, description, category, cover_image, status, published_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, title=excluded.title, description=excluded.description,
+           category=excluded.category, cover_image=excluded.cover_image, status=excluded.status`
+      )
+      .bind(al.id, al.slug, al.title, al.description, al.category, al.coverImage, al.status, al.publishedAt, al.createdAt)
+      .run();
+    return al;
+  }
+
+  async deleteGalleryAlbum(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM gallery_albums WHERE id = ?').bind(id).run();
+  }
+
+  async upsertGalleryPhoto(ph: GalleryPhotoRecord): Promise<GalleryPhotoRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO gallery_photos (id, album_id, title, caption, alt_text, image_url, crop_mode, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title=excluded.title, caption=excluded.caption, alt_text=excluded.alt_text,
+           image_url=excluded.image_url, crop_mode=excluded.crop_mode, sort_order=excluded.sort_order`
+      )
+      .bind(ph.id, ph.albumId, ph.title, ph.caption ?? null, ph.altText, ph.imageUrl, ph.cropMode, ph.sortOrder, ph.createdAt)
+      .run();
+    return ph;
+  }
+
+  async deleteGalleryPhoto(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM gallery_photos WHERE id = ?').bind(id).run();
+  }
+
+  async listDocuments(includeDrafts = false): Promise<DocumentRecord[]> {
+    const sql = includeDrafts
+      ? 'SELECT * FROM documents ORDER BY created_at DESC'
+      : "SELECT * FROM documents WHERE status = 'published' ORDER BY created_at DESC";
+    const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      fileName: String(r.file_name),
+      fileType: r.file_type as DocumentRecord['fileType'],
+      fileSize: String(r.file_size),
+      fileUrl: String(r.file_url),
+      description: String(r.description),
+      category: String(r.category),
+      downloads: Number(r.downloads || 0),
+      allowPreview: Boolean(r.allow_preview),
+      allowDownload: Boolean(r.allow_download),
+      version: String(r.version),
+      status: r.status as DocumentRecord['status'],
+      publishedAt: String(r.published_at),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getDocumentBySlug(slug: string, includeDrafts = false): Promise<DocumentRecord | null> {
+    const sql = includeDrafts ? 'SELECT * FROM documents WHERE slug = ?' : "SELECT * FROM documents WHERE slug = ? AND status = 'published'";
+    const r = await this.db.prepare(sql).bind(slug).first<Record<string, unknown>>();
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      fileName: String(r.file_name),
+      fileType: r.file_type as DocumentRecord['fileType'],
+      fileSize: String(r.file_size),
+      fileUrl: String(r.file_url),
+      description: String(r.description),
+      category: String(r.category),
+      downloads: Number(r.downloads || 0),
+      allowPreview: Boolean(r.allow_preview),
+      allowDownload: Boolean(r.allow_download),
+      version: String(r.version),
+      status: r.status as DocumentRecord['status'],
+      publishedAt: String(r.published_at),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async upsertDocument(d: DocumentRecord): Promise<DocumentRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
+           file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
+           category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
+           version=excluded.version, status=excluded.status`
+      )
+      .bind(
+        d.id,
+        d.slug,
+        d.title,
+        d.fileName,
+        d.fileType,
+        d.fileSize,
+        d.fileUrl,
+        d.description,
+        d.category,
+        d.downloads,
+        d.allowPreview ? 1 : 0,
+        d.allowDownload ? 1 : 0,
+        d.version,
+        d.status,
+        d.publishedAt,
+        d.createdAt
+      )
+      .run();
+    return d;
+  }
+
+  async deleteDocument(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM documents WHERE id = ?').bind(id).run();
+  }
+
+  async incrementDocumentDownloads(slug: string): Promise<void> {
+    await this.db.prepare('UPDATE documents SET downloads = downloads + 1 WHERE slug = ?').bind(slug).run();
+  }
+
+  async listMedia(): Promise<MediaAssetRecord[]> {
+    const { results } = await this.db
+      .prepare('SELECT * FROM media_assets ORDER BY created_at DESC')
+      .all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      folder: String(r.folder),
+      fileName: String(r.file_name),
+      mimeType: String(r.mime_type),
+      sizeBytes: Number(r.size_bytes),
+      url: String(r.url),
+      altText: r.alt_text ? String(r.alt_text) : undefined,
+      caption: r.caption ? String(r.caption) : undefined,
+      width: r.width ? Number(r.width) : undefined,
+      height: r.height ? Number(r.height) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async upsertMedia(m: MediaAssetRecord): Promise<MediaAssetRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO media_assets (id, folder, file_name, mime_type, size_bytes, url, alt_text, caption, width, height, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           folder=excluded.folder, file_name=excluded.file_name, mime_type=excluded.mime_type,
+           size_bytes=excluded.size_bytes, alt_text=excluded.alt_text, caption=excluded.caption, url=excluded.url`
+      )
+      .bind(m.id, m.folder, m.fileName, m.mimeType, m.sizeBytes, m.url, m.altText ?? null, m.caption ?? null, m.width ?? null, m.height ?? null, m.createdAt)
+      .run();
+    return m;
+  }
+
+  async deleteMedia(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM media_assets WHERE id = ?').bind(id).run();
+  }
+
+  async findMediaUsage(url: string): Promise<{ entityType: string; id: string; title: string }[]> {
+    const refs: { entityType: string; id: string; title: string }[] = [];
+    if (!url) return refs;
+    const [articles, albums, videos, pages, adSlots, home] = await Promise.all([
+      this.listArticles(),
+      this.listGalleryAlbums(true),
+      this.listVideos(true),
+      this.listPages(true),
+      this.listAdSlots(),
+      this.getDraftHomeLayout(),
+    ]);
+    for (const a of articles) {
+      if (a.coverImage === url || a.bodyHtml.includes(url)) refs.push({ entityType: 'Article', id: a.id, title: a.title });
+    }
+    for (const al of albums) {
+      if (al.coverImage === url || al.photos?.some((p) => p.imageUrl === url)) refs.push({ entityType: 'Gallery Album', id: al.id, title: al.title });
+    }
+    for (const v of videos) {
+      if (v.thumbnailUrl === url || v.sourceUrl === url) refs.push({ entityType: 'Video', id: v.id, title: v.title });
+    }
+    for (const p of pages) {
+      if (JSON.stringify(p.content || {}).includes(url)) refs.push({ entityType: 'Page', id: p.id, title: p.title });
+    }
+    for (const ad of adSlots) {
+      if (ad.customImageUrl === url) refs.push({ entityType: 'Ad Slot', id: ad.id, title: ad.name });
+    }
+    for (const blk of home.blocks) {
+      if (JSON.stringify(blk.content || {}).includes(url)) refs.push({ entityType: 'Home Section', id: blk.id, title: blk.label });
+    }
+    return refs;
+  }
+
+  async listComments(targetSlug?: string, onlyApproved = false): Promise<CommentRecord[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (targetSlug) {
+      clauses.push('target_slug = ?');
+      params.push(targetSlug);
+    }
+    if (onlyApproved) {
+      clauses.push("status = 'approved'");
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const { results } = await this.db
+      .prepare(`SELECT * FROM comments ${where} ORDER BY rowid DESC`)
+      .bind(...params)
+      .all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      targetType: String(r.target_type),
+      targetSlug: String(r.target_slug),
+      targetTitle: String(r.target_title),
+      authorName: String(r.author_name),
+      authorEmail: r.author_email ? String(r.author_email) : undefined,
+      content: String(r.content),
+      replyText: r.reply_text ? String(r.reply_text) : undefined,
+      status: r.status as CommentRecord['status'],
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async createComment(c: CommentRecord): Promise<CommentRecord> {
+    await this.db
+      .prepare('INSERT INTO comments (id, target_type, target_slug, target_title, author_name, author_email, content, reply_text, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.id, c.targetType, c.targetSlug, c.targetTitle, c.authorName, c.authorEmail ?? null, c.content, c.replyText ?? null, c.status, c.createdAt)
+      .run();
+    return c;
+  }
+
+  async updateComment(id: string, patch: Partial<CommentRecord>): Promise<CommentRecord | null> {
+    const existing = await this.db.prepare('SELECT * FROM comments WHERE id = ?').bind(id).first<Record<string, unknown>>();
+    if (!existing) return null;
+    const status = patch.status ?? String(existing.status);
+    const replyText = patch.replyText !== undefined ? patch.replyText : (existing.reply_text ? String(existing.reply_text) : null);
+    await this.db.prepare('UPDATE comments SET status = ?, reply_text = ? WHERE id = ?').bind(status, replyText, id).run();
+    const list = await this.listComments();
+    return list.find((c) => c.id === id) ?? null;
+  }
+
+  async deleteComment(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM comments WHERE id = ?').bind(id).run();
+  }
+
+  async listMessages(): Promise<MessageRecord[]> {
+    const { results } = await this.db.prepare('SELECT * FROM messages ORDER BY rowid DESC').all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      senderName: String(r.sender_name),
+      senderEmail: String(r.sender_email),
+      subject: String(r.subject),
+      category: String(r.category),
+      body: String(r.body),
+      status: r.status as MessageRecord['status'],
+      deliveryStatus: String(r.delivery_status),
+      replyBody: r.reply_body ? String(r.reply_body) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async createMessage(m: MessageRecord): Promise<MessageRecord> {
+    await this.db
+      .prepare('INSERT INTO messages (id, sender_name, sender_email, subject, category, body, status, delivery_status, reply_body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(m.id, m.senderName, m.senderEmail, m.subject, m.category, m.body, m.status, m.deliveryStatus, m.replyBody ?? null, m.createdAt)
+      .run();
+    return m;
+  }
+
+  async updateMessage(id: string, patch: Partial<MessageRecord>): Promise<MessageRecord | null> {
+    const existing = await this.db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first<Record<string, unknown>>();
+    if (!existing) return null;
+    await this.db
+      .prepare('UPDATE messages SET status = ?, delivery_status = ?, reply_body = ? WHERE id = ?')
+      .bind(
+        patch.status ?? String(existing.status),
+        patch.deliveryStatus ?? String(existing.delivery_status),
+        patch.replyBody !== undefined ? patch.replyBody : (existing.reply_body ? String(existing.reply_body) : null),
+        id
+      )
+      .run();
+    const all = await this.listMessages();
+    return all.find((x) => x.id === id) ?? null;
+  }
+
+  async listSubscribers(): Promise<SubscriberRecord[]> {
+    const { results } = await this.db.prepare('SELECT * FROM newsletter_subscribers ORDER BY created_at DESC').all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      email: String(r.email),
+      name: r.name ? String(r.name) : undefined,
+      groupName: String(r.group_name),
+      status: r.status as SubscriberRecord['status'],
+      consentAt: String(r.consent_at),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async subscribeNewsletter(email: string, name?: string, groupName = 'General'): Promise<{ status: 'created' | 'duplicate'; subscriber: SubscriberRecord }> {
+    const normalized = email.trim().toLowerCase();
+    const existing = await this.db
+      .prepare('SELECT * FROM newsletter_subscribers WHERE LOWER(email) = ?')
+      .bind(normalized)
+      .first<Record<string, unknown>>();
+    if (existing) {
+      return {
+        status: 'duplicate',
+        subscriber: {
+          id: String(existing.id),
+          email: String(existing.email),
+          name: existing.name ? String(existing.name) : undefined,
+          groupName: String(existing.group_name),
+          status: existing.status as SubscriberRecord['status'],
+          consentAt: String(existing.consent_at),
+          createdAt: String(existing.created_at),
+        },
+      };
+    }
+    const now = new Date().toISOString();
+    const sub: SubscriberRecord = {
+      id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      email: normalized,
+      name,
+      groupName,
+      status: 'verified',
+      consentAt: now,
+      createdAt: now,
+    };
+    await this.db
+      .prepare('INSERT INTO newsletter_subscribers (id, email, name, group_name, status, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(sub.id, sub.email, sub.name ?? null, sub.groupName, sub.status, sub.consentAt, sub.createdAt)
+      .run();
+    return { status: 'created', subscriber: sub };
+  }
+
+  async unsubscribeNewsletter(email: string): Promise<boolean> {
+    const normalized = email.trim().toLowerCase();
+    const res = await this.db
+      .prepare("UPDATE newsletter_subscribers SET status = 'unsubscribed' WHERE LOWER(email) = ?")
+      .bind(normalized)
+      .run();
+    return Number(res.meta?.changes || 0) > 0;
+  }
+
+  async updateSubscriber(id: string, patch: Partial<SubscriberRecord>): Promise<void> {
+    if (patch.status) {
+      await this.db.prepare('UPDATE newsletter_subscribers SET status = ? WHERE id = ?').bind(patch.status, id).run();
+    }
+  }
+
+  async listNewsletterCampaigns(): Promise<NewsletterCampaignRecord[]> {
+    const { results } = await this.db
+      .prepare('SELECT * FROM newsletter_campaigns ORDER BY updated_at DESC')
+      .all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      subject: String(r.subject),
+      groupName: String(r.group_name),
+      bodyHtml: String(r.body_html),
+      status: (r.status === 'sent' ? 'sent' : 'draft') as 'draft' | 'sent',
+      recipientCount: Number(r.recipient_count || 0),
+      sentAt: r.sent_at ? String(r.sent_at) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  async upsertNewsletterCampaign(c: NewsletterCampaignRecord): Promise<NewsletterCampaignRecord> {
+    const now = new Date().toISOString();
+    const next = { ...c, updatedAt: now };
+    await this.db
+      .prepare(
+        `INSERT INTO newsletter_campaigns (id, subject, group_name, body_html, status, recipient_count, sent_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           subject=excluded.subject, group_name=excluded.group_name, body_html=excluded.body_html,
+           status=excluded.status, recipient_count=excluded.recipient_count, sent_at=excluded.sent_at, updated_at=excluded.updated_at`
+      )
+      .bind(next.id, next.subject, next.groupName, next.bodyHtml, next.status, next.recipientCount, next.sentAt ?? null, next.createdAt || now, next.updatedAt)
+      .run();
+    return next;
+  }
+
+  async deleteNewsletterCampaign(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM newsletter_campaigns WHERE id = ?').bind(id).run();
+  }
+
+  async listAnnouncements(onlyActive = false): Promise<AnnouncementRecord[]> {
+    const sql = onlyActive
+      ? 'SELECT * FROM announcements WHERE active = 1 ORDER BY pinned DESC, priority ASC'
+      : 'SELECT * FROM announcements ORDER BY pinned DESC, priority ASC';
+    const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
+    const mapped = results.map((r) => ({
+      id: String(r.id),
+      text: String(r.text),
+      label: String(r.label),
+      href: String(r.href),
+      pinned: Boolean(r.pinned),
+      priority: Number(r.priority),
+      active: Boolean(r.active),
+      startsAt: r.starts_at ? String(r.starts_at) : null,
+      endsAt: r.ends_at ? String(r.ends_at) : null,
+      createdAt: String(r.created_at),
+    }));
+    return onlyActive ? mapped.filter((a) => isAnnouncementVisibleNow(a)) : mapped;
+  }
+
+  async upsertAnnouncement(a: AnnouncementRecord): Promise<AnnouncementRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO announcements (id, text, label, href, pinned, priority, active, starts_at, ends_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           text=excluded.text, label=excluded.label, href=excluded.href, pinned=excluded.pinned,
+           priority=excluded.priority, active=excluded.active, starts_at=excluded.starts_at, ends_at=excluded.ends_at`
+      )
+      .bind(a.id, a.text, a.label, a.href, a.pinned ? 1 : 0, a.priority, a.active ? 1 : 0, a.startsAt ?? null, a.endsAt ?? null, a.createdAt)
+      .run();
+    return a;
+  }
+
+  async deleteAnnouncement(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM announcements WHERE id = ?').bind(id).run();
+  }
+
+  async listAdSlots(): Promise<AdSlotRecord[]> {
+    const { results } = await this.db.prepare('SELECT * FROM ad_slots ORDER BY id ASC').all<Record<string, unknown>>();
+    return results.map((r) => {
+      let extra: Partial<AdSlotRecord> = {};
+      try {
+        if (r.extra_json) extra = JSON.parse(String(r.extra_json)) as Partial<AdSlotRecord>;
+      } catch {
+        extra = {};
+      }
+      return {
+        id: String(r.id),
+        slotKey: String(r.slot_key),
+        name: String(r.name),
+        recommendedSize: String(r.recommended_size),
+        enabled: Boolean(r.enabled),
+        mode: r.mode as AdSlotRecord['mode'],
+        provider: extra.provider,
+        customImageUrl: r.custom_image_url ? String(r.custom_image_url) : undefined,
+        customLinkUrl: r.custom_link_url ? String(r.custom_link_url) : undefined,
+        customLabel: r.custom_label ? String(r.custom_label) : undefined,
+        startDate: extra.startDate ?? null,
+        expiryDate: extra.expiryDate ?? null,
+        alignment: extra.alignment || 'center',
+        backgroundColor: extra.backgroundColor,
+        spacingY: extra.spacingY,
+        impressions: Number(r.impressions || 0),
+        clicks: Number(r.clicks || 0),
+        devices: JSON.parse(String(r.devices_json || '["desktop","tablet","mobile"]')) as string[],
+        updatedAt: String(r.updated_at),
+      };
+    });
+  }
+
+  async upsertAdSlot(ad: AdSlotRecord): Promise<AdSlotRecord> {
+    const now = new Date().toISOString();
+    const updated = { ...ad, updatedAt: now };
+    const extraJson = JSON.stringify({
+      provider: updated.provider || '',
+      startDate: updated.startDate || null,
+      expiryDate: updated.expiryDate || null,
+      alignment: updated.alignment || 'center',
+      backgroundColor: updated.backgroundColor || '',
+      spacingY: updated.spacingY || '',
+    });
+    await this.db
+      .prepare(
+        `INSERT INTO ad_slots (id, slot_key, name, recommended_size, enabled, mode, custom_image_url, custom_link_url, custom_label, impressions, clicks, devices_json, extra_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, recommended_size=excluded.recommended_size,
+           enabled=excluded.enabled, mode=excluded.mode, custom_image_url=excluded.custom_image_url,
+           custom_link_url=excluded.custom_link_url, custom_label=excluded.custom_label,
+           devices_json=excluded.devices_json, extra_json=excluded.extra_json, updated_at=excluded.updated_at`
+      )
+      .bind(
+        updated.id,
+        updated.slotKey,
+        updated.name,
+        updated.recommendedSize,
+        updated.enabled ? 1 : 0,
+        updated.mode,
+        updated.customImageUrl ?? null,
+        updated.customLinkUrl ?? null,
+        updated.customLabel ?? null,
+        updated.impressions,
+        updated.clicks,
+        JSON.stringify(updated.devices),
+        extraJson,
+        updated.updatedAt
+      )
+      .run();
+    return updated;
+  }
+
+  async recordAdEvent(slotKey: string, eventType: 'impression' | 'click', reqPath: string, deviceType: string): Promise<void> {
+    const id = `adev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+    await this.db
+      .prepare('INSERT INTO ad_events (id, slot_key, event_type, path, device_type, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(id, slotKey, eventType, reqPath.slice(0, 240), deviceType, now)
+      .run();
+    if (eventType === 'impression') {
+      await this.db.prepare('UPDATE ad_slots SET impressions = impressions + 1 WHERE slot_key = ?').bind(slotKey).run();
+    } else if (eventType === 'click') {
+      await this.db.prepare('UPDATE ad_slots SET clicks = clicks + 1 WHERE slot_key = ?').bind(slotKey).run();
+    }
+  }
+
+  async recordAnalyticsEvent(input: AnalyticsTrackInput): Promise<void> {
+    const id = `ana-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+    await this.db
+      .prepare(
+        `INSERT INTO analytics_events (id, event_type, path, entity_type, entity_slug, visitor_hash, referrer_source, device_type, duration_seconds, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        id,
+        input.eventType || 'pageview',
+        input.path.slice(0, 260),
+        input.entityType ?? null,
+        input.entitySlug ?? null,
+        input.visitorHash.slice(0, 64),
+        input.referrerSource || 'Direct',
+        input.deviceType || 'Desktop',
+        Math.max(0, Math.min(3600, Math.round(input.durationSeconds || 0))),
+        now
+      )
+      .run();
+  }
+
+  async getAnalyticsSummary(): Promise<{
+    analytics: AdminOverviewData['analytics'];
+    earnings: AdminOverviewData['earnings'];
+  }> {
+    const { results: evRows } = await this.db
+      .prepare('SELECT * FROM analytics_events ORDER BY created_at DESC LIMIT 5000')
+      .all<Record<string, unknown>>();
+    const events: AnalyticsEventRow[] = evRows.map((r) => ({
+      id: String(r.id),
+      eventType: String(r.event_type),
+      path: String(r.path),
+      entityType: r.entity_type ? String(r.entity_type) : null,
+      entitySlug: r.entity_slug ? String(r.entity_slug) : null,
+      visitorHash: String(r.visitor_hash),
+      referrerSource: String(r.referrer_source || 'Direct'),
+      deviceType: String(r.device_type || 'Desktop'),
+      durationSeconds: Number(r.duration_seconds || 0),
+      createdAt: String(r.created_at),
+    }));
+
+    const { results: adEvRows } = await this.db
+      .prepare('SELECT * FROM ad_events ORDER BY created_at DESC LIMIT 3000')
+      .all<Record<string, unknown>>();
+    const adEvents: AdEventRow[] = adEvRows.map((r) => ({
+      id: String(r.id),
+      slotKey: String(r.slot_key),
+      eventType: (r.event_type === 'click' ? 'click' : 'impression') as 'impression' | 'click',
+      path: String(r.path),
+      deviceType: String(r.device_type || 'Desktop'),
+      createdAt: String(r.created_at),
+    }));
+
+    const [adSlots, articles] = await Promise.all([this.listAdSlots(), this.listArticles()]);
+    return aggregateRealAnalytics(events, adSlots, articles, adEvents);
+  }
+
+  async listUsers(): Promise<UserRecord[]> {
+    const { results } = await this.db.prepare('SELECT * FROM users ORDER BY created_at ASC').all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name),
+      role: r.role as UserRecord['role'],
+      permissions: JSON.parse(String(r.permissions_json || '[]')) as string[],
+      mfaEnabled: Boolean(r.mfa_enabled),
+      status: r.status as UserRecord['status'],
+      lastLoginAt: r.last_login_at ? String(r.last_login_at) : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getUserByEmail(email: string): Promise<(UserRecord & { passwordHash?: string | null }) | null> {
+    const r = await this.db
+      .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+      .bind(email)
+      .first<Record<string, unknown>>();
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name),
+      role: r.role as UserRecord['role'],
+      permissions: JSON.parse(String(r.permissions_json || '[]')) as string[],
+      passwordHash: r.password_hash ? String(r.password_hash) : null,
+      mfaEnabled: Boolean(r.mfa_enabled),
+      status: r.status as UserRecord['status'],
+      lastLoginAt: r.last_login_at ? String(r.last_login_at) : null,
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async upsertUser(u: UserRecord & { passwordHash?: string | null }): Promise<UserRecord> {
+    const existing = await this.db
+      .prepare('SELECT password_hash FROM users WHERE id = ?')
+      .bind(u.id)
+      .first<{ password_hash?: string | null }>();
+    const pwHash = u.passwordHash !== undefined ? u.passwordHash : (existing?.password_hash ?? null);
+    await this.db
+      .prepare(
+        `INSERT INTO users (id, email, name, role, permissions_json, password_hash, mfa_enabled, status, last_login_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           email=excluded.email, name=excluded.name, role=excluded.role, permissions_json=excluded.permissions_json,
+           password_hash=excluded.password_hash, mfa_enabled=excluded.mfa_enabled, status=excluded.status,
+           last_login_at=excluded.last_login_at`
+      )
+      .bind(u.id, u.email, u.name, u.role, JSON.stringify(u.permissions), pwHash, u.mfaEnabled ? 1 : 0, u.status, u.lastLoginAt, u.createdAt)
+      .run();
+    const { passwordHash: _ignored, ...safeUser } = u;
+    return safeUser;
+  }
+
+  async hasAnyAdminPassword(): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) as c FROM users WHERE password_hash IS NOT NULL AND status = 'active'")
+      .first<{ c: number }>();
+    return (row?.c ?? 0) > 0;
+  }
+
+  async listRedirects(): Promise<RedirectRecord[]> {
+    const { results } = await this.db.prepare('SELECT * FROM redirects ORDER BY created_at DESC').all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      fromPath: String(r.from_path),
+      toPath: String(r.to_path),
+      statusCode: Number(r.status_code) as 301 | 302,
+      active: Boolean(r.active),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async upsertRedirect(r: RedirectRecord): Promise<RedirectRecord> {
+    await this.db
+      .prepare(
+        `INSERT INTO redirects (id, from_path, to_path, status_code, active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET from_path=excluded.from_path, to_path=excluded.to_path, status_code=excluded.status_code, active=excluded.active`
+      )
+      .bind(r.id, r.fromPath, r.toPath, r.statusCode, r.active ? 1 : 0, r.createdAt)
+      .run();
+    return r;
+  }
+
+  async deleteRedirect(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM redirects WHERE id = ?').bind(id).run();
+  }
+
+  async listAuditLogs(limit = 40): Promise<AuditLogRecord[]> {
+    const { results } = await this.db
+      .prepare('SELECT * FROM audit_logs ORDER BY rowid DESC LIMIT ?')
+      .bind(limit)
+      .all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      actorEmail: String(r.actor_email),
+      actorName: String(r.actor_name),
+      action: String(r.action),
+      entityType: String(r.entity_type),
+      entityId: r.entity_id ? String(r.entity_id) : undefined,
+      summary: String(r.summary),
+      iconType: String(r.icon_type),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async appendAuditLog(log: AuditLogRecord): Promise<void> {
+    await this.db
+      .prepare('INSERT INTO audit_logs (id, actor_email, actor_name, action, entity_type, entity_id, summary, icon_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(log.id, log.actorEmail, log.actorName, log.action, log.entityType, log.entityId ?? null, log.summary, log.iconType, log.createdAt)
+      .run();
+  }
+
+  async publishDueScheduledItems(nowIso: string): Promise<{ articlesPublished: number; homePublished: boolean }> {
+    const nowMs = Date.parse(nowIso);
+    const { results: dueArticles } = await this.db
+      .prepare("SELECT id, scheduled_at FROM articles WHERE status = 'scheduled' AND scheduled_at IS NOT NULL")
+      .all<{ id: string; scheduled_at: string }>();
+    let articlesPublished = 0;
+    for (const a of dueArticles) {
+      if (Date.parse(a.scheduled_at) <= nowMs) {
+        const displayDate = new Date(nowMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Kathmandu' });
+        await this.db
+          .prepare("UPDATE articles SET status = 'published', published_at = ?, updated_at = ? WHERE id = ?")
+          .bind(displayDate, nowIso, a.id)
+          .run();
+        articlesPublished += 1;
+      }
+    }
+
+    let homePublished = false;
+    const { results: dueHome } = await this.db
+      .prepare("SELECT id, scheduled_at, layout_json FROM home_layouts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL ORDER BY scheduled_at ASC")
+      .all<{ id: string; scheduled_at: string; layout_json: string }>();
+    for (const h of dueHome) {
+      if (Date.parse(h.scheduled_at) <= nowMs) {
+        const doc = JSON.parse(h.layout_json) as HomeLayoutDocument;
+        doc.status = 'published';
+        doc.publishedAt = nowIso;
+        await this.db.prepare("UPDATE home_layouts SET status = 'archived' WHERE status = 'published'").run();
+        await this.db
+          .prepare("UPDATE home_layouts SET status = 'published', published_at = ?, layout_json = ? WHERE id = ?")
+          .bind(nowIso, JSON.stringify(doc), h.id)
+          .run();
+        homePublished = true;
+      }
+    }
+
+    // Also advance due maintenance transitions when scheduled trigger runs
+    await this.getSiteSettings();
+    return { articlesPublished, homePublished };
+  }
+
+  async bulkArticlesAction(ids: string[], action: 'published' | 'draft' | 'archived' | 'trashed' | 'delete'): Promise<number> {
+    if (!ids.length) return 0;
+    const now = new Date().toISOString();
+    let affected = 0;
+    for (const id of ids) {
+      if (action === 'delete') {
+        const res = await this.db.prepare('DELETE FROM articles WHERE id = ?').bind(id).run();
+        affected += Number(res.meta?.changes || 1);
+      } else {
+        const res = await this.db.prepare('UPDATE articles SET status = ?, updated_at = ? WHERE id = ?').bind(action, now, id).run();
+        affected += Number(res.meta?.changes || 1);
+      }
+    }
+    return affected;
+  }
+
+  async searchAdminRecords(q: string): Promise<Array<{ id: string; type: string; title: string; subtitle: string; module: string }>> {
+    const term = q.trim().toLowerCase();
+    if (!term) return [];
+    const results: Array<{ id: string; type: string; title: string; subtitle: string; module: string }> = [];
+    const [articles, pages, videos, albums, docs, announcements] = await Promise.all([
+      this.listArticles(),
+      this.listPages(true),
+      this.listVideos(true),
+      this.listGalleryAlbums(true),
+      this.listDocuments(true),
+      this.listAnnouncements(false),
+    ]);
+    for (const a of articles) {
+      if (`${a.title} ${a.category} ${a.slug}`.toLowerCase().includes(term)) results.push({ id: a.id, type: 'Article', title: a.title, subtitle: `${a.category} · ${a.status}`, module: 'articles' });
+    }
+    for (const p of pages) {
+      if (`${p.title} ${p.slug}`.toLowerCase().includes(term)) results.push({ id: p.id, type: 'Page', title: p.title, subtitle: `/${p.slug} · ${p.status}`, module: 'pages' });
+    }
+    for (const v of videos) {
+      if (`${v.title} ${v.category}`.toLowerCase().includes(term)) results.push({ id: v.id, type: 'Video', title: v.title, subtitle: `${v.category} · ${v.duration}`, module: 'videos' });
+    }
+    for (const al of albums) {
+      if (`${al.title} ${al.category}`.toLowerCase().includes(term)) results.push({ id: al.id, type: 'Gallery', title: al.title, subtitle: `${al.photoCount || 0} photos`, module: 'gallery' });
+    }
+    for (const d of docs) {
+      if (`${d.title} ${d.fileType} ${d.category}`.toLowerCase().includes(term)) results.push({ id: d.id, type: 'Document', title: d.title, subtitle: `${d.fileType} · ${d.fileSize}`, module: 'documents' });
+    }
+    for (const an of announcements) {
+      if (`${an.label} ${an.text}`.toLowerCase().includes(term)) results.push({ id: an.id, type: 'Update', title: an.text, subtitle: an.label, module: 'announcements' });
+    }
+    return results.slice(0, 12);
+  }
+
+  async exportBackupSnapshot(scope: 'database' | 'full' = 'database'): Promise<Record<string, unknown>> {
+    const [
+      settings,
+      homeLayout,
+      homeDraftLayout,
+      homeRevisions,
+      articles,
+      pages,
+      videos,
+      galleryAlbums,
+      documents,
+      mediaAssets,
+      announcements,
+      adSlots,
+      redirects,
+      comments,
+      messages,
+      subscribers,
+      newsletterCampaigns,
+      users,
+      auditLogs,
+    ] = await Promise.all([
+      this.getSiteSettings(),
+      this.getPublishedHomeLayout(),
+      this.getDraftHomeLayout(),
+      this.listHomeRevisions(),
+      this.listArticles(),
+      this.listPages(true),
+      this.listVideos(true),
+      this.listGalleryAlbums(true),
+      this.listDocuments(true),
+      this.listMedia(),
+      this.listAnnouncements(false),
+      this.listAdSlots(),
+      this.listRedirects(),
+      this.listComments(),
+      this.listMessages(),
+      this.listSubscribers(),
+      this.listNewsletterCampaigns(),
+      this.listUsers(),
+      this.listAuditLogs(200),
+    ]);
+
+    const payload: Record<string, unknown> = {
+      formatVersion: '2.0',
+      app: 'salikram-timalsina-cms',
+      exportedAt: new Date().toISOString(),
+      timezone: 'Asia/Kathmandu',
+      scope,
+      counts: {
+        articles: articles.length,
+        pages: pages.length,
+        videos: videos.length,
+        galleryAlbums: galleryAlbums.length,
+        documents: documents.length,
+        mediaAssets: mediaAssets.length,
+        announcements: announcements.length,
+        comments: comments.length,
+        messages: messages.length,
+        subscribers: subscribers.length,
+        newsletterCampaigns: newsletterCampaigns.length,
+        redirects: redirects.length,
+      },
+      settings,
+      homeLayout,
+      homeDraftLayout,
+      homeRevisions,
+      articles,
+      pages,
+      videos,
+      galleryAlbums,
+      documents,
+      mediaAssets,
+      ...(scope === 'full'
+        ? {
+            mediaManifest: mediaAssets.map((m) => ({
+              id: m.id,
+              url: m.url,
+              fileName: m.fileName,
+              mimeType: m.mimeType,
+              sizeBytes: m.sizeBytes,
+            })),
+          }
+        : {}),
+      announcements,
+      adSlots,
+      redirects,
+      comments,
+      messages,
+      subscribers,
+      newsletterCampaigns,
+      users: stripSecretsFromUsers(users),
+      auditLogs,
+    };
+
+    payload.checksumSha256 = await computeSha256Hex(JSON.stringify(payload));
+    return payload;
+  }
+
+  async listBackups(): Promise<BackupRecord[]> {
+    const { results } = await this.db
+      .prepare('SELECT id, backup_type, scope, size_bytes, sha256, created_by, note, created_at FROM backups ORDER BY created_at DESC LIMIT 30')
+      .all<Record<string, unknown>>();
+    return results.map((r) => ({
+      id: String(r.id),
+      backupType: (r.backup_type || 'database') as BackupRecord['backupType'],
+      scope: String(r.scope || 'database'),
+      sizeBytes: Number(r.size_bytes || 0),
+      sha256: String(r.sha256 || ''),
+      createdBy: String(r.created_by || 'System'),
+      note: r.note ? String(r.note) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async createPersistedBackup(
+    createdBy: string,
+    backupType: 'database' | 'full' | 'pre-restore',
+    note?: string
+  ): Promise<{ record: BackupRecord; snapshot: Record<string, unknown> }> {
+    const scope: 'database' | 'full' = backupType === 'full' ? 'full' : 'database';
+    const snapshot = await this.exportBackupSnapshot(scope);
+    const json = JSON.stringify(snapshot);
+    const sha256 = String(snapshot.checksumSha256 || (await computeSha256Hex(json)));
+    const now = new Date().toISOString();
+    const record: BackupRecord = {
+      id: `bak-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      backupType,
+      scope,
+      sizeBytes: new TextEncoder().encode(json).byteLength,
+      sha256,
+      createdBy,
+      note,
+      createdAt: now,
+    };
+    await this.db
+      .prepare('INSERT INTO backups (id, backup_type, scope, size_bytes, sha256, created_by, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(record.id, record.backupType, record.scope, record.sizeBytes, record.sha256, record.createdBy, record.note ?? null, json, record.createdAt)
+      .run();
+    return { record, snapshot };
+  }
+
+  async getPersistedBackupSnapshot(id: string): Promise<Record<string, unknown> | null> {
+    const row = await this.db
+      .prepare('SELECT snapshot_json FROM backups WHERE id = ?')
+      .bind(id)
+      .first<{ snapshot_json?: string }>();
+    return row?.snapshot_json ? (JSON.parse(row.snapshot_json) as Record<string, unknown>) : null;
+  }
+
+  async previewBackupConflicts(snapshot: Record<string, unknown>): Promise<BackupConflictSummary> {
+    const [articles, pages, videos, albums, documents, announcements, redirects] = await Promise.all([
+      this.listArticles(),
+      this.listPages(true),
+      this.listVideos(true),
+      this.listGalleryAlbums(true),
+      this.listDocuments(true),
+      this.listAnnouncements(false),
+      this.listRedirects(),
+    ]);
+    return validateAndInspectBackup(snapshot, {
+      articles: new Set(articles.map((x) => x.id)),
+      pages: new Set(pages.map((x) => x.id)),
+      videos: new Set(videos.map((x) => x.id)),
+      albums: new Set(albums.map((x) => x.id)),
+      documents: new Set(documents.map((x) => x.id)),
+      announcements: new Set(announcements.map((x) => x.id)),
+      redirects: new Set(redirects.map((x) => x.id)),
+    });
+  }
+
+  async restoreBackupSnapshot(
+    snapshot: Record<string, unknown>,
+    actorEmail = 'admin'
+  ): Promise<{ safetyBackupId: string; summary: BackupConflictSummary }> {
+    const summary = await this.previewBackupConflicts(snapshot);
+    if (!summary.valid) throw new Error(summary.errors.join(' '));
+    const { record: safety } = await this.createPersistedBackup(
+      actorEmail,
+      'pre-restore',
+      `Automatic safety snapshot before restore (${summary.exportedAt || 'manual import'})`
+    );
+
+    if (snapshot.settings && typeof snapshot.settings === 'object') {
+      await this.updateSiteSettings(snapshot.settings as SiteSettings);
+    }
+    if (snapshot.homeLayout && typeof snapshot.homeLayout === 'object' && Array.isArray((snapshot.homeLayout as HomeLayoutDocument).blocks)) {
+      const hl = snapshot.homeLayout as HomeLayoutDocument;
+      await this.saveDraftHomeLayout({ ...hl, id: 'home-draft-current', status: 'draft', note: 'Restored from backup' });
+    }
+    if (snapshot.homeDraftLayout && typeof snapshot.homeDraftLayout === 'object' && Array.isArray((snapshot.homeDraftLayout as HomeLayoutDocument).blocks)) {
+      const hdl = snapshot.homeDraftLayout as HomeLayoutDocument;
+      await this.saveDraftHomeLayout({ ...hdl, id: 'home-draft-current', status: 'draft' });
+    }
+    if (Array.isArray(snapshot.articles)) {
+      for (const a of snapshot.articles as ArticleRecord[]) if (a?.id && a?.slug && a?.title) await this.upsertArticle(a);
+    }
+    if (Array.isArray(snapshot.pages)) {
+      for (const p of snapshot.pages as PageRecord[]) if (p?.id && p?.slug && p?.title) await this.upsertPage(p);
+    }
+    if (Array.isArray(snapshot.videos)) {
+      for (const v of snapshot.videos as VideoRecord[]) if (v?.id && v?.slug && v?.title) await this.upsertVideo(v);
+    }
+    if (Array.isArray(snapshot.galleryAlbums)) {
+      for (const al of snapshot.galleryAlbums as GalleryAlbumRecord[]) {
+        if (al?.id && al?.slug && al?.title) {
+          await this.upsertGalleryAlbum(al);
+          if (Array.isArray(al.photos)) {
+            for (const ph of al.photos) if (ph?.id && ph?.imageUrl) await this.upsertGalleryPhoto(ph);
+          }
+        }
+      }
+    }
+    if (Array.isArray(snapshot.documents)) {
+      for (const d of snapshot.documents as DocumentRecord[]) if (d?.id && d?.slug && d?.title) await this.upsertDocument(d);
+    }
+    if (Array.isArray(snapshot.mediaAssets)) {
+      for (const m of snapshot.mediaAssets as MediaAssetRecord[]) if (m?.id && m?.url) await this.upsertMedia(m);
+    }
+    if (Array.isArray(snapshot.announcements)) {
+      for (const an of snapshot.announcements as AnnouncementRecord[]) if (an?.id && an?.text) await this.upsertAnnouncement(an);
+    }
+    if (Array.isArray(snapshot.adSlots)) {
+      for (const ad of snapshot.adSlots as AdSlotRecord[]) if (ad?.id && ad?.slotKey) await this.upsertAdSlot(ad);
+    }
+    if (Array.isArray(snapshot.redirects)) {
+      for (const r of snapshot.redirects as RedirectRecord[]) if (r?.id && r?.fromPath && r?.toPath) await this.upsertRedirect(r);
+    }
+    if (Array.isArray(snapshot.newsletterCampaigns)) {
+      for (const nc of snapshot.newsletterCampaigns as NewsletterCampaignRecord[]) if (nc?.id && nc?.subject) await this.upsertNewsletterCampaign(nc);
+    }
+
+    return { safetyBackupId: safety.id, summary };
+  }
+}
