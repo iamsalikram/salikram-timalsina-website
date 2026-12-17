@@ -65,6 +65,7 @@ export function Link({
   href,
   children,
   className,
+  style,
   onClick,
   ariaLabel,
   target,
@@ -73,6 +74,7 @@ export function Link({
   href: string;
   children: React.ReactNode;
   className?: string;
+  style?: React.CSSProperties;
   onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
   ariaLabel?: string;
   target?: string;
@@ -86,6 +88,7 @@ export function Link({
       <a
         href={href}
         className={className}
+        style={style}
         target={target || '_blank'}
         rel={rel || 'noopener noreferrer'}
         aria-label={ariaLabel}
@@ -100,6 +103,7 @@ export function Link({
     <a
       href={href}
       className={className}
+      style={style}
       target={target}
       rel={rel}
       aria-label={ariaLabel}

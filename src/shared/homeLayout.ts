@@ -231,10 +231,31 @@ export function moveBlockRelative(
   return resequenceBlockOrders(swapped);
 }
 
-export function getBlockVisibilityClasses(blk: Pick<HomeBlock, 'visibleDesktop' | 'visibleTablet' | 'visibleMobile'>): string {
-  const m = blk.visibleMobile ? 'block' : 'hidden';
-  const t = blk.visibleTablet ? 'md:block' : 'md:hidden';
-  const d = blk.visibleDesktop ? 'lg:block' : 'lg:hidden';
+export function getBlockVisibilityClasses(
+  blk: Pick<HomeBlock, 'visibleDesktop' | 'visibleTablet' | 'visibleMobile'>,
+  visibleDisplay: 'block' | 'grid' | 'flex' = 'block'
+): string {
+  const m = !blk.visibleMobile
+    ? 'hidden'
+    : visibleDisplay === 'grid'
+      ? 'grid'
+      : visibleDisplay === 'flex'
+        ? 'flex'
+        : 'block';
+  const t = !blk.visibleTablet
+    ? 'md:hidden'
+    : visibleDisplay === 'grid'
+      ? 'md:grid'
+      : visibleDisplay === 'flex'
+        ? 'md:flex'
+        : 'md:block';
+  const d = !blk.visibleDesktop
+    ? 'lg:hidden'
+    : visibleDisplay === 'grid'
+      ? 'lg:grid'
+      : visibleDisplay === 'flex'
+        ? 'lg:flex'
+        : 'lg:block';
   return `${m} ${t} ${d}`;
 }
 
@@ -252,3 +273,74 @@ export function validateHomeLayoutDocument(doc: HomeLayoutDocument): string[] {
   }
   return errors;
 }
+
+export function computePairedGridLayout(
+  rowBlock: Pick<HomeBlock, 'content'>,
+  renderedChildrenCount: number,
+  stackedViewport = false
+): {
+  mode: 'collapsed' | 'single_full' | 'paired';
+  gridTemplateColumns?: string;
+} {
+  if (renderedChildrenCount <= 0) {
+    return { mode: 'collapsed' };
+  }
+  if (renderedChildrenCount === 1 || stackedViewport) {
+    return { mode: 'single_full' };
+  }
+  const left = Math.max(20, Math.min(80, Number(rowBlock.content?.leftRatio) || 56));
+  const right = Math.max(20, Math.min(80, Number(rowBlock.content?.rightRatio) || 44));
+  return {
+    mode: 'paired',
+    gridTemplateColumns: `minmax(0, ${left}fr) minmax(0, ${right}fr)`,
+  };
+}
+
+export interface HomeBlockDiffItem {
+  id: string;
+  label: string;
+  type: HomeBlock['type'];
+  change: 'added' | 'removed' | 'modified' | 'unchanged';
+  details: string[];
+}
+
+export function diffHomeDraftVsLive(
+  draft: HomeLayoutDocument,
+  published: HomeLayoutDocument
+): HomeBlockDiffItem[] {
+  const pubMap = new Map(published.blocks.map((b) => [b.id, b]));
+  const draftMap = new Map(draft.blocks.map((b) => [b.id, b]));
+  const items: HomeBlockDiffItem[] = [];
+
+  for (const d of draft.blocks) {
+    const p = pubMap.get(d.id);
+    if (!p) {
+      items.push({ id: d.id, label: d.label, type: d.type, change: 'added', details: ['New section in draft'] });
+      continue;
+    }
+    const details: string[] = [];
+    if (d.visible !== p.visible) details.push(`Visibility: ${p.visible ? 'Shown' : 'Hidden'} → ${d.visible ? 'Shown' : 'Hidden'}`);
+    if (d.order !== p.order) details.push(`Order: #${p.order} → #${d.order}`);
+    if (d.parentId !== p.parentId) details.push('Row placement changed');
+    if (JSON.stringify(d.content) !== JSON.stringify(p.content)) details.push('Content settings updated');
+    if (JSON.stringify(d.style) !== JSON.stringify(p.style)) details.push('Design styling updated');
+    if (d.visibleDesktop !== p.visibleDesktop || d.visibleTablet !== p.visibleTablet || d.visibleMobile !== p.visibleMobile) {
+      details.push('Device visibility updated');
+    }
+    items.push({
+      id: d.id,
+      label: d.label,
+      type: d.type,
+      change: details.length > 0 ? 'modified' : 'unchanged',
+      details,
+    });
+  }
+
+  for (const p of published.blocks) {
+    if (!draftMap.has(p.id)) {
+      items.push({ id: p.id, label: p.label, type: p.type, change: 'removed', details: ['Removed from draft'] });
+    }
+  }
+  return items;
+}
+

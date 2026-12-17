@@ -8,6 +8,7 @@ import type {
   DocumentRecord,
   GalleryAlbumRecord,
   HomeLayoutDocument,
+  MediaAssetRecord,
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
@@ -63,6 +64,7 @@ export function AdminContainer({
     albums: GalleryAlbumRecord[];
     documents: DocumentRecord[];
     adSlots: AdSlotRecord[];
+    mediaAssets: MediaAssetRecord[];
   } | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<{
@@ -71,6 +73,7 @@ export function AdminContainer({
     status?: number;
   } | null>(null);
   const [startCreatingArticle, setStartCreatingArticle] = useState(false);
+  const [returnedFromHomeManager, setReturnedFromHomeManager] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [authSitePreview, setAuthSitePreview] = useState<PublicBootstrapData | null>(null);
 
@@ -145,6 +148,7 @@ export function AdminContainer({
         albumsRes,
         documentsRes,
         adSlotsRes,
+        mediaRes,
       ] = await Promise.allSettled([
         client.getOverview(),
         client.getHome(),
@@ -155,6 +159,7 @@ export function AdminContainer({
         client.listGallery(),
         client.listDocuments(),
         client.listAds(),
+        client.listMedia(),
       ]);
 
       // Check critical endpoints: overview, home, settings
@@ -195,6 +200,7 @@ export function AdminContainer({
       const albums = albumsRes.status === 'fulfilled' ? albumsRes.value : [];
       const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : [];
       const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : [];
+      const mediaAssets = mediaRes.status === 'fulfilled' ? mediaRes.value : [];
 
       setOverview(ovRes.value);
       setHomeBundle({
@@ -208,6 +214,7 @@ export function AdminContainer({
         albums,
         documents,
         adSlots,
+        mediaAssets,
       });
     } catch (e) {
       setAdminError({
@@ -242,7 +249,8 @@ export function AdminContainer({
     return () => clearInterval(timer);
   }, [client, homeBundle?.settings.maintenance?.status, homeBundle?.settings.maintenanceMode, isAuthorized, loadOverviewAndHome, onPublicDataChanged]);
 
-  const selectModule = (mod: AdminModuleKey) => {
+  const selectModule = (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean }) => {
+    setReturnedFromHomeManager(Boolean(opts?.fromHomeManager) && mod !== 'home-manager');
     if (previewDemo) {
       navigate(mod === 'dashboard' ? '/__preview/admin' : `/__preview/admin/${mod}`);
     } else if (isAdminHost) {
@@ -583,6 +591,13 @@ export function AdminContainer({
           albums={homeBundle.albums}
           documents={homeBundle.documents}
           adSlots={homeBundle.adSlots}
+          mediaAssets={homeBundle.mediaAssets}
+          client={client}
+          onNavigateModule={selectModule}
+          onRefreshAll={async () => {
+            await loadOverviewAndHome();
+            onPublicDataChanged();
+          }}
           homepageViews={overview?.analytics?.topPages?.find((p) => p.path === '/' || p.path.startsWith('/ '))?.views}
           onSaveDraft={async (doc) => {
             const saved = await client.saveHomeDraft(doc);
@@ -619,6 +634,7 @@ export function AdminContainer({
           startCreatingArticle={startCreatingArticle}
           onClearCreatingArticle={() => setStartCreatingArticle(false)}
           onOpenHomeManager={() => selectModule('home-manager')}
+          fromHomeManager={returnedFromHomeManager}
           onDataChanged={async () => {
             await loadOverviewAndHome();
             onPublicDataChanged();

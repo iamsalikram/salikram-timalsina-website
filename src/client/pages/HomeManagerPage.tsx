@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  GitCompare,
   GripVertical,
   History,
   Lock,
@@ -25,8 +26,11 @@ import {
   Trash2,
   Undo2,
   Unlock,
+  X,
 } from 'lucide-react';
+import { DEFAULT_HOME_BLOCKS } from '../../shared/defaults';
 import {
+  diffHomeDraftVsLive,
   duplicateHomeBlock,
   moveBlockRelative,
   resequenceBlockOrders,
@@ -39,11 +43,16 @@ import type {
   GalleryAlbumRecord,
   HomeBlock,
   HomeLayoutDocument,
+  MediaAssetRecord,
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
-import { useTheme } from '../theme';
+import { createAdminClient } from '../api';
+import type { AdminModuleKey } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
+import { HomeContentSettingsTab } from '../components/HomeContentSettingsTab';
+import { HomeTemplatesImportTab } from '../components/HomeTemplatesImportTab';
+import { useTheme } from '../theme';
 
 type HomeManagerTab =
   | 'Visual Editor'
@@ -53,7 +62,8 @@ type HomeManagerTab =
   | 'Responsive Settings'
   | 'Homepage SEO'
   | 'Revision History'
-  | 'Page Settings';
+  | 'Page Settings'
+  | 'Templates & Import';
 
 export function HomeManagerView({
   initialDraft,
@@ -66,6 +76,10 @@ export function HomeManagerView({
   albums,
   documents,
   adSlots,
+  mediaAssets = [],
+  client,
+  onNavigateModule,
+  onRefreshAll,
   homepageViews,
   onSaveDraft,
   onPublish,
@@ -83,6 +97,10 @@ export function HomeManagerView({
   albums: GalleryAlbumRecord[];
   documents: DocumentRecord[];
   adSlots: AdSlotRecord[];
+  mediaAssets?: MediaAssetRecord[];
+  client?: ReturnType<typeof createAdminClient>;
+  onNavigateModule?: (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean }) => void;
+  onRefreshAll?: () => Promise<void>;
   homepageViews?: number;
   onSaveDraft: (doc: HomeLayoutDocument) => Promise<HomeLayoutDocument>;
   onPublish: (note?: string) => Promise<HomeLayoutDocument>;
@@ -114,6 +132,9 @@ export function HomeManagerView({
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [dragBlockId, setDragBlockId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   useEffect(() => {
     setDraft(initialDraft);
@@ -268,6 +289,37 @@ export function HomeManagerView({
     setStatusMsg(`Duplicated "${blk.label}" preserving native block type`);
   };
 
+  const handleResetSingleBlock = (blockId: string) => {
+    const cur = draft.blocks.find((b) => b.id === blockId);
+    if (!cur) return;
+    const def = DEFAULT_HOME_BLOCKS.find((b) => b.id === cur.id) || DEFAULT_HOME_BLOCKS.find((b) => b.type === cur.type);
+    if (!def) {
+      updateBlock(blockId, { style: {} });
+      setStatusMsg(`Cleared custom styling on "${cur.label}"`);
+      return;
+    }
+    const cloneDef: HomeBlock = JSON.parse(JSON.stringify(def));
+    mutateDraft((prev) => ({
+      ...prev,
+      blocks: prev.blocks.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              label: cloneDef.label,
+              visible: cloneDef.visible,
+              visibleDesktop: cloneDef.visibleDesktop,
+              visibleTablet: cloneDef.visibleTablet,
+              visibleMobile: cloneDef.visibleMobile,
+              content: cloneDef.content,
+              layout: cloneDef.layout,
+              style: cloneDef.style,
+            }
+          : b
+      ),
+    }));
+    setStatusMsg(`Reset "${cur.label}" to original default configuration`);
+  };
+
   const handleSave = async () => {
     const saved = await onSaveDraft({ ...draft, note: publishNote });
     setDraft(saved);
@@ -276,11 +328,20 @@ export function HomeManagerView({
   };
 
   const handlePublish = async () => {
-    await onSaveDraft({ ...draft, note: publishNote });
-    const pub = await onPublish(publishNote || 'Published from Home Manager');
-    setDirty(false);
-    setStatusMsg(`Published v${pub.versionNumber} live!`);
+    setPublishing(true);
+    try {
+      await onSaveDraft({ ...draft, note: publishNote });
+      const pub = await onPublish(publishNote || 'Published from Home Manager');
+      setDirty(false);
+      setPublishModalOpen(false);
+      setStatusMsg(`Published v${pub.versionNumber} live!`);
+    } finally {
+      setPublishing(false);
+    }
   };
+
+  const draftDiffItems = diffHomeDraftVsLive(draft, published);
+  const changedDiffItems = draftDiffItems.filter((item) => item.change !== 'unchanged');
 
   const totalSections = draft.blocks.length;
   const activeSections = draft.blocks.filter((b) => b.visible).length;
@@ -295,6 +356,7 @@ export function HomeManagerView({
     'Homepage SEO',
     'Revision History',
     'Page Settings',
+    'Templates & Import',
   ];
 
   const sortedBlocks = [...draft.blocks].sort((a, b) => a.order - b.order);
@@ -337,7 +399,7 @@ export function HomeManagerView({
           </a>
           <button
             type="button"
-            onClick={handlePublish}
+            onClick={() => setPublishModalOpen(true)}
             className="px-3.5 py-1.5 rounded-lg bg-white text-[#155EEF] text-xs font-bold hover:bg-blue-50 shadow-sm"
           >
             Publish Changes
@@ -434,6 +496,15 @@ export function HomeManagerView({
           </button>
           <button
             type="button"
+            onClick={() => setCompareOpen(true)}
+            title="Compare Draft & Live"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#E2E8F0] dark:border-[#123661] text-[11px] font-semibold whitespace-nowrap hover:border-[#155EEF]"
+          >
+            <GitCompare className="w-3.5 h-3.5" />
+            <span>Compare{changedDiffItems.length > 0 ? ` (${changedDiffItems.length})` : ''}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleSave}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-900 dark:bg-[#0A294E] text-white text-[11px] font-semibold whitespace-nowrap"
           >
@@ -442,7 +513,7 @@ export function HomeManagerView({
           </button>
           <button
             type="button"
-            onClick={handlePublish}
+            onClick={() => setPublishModalOpen(true)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#155EEF] text-white text-[11px] font-semibold whitespace-nowrap"
           >
             <Check className="w-3.5 h-3.5" />
@@ -648,23 +719,35 @@ export function HomeManagerView({
 
           {/* Right Inspector */}
           <aside className="lg:col-span-3 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-3 space-y-3">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#123661] pb-2">
+            <div className="flex items-center justify-between gap-1.5 border-b border-[#E2E8F0] dark:border-[#123661] pb-2">
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold text-[#155EEF] uppercase">
                   Scope: {selectedBlock?.advanced?.scope || 'page'}
                 </div>
                 <div className="font-display font-bold text-xs truncate">{selectedBlock?.label}</div>
               </div>
-              <select
-                value={lockLevel}
-                onChange={(e) => setLockLevel(e.target.value as 'content' | 'design' | 'advanced')}
-                aria-label="Editing lock level"
-                className="text-[10px] px-1.5 py-1 rounded border border-[#E2E8F0] dark:border-[#123661] bg-transparent"
-              >
-                <option value="content">Content Only</option>
-                <option value="design">Design Editing</option>
-                <option value="advanced">Advanced Layout</option>
-              </select>
+              <div className="flex items-center gap-1 shrink-0">
+                {selectedBlock && (
+                  <button
+                    type="button"
+                    onClick={() => handleResetSingleBlock(selectedBlock.id)}
+                    title="Reset this section to default"
+                    className="p-1 rounded border border-[#E2E8F0] dark:border-[#123661] text-slate-500 hover:text-[#155EEF]"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+                <select
+                  value={lockLevel}
+                  onChange={(e) => setLockLevel(e.target.value as 'content' | 'design' | 'advanced')}
+                  aria-label="Editing lock level"
+                  className="text-[10px] px-1.5 py-1 rounded border border-[#E2E8F0] dark:border-[#123661] bg-transparent"
+                >
+                  <option value="content">Content Only</option>
+                  <option value="design">Design Editing</option>
+                  <option value="advanced">Advanced Layout</option>
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-4 gap-1 bg-[#F1F5F9] dark:bg-[#0A2547] p-0.5 rounded-lg text-[10.5px]">
@@ -1081,6 +1164,9 @@ export function HomeManagerView({
                   <button type="button" onClick={() => updateBlock(b.id, { visible: !b.visible })} className="px-2 py-1 rounded border text-[11px]">
                     {b.visible ? 'Visible' : 'Hidden'}
                   </button>
+                  <button type="button" onClick={() => handleResetSingleBlock(b.id)} className="px-2 py-1 rounded border text-[11px]" title="Reset this section">
+                    Reset
+                  </button>
                   <button type="button" onClick={() => { setSelectedId(b.id); setActiveTab('Visual Editor'); }} className="px-2.5 py-1 rounded bg-[#155EEF] text-white text-[11px] font-semibold">
                     Edit
                   </button>
@@ -1093,197 +1179,18 @@ export function HomeManagerView({
 
       {/* TAB 3: CONTENT SETTINGS */}
       {activeTab === 'Content Settings' && (
-        <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-5 space-y-5 text-xs">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display font-bold text-sm">Homepage Content Settings</h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Structured bulk editor for Hero, Ticker, Category tiles, About Me, and Newsletter copy</p>
-            </div>
-            <button type="button" onClick={handleSave} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#155EEF] text-white font-semibold">
-              <Save className="w-3.5 h-3.5" /> Save Content Draft
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {sortedBlocks
-              .filter((b) => ['hero', 'ticker', 'featured_article', 'about_me', 'newsletter'].includes(b.type))
-              .map((blk) => (
-                <div key={blk.id} className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2.5">
-                  <div className="font-display font-bold text-xs text-[#155EEF] dark:text-[#38BDF8]">{blk.label}</div>
-                  {Object.entries(blk.content).map(([k, v]) => {
-                    if (typeof v !== 'string') return null;
-                    return (
-                      <div key={k}>
-                        <label className="text-[10.5px] font-semibold text-slate-500 capitalize">{k.replace(/([A-Z])/g, ' $1')}</label>
-                        {v.length > 70 ? (
-                          <textarea
-                            rows={2}
-                            value={v}
-                            onChange={(e) => updateBlockContent(blk.id, k, e.target.value)}
-                            className="w-full mt-0.5 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            value={v}
-                            onChange={(e) => updateBlockContent(blk.id, k, e.target.value)}
-                            className="w-full mt-0.5 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-
-            {(() => {
-              const catBlock = draft.blocks.find((b) => b.type === 'categories');
-              const items = (catBlock?.content.items as Array<{ id: string; name: string; subtitle: string; icon?: string; color?: string; tint?: string; href: string }>) || [];
-              if (!catBlock) return null;
-              return (
-                <div className="lg:col-span-2 p-3.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-display font-bold text-xs text-[#155EEF] dark:text-[#38BDF8]">
-                      Explore by Category Tiles ({items.length} Cards)
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = [
-                          ...items,
-                          {
-                            id: `cat-${Date.now().toString(36)}`,
-                            name: 'New Topic',
-                            subtitle: 'Curated guides',
-                            icon: 'layers',
-                            color: '#0667FD',
-                            tint: '#EFF6FF',
-                            href: '/articles',
-                          },
-                        ];
-                        updateBlockContent(catBlock.id, 'items', next);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#155EEF] text-white text-[11px] font-semibold"
-                    >
-                      + Add Category Tile
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                    {items.map((item, idx) => (
-                      <div key={item.id} className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661] space-y-1.5">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-semibold text-slate-400">#{idx + 1}</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => {
-                                const next = [...items];
-                                const [m] = next.splice(idx, 1);
-                                next.splice(idx - 1, 0, m);
-                                updateBlockContent(catBlock.id, 'items', next);
-                              }}
-                              className="px-1.5 py-0.5 rounded border text-[10px] disabled:opacity-40"
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === items.length - 1}
-                              onClick={() => {
-                                const next = [...items];
-                                const [m] = next.splice(idx, 1);
-                                next.splice(idx + 1, 0, m);
-                                updateBlockContent(catBlock.id, 'items', next);
-                              }}
-                              className="px-1.5 py-0.5 rounded border text-[10px] disabled:opacity-40"
-                            >
-                              ↓
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                updateBlockContent(catBlock.id, 'items', items.filter((_, i) => i !== idx));
-                              }}
-                              className="px-1.5 py-0.5 rounded border border-red-200 text-red-600 text-[10px]"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </div>
-                        <input
-                          value={item.name}
-                          onChange={(e) => {
-                            const next = [...items];
-                            next[idx] = { ...item, name: e.target.value };
-                            updateBlockContent(catBlock.id, 'items', next);
-                          }}
-                          placeholder="Category title"
-                          className="w-full px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent font-semibold"
-                        />
-                        <input
-                          value={item.subtitle}
-                          onChange={(e) => {
-                            const next = [...items];
-                            next[idx] = { ...item, subtitle: e.target.value };
-                            updateBlockContent(catBlock.id, 'items', next);
-                          }}
-                          placeholder="Subtitle"
-                          className="w-full px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent text-[11px]"
-                        />
-                        <input
-                          value={item.href}
-                          onChange={(e) => {
-                            const next = [...items];
-                            next[idx] = { ...item, href: e.target.value };
-                            updateBlockContent(catBlock.id, 'items', next);
-                          }}
-                          placeholder="/articles?category=..."
-                          className="w-full px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent text-[11px] font-mono"
-                        />
-                        <div className="grid grid-cols-3 gap-1">
-                          <select
-                            value={item.icon || 'layers'}
-                            onChange={(e) => {
-                              const next = [...items];
-                              next[idx] = { ...item, icon: e.target.value };
-                              updateBlockContent(catBlock.id, 'items', next);
-                            }}
-                            className="px-1.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] text-[10.5px]"
-                          >
-                            {['home', 'calendar', 'plane', 'monitor', 'camera', 'layers'].map((ic) => (
-                              <option key={ic} value={ic}>{ic}</option>
-                            ))}
-                          </select>
-                          <input
-                            value={item.color || '#0667FD'}
-                            onChange={(e) => {
-                              const next = [...items];
-                              next[idx] = { ...item, color: e.target.value };
-                              updateBlockContent(catBlock.id, 'items', next);
-                            }}
-                            placeholder="#0667FD"
-                            className="px-1.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent text-[10.5px] font-mono"
-                          />
-                          <input
-                            value={item.tint || '#EFF6FF'}
-                            onChange={(e) => {
-                              const next = [...items];
-                              next[idx] = { ...item, tint: e.target.value };
-                              updateBlockContent(catBlock.id, 'items', next);
-                            }}
-                            placeholder="#EFF6FF"
-                            className="px-1.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent text-[10.5px] font-mono"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        </div>
+        <HomeContentSettingsTab
+          blocks={sortedBlocks}
+          articles={articles}
+          videos={videos}
+          albums={albums}
+          documents={documents}
+          mediaAssets={mediaAssets}
+          onUpdateBlockContent={updateBlockContent}
+          onResetSection={handleResetSingleBlock}
+          onSaveDraft={handleSave}
+          onNavigateModule={onNavigateModule}
+        />
       )}
 
       {/* TAB 4: DESIGN & STYLING */}
@@ -1657,6 +1564,147 @@ export function HomeManagerView({
                 <RotateCcw className="w-3.5 h-3.5" /> Reset to Original Template
               </button>
             )}
+          </div>
+        </div>
+      )}
+      {/* TAB 9: TEMPLATES & IMPORT */}
+      {activeTab === 'Templates & Import' && (
+        <HomeTemplatesImportTab
+          client={client}
+          draft={draft}
+          published={published}
+          onApplyDraftLayout={(nextDoc) => {
+            setDraft(nextDoc);
+            setDirty(false);
+          }}
+          onNavigateModule={onNavigateModule}
+          onRefreshAll={onRefreshAll}
+          onStatusMessage={(msg) => setStatusMsg(msg)}
+        />
+      )}
+
+      {/* COMPARE DRAFT & LIVE MODAL */}
+      {compareOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4" onClick={() => setCompareOpen(false)}>
+          <div
+            className="w-full max-w-2xl max-h-[85vh] bg-white dark:bg-[#041F3E] rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl flex flex-col overflow-hidden text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between">
+              <div>
+                <h3 className="font-display font-bold text-sm">Compare Working Draft vs Published Live (v{published.versionNumber})</h3>
+                <p className="text-[11px] text-slate-500">
+                  {changedDiffItems.length === 0
+                    ? 'Working draft matches the published live homepage.'
+                    : `${changedDiffItems.length} section${changedDiffItems.length === 1 ? '' : 's'} differ from live website`}
+                </p>
+              </div>
+              <button type="button" aria-label="Close compare modal" onClick={() => setCompareOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#0A2547]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto divide-y divide-[#E2E8F0] dark:divide-[#123661]">
+              {draftDiffItems.map((item) => (
+                <div key={item.id} className="py-2.5 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-semibold">{item.label}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {item.details.length > 0 ? item.details.join(' · ') : 'Identical to live version'}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                      item.change === 'added'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : item.change === 'removed'
+                          ? 'bg-red-100 text-red-700'
+                          : item.change === 'modified'
+                            ? 'bg-blue-100 text-[#155EEF]'
+                            : 'bg-slate-100 dark:bg-[#0A2547] text-slate-500'
+                    }`}
+                  >
+                    {item.change}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRE-PUBLISH CONFIRMATION SUMMARY MODAL */}
+      {publishModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4" onClick={() => setPublishModalOpen(false)}>
+          <div
+            className="w-full max-w-lg bg-white dark:bg-[#041F3E] rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-5 space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-base">Confirm Homepage Publish</h3>
+                <p className="text-[11px] text-slate-500">
+                  Review your changes before updating the live website (currently v{published.versionNumber}).
+                </p>
+              </div>
+              <button type="button" aria-label="Close publish confirmation" onClick={() => setPublishModalOpen(false)} className="p-1 rounded hover:bg-slate-100 dark:hover:bg-[#0A2547]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <div className="font-display font-bold text-sm">{activeSections} / {totalSections}</div>
+                <div className="text-[10px] text-slate-500">Active Sections</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <div className="font-display font-bold text-sm">{hiddenSections}</div>
+                <div className="text-[10px] text-slate-500">Hidden Sections</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <div className="font-display font-bold text-sm">{changedDiffItems.length}</div>
+                <div className="text-[10px] text-slate-500">Changed vs Live</div>
+              </div>
+            </div>
+
+            {changedDiffItems.length > 0 && (
+              <div className="max-h-36 overflow-y-auto p-3 rounded-xl bg-blue-50/70 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B] space-y-1">
+                {changedDiffItems.map((c) => (
+                  <div key={c.id} className="text-[11px]">
+                    <strong>{c.label}:</strong> {c.details.join(', ')}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div>
+              <label className="font-semibold text-[11px]">Version Release Note</label>
+              <input
+                type="text"
+                value={publishNote}
+                onChange={(e) => setPublishNote(e.target.value)}
+                className="w-full mt-1 px-3 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
+                placeholder="Describe this homepage update..."
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#123661]">
+              <button
+                type="button"
+                onClick={() => setPublishModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={publishing}
+                onClick={handlePublish}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white font-bold disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{publishing ? 'Publishing...' : 'Confirm & Publish Live'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

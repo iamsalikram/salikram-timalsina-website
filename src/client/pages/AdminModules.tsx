@@ -3209,6 +3209,7 @@ export function AdminModuleContent({
   startCreatingArticle,
   onClearCreatingArticle,
   onOpenHomeManager,
+  fromHomeManager,
   onDataChanged,
 }: {
   moduleKey: AdminModuleKey;
@@ -3217,31 +3218,58 @@ export function AdminModuleContent({
   startCreatingArticle: boolean;
   onClearCreatingArticle: () => void;
   onOpenHomeManager: () => void;
+  fromHomeManager?: boolean;
   onDataChanged?: () => Promise<void> | void;
 }) {
-  if (moduleKey === 'articles') {
+  const renderModule = () => {
+    if (moduleKey === 'articles') {
+      return (
+        <ArticlesModule
+          client={client}
+          startCreating={startCreatingArticle}
+          onClearCreating={onClearCreatingArticle}
+          onChanged={onDataChanged}
+        />
+      );
+    }
+    if (moduleKey === 'pages') return <PagesModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'videos') return <VideosModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'gallery') return <GalleryModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'documents') return <DocumentsModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'comments') return <CommentsModule client={client} />;
+    if (moduleKey === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
+    if (moduleKey === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'seo') return <SeoModule client={client} />;
+    if (moduleKey === 'messages') return <MessagesModule client={client} onChanged={onDataChanged} />;
+    if (moduleKey === 'newsletter') return <NewsletterModule client={client} />;
+    if (moduleKey === 'users') return <UsersAuditModule client={client} />;
+    return null;
+  };
+
+  const standardModule = renderModule();
+  if (standardModule) {
     return (
-      <ArticlesModule
-        client={client}
-        startCreating={startCreatingArticle}
-        onClearCreating={onClearCreatingArticle}
-        onChanged={onDataChanged}
-      />
+      <div className="space-y-3">
+        {fromHomeManager && (
+          <div className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-[#07264D] border border-blue-200 dark:border-[#183E6B] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#0F172A] dark:text-slate-200 font-medium">
+              Editing linked content from <strong>Home Manager</strong>. Changes automatically sync back to your homepage blocks.
+            </span>
+            <button
+              type="button"
+              onClick={onOpenHomeManager}
+              className="px-3 py-1.5 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white font-semibold whitespace-nowrap"
+            >
+              ← Return to Home Manager
+            </button>
+          </div>
+        )}
+        {standardModule}
+      </div>
     );
   }
-  if (moduleKey === 'pages') return <PagesModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'videos') return <VideosModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'gallery') return <GalleryModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'documents') return <DocumentsModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'comments') return <CommentsModule client={client} />;
-  if (moduleKey === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
-  if (moduleKey === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'seo') return <SeoModule client={client} />;
-  if (moduleKey === 'messages') return <MessagesModule client={client} onChanged={onDataChanged} />;
-  if (moduleKey === 'newsletter') return <NewsletterModule client={client} />;
-  if (moduleKey === 'users') return <UsersAuditModule client={client} />;
 
   if (moduleKey === 'analytics') {
     const exportAnalyticsCsv = () => {

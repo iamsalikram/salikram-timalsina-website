@@ -12,8 +12,9 @@ import {
   Plane,
   Play,
   Sparkles,
+  X,
 } from 'lucide-react';
-import { buildOrderedHomeRows, getBlockVisibilityClasses } from '../../shared/homeLayout';
+import { buildOrderedHomeRows, computePairedGridLayout, getBlockVisibilityClasses } from '../../shared/homeLayout';
 import type {
   AdSlotRecord,
   AnnouncementRecord,
@@ -77,6 +78,21 @@ export function buildBlockStyle(blk?: HomeBlock, isDark?: boolean): React.CSSPro
   if (s.borderColor) out.borderColor = s.borderColor;
   if (s.padding) out.padding = s.padding;
   if (s.margin) out.margin = s.margin;
+  if (s.shadow && s.shadow !== 'none') {
+    out.boxShadow =
+      s.shadow === 'lg'
+        ? '0 16px 36px rgba(15, 23, 42, 0.14)'
+        : s.shadow === 'md'
+          ? '0 8px 22px rgba(15, 23, 42, 0.09)'
+          : '0 2px 6px rgba(15, 23, 42, 0.05)';
+  }
+  if (blk?.layout?.maxWidth) {
+    out.maxWidth = blk.layout.maxWidth;
+    if (blk.layout.alignment === 'center') {
+      out.marginLeft = 'auto';
+      out.marginRight = 'auto';
+    }
+  }
   return out;
 }
 
@@ -202,9 +218,8 @@ export function AdSlotBand({
   );
 }
 
-function getColumnSpanClass(blk: HomeBlock, defaultSpan: '7' | '5', forceMobile: boolean, forceTablet: boolean) {
-  if (forceMobile || forceTablet) return 'flex flex-col';
-  return defaultSpan === '7' ? 'lg:col-span-7 flex flex-col' : 'lg:col-span-5 flex flex-col';
+function getColumnSpanClass(_blk: HomeBlock, _defaultSpan: '7' | '5', _forceMobile: boolean, _forceTablet: boolean) {
+  return 'flex flex-col min-w-0';
 }
 
 export interface HomePageRendererProps {
@@ -246,6 +261,7 @@ export function HomePageRenderer({
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [turnstileTokens, setTurnstileTokens] = useState<Record<string, string>>({});
   const [subStates, setSubStates] = useState<Record<string, { type: 'idle' | 'loading' | 'success' | 'error'; msg?: string }>>({});
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ imageUrl: string; title: string; altText: string; caption?: string; albumSlug?: string } | null>(null);
 
   const forceMobile = editorMode && viewportMode === 'mobile';
   const forceTablet = editorMode && viewportMode === 'tablet';
@@ -260,7 +276,8 @@ export function HomePageRenderer({
     return b.visibleDesktop || b.visibleTablet || b.visibleMobile;
   };
 
-  const visClass = (b: HomeBlock) => (editorMode ? '' : getBlockVisibilityClasses(b));
+  const visClass = (b: HomeBlock, display: 'block' | 'grid' | 'flex' = 'block') =>
+    editorMode ? '' : getBlockVisibilityClasses(b, display);
 
   const selectProps = (b?: HomeBlock) =>
     editorMode && b && onSelectBlock
@@ -298,9 +315,6 @@ export function HomePageRenderer({
       ? 'grid grid-cols-3 gap-3'
       : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3';
 
-  const rowGridClass =
-    forceMobile || forceTablet ? 'grid grid-cols-1 gap-4 items-stretch' : 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch';
-
   const galleryGridClass = forceMobile
     ? 'flex-1 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-3 grid grid-cols-2 gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
     : 'flex-1 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]';
@@ -333,12 +347,33 @@ export function HomePageRenderer({
     const colClass = opts?.inPairedColumn
       ? getColumnSpanClass(blk, opts.defaultSpan || '7', forceMobile, forceTablet)
       : '';
-    const vCls = visClass(blk);
+    const usesFlexContainer =
+      blk.type === 'featured_article' ||
+      blk.type === 'about_me' ||
+      blk.type === 'gallery_highlights' ||
+      blk.type === 'documents_resources' ||
+      (Boolean(opts?.inPairedColumn) && blk.type !== 'articles_feed' && blk.type !== 'popular_videos');
+    const vCls = visClass(blk, usesFlexContainer ? 'flex' : 'block');
     const customCls = blk.advanced?.customClass || '';
     const sp = selectProps(blk);
 
     switch (blk.type) {
-      case 'hero':
+      case 'hero': {
+        const bgImage = (blk.content?.backgroundImage as string) || '';
+        const cropMode = (blk.content?.cropMode as string) || 'top';
+        const objectPosClass = cropMode === 'center' ? 'object-center' : cropMode === 'bottom' ? 'object-bottom' : 'object-top';
+        const overlayOpacity =
+          blk.content?.overlayOpacity !== undefined && blk.content?.overlayOpacity !== ''
+            ? Math.max(0, Math.min(0.95, Number(blk.content.overlayOpacity)))
+            : 0.72;
+        const primaryStyle: React.CSSProperties = {
+          backgroundColor: (blk.content?.primaryCtaBg as string) || undefined,
+          color: (blk.content?.primaryCtaColor as string) || undefined,
+        };
+        const secondaryStyle: React.CSSProperties = {
+          backgroundColor: (blk.content?.secondaryCtaBg as string) || undefined,
+          color: (blk.content?.secondaryCtaColor as string) || undefined,
+        };
         return (
           <section
             key={blk.id}
@@ -347,6 +382,22 @@ export function HomePageRenderer({
             style={buildBlockStyle(blk, isDark)}
             className={`${colClass} ${vCls} ${customCls} relative rounded-2xl overflow-hidden border border-[#DDE7F3] dark:border-[#123661] bg-gradient-to-br from-[#F4F8FD] via-[#EFF6FD] to-[#E5EFFB] dark:from-[#031B38] dark:via-[#042347] dark:to-[#021933] shadow-sm ${sp.className || ''}`}
           >
+            {bgImage && (
+              <>
+                <img
+                  src={bgImage}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  referrerPolicy="no-referrer"
+                />
+                <div
+                  className="absolute inset-0 bg-[#EFF6FD] dark:bg-[#042347] pointer-events-none"
+                  style={{ opacity: overlayOpacity }}
+                />
+              </>
+            )}
+
             <svg
               viewBox="0 0 900 320"
               preserveAspectRatio="none"
@@ -366,7 +417,7 @@ export function HomePageRenderer({
                 <img
                   src={(blk.content?.portraitImage as string) || '/assets/extracted/hero_right_scene.png'}
                   alt={(blk.content?.portraitAlt as string) || 'Salikram Timalsina'}
-                  className="w-full h-full object-cover object-top"
+                  className={`w-full h-full object-cover ${objectPosClass}`}
                   referrerPolicy="no-referrer"
                 />
                 <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#EFF6FD] dark:from-[#042347] to-transparent" />
@@ -377,7 +428,7 @@ export function HomePageRenderer({
                   <img
                     src={(blk.content?.portraitImage as string) || '/assets/extracted/hero_right_scene.png'}
                     alt={(blk.content?.portraitAlt as string) || 'Salikram Timalsina'}
-                    className="w-full h-full object-cover object-top"
+                    className={`w-full h-full object-cover ${objectPosClass}`}
                     referrerPolicy="no-referrer"
                   />
                   <div className="absolute inset-y-0 left-0 w-[22%] bg-gradient-to-r from-[#EFF6FD] via-[#EFF6FD]/65 to-transparent dark:from-[#042347] dark:via-[#042347]/65 dark:to-transparent" />
@@ -418,6 +469,7 @@ export function HomePageRenderer({
                     onClick={(e) => {
                       if (editorMode) e.preventDefault();
                     }}
+                    style={primaryStyle}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-[13px] font-semibold shadow-sm transition-colors whitespace-nowrap"
                   >
                     <span>{(blk.content?.primaryCtaLabel as string) || 'Explore Articles'}</span>
@@ -428,6 +480,7 @@ export function HomePageRenderer({
                     onClick={(e) => {
                       if (editorMode) e.preventDefault();
                     }}
+                    style={secondaryStyle}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white dark:bg-[#07264D] border border-[#CBD5E1] dark:border-[#1E497A] hover:border-[#0667FD] text-[#0F172A] dark:text-white text-[13px] font-semibold transition-colors whitespace-nowrap"
                   >
                     <span>{(blk.content?.secondaryCtaLabel as string) || 'About Me'}</span>
@@ -437,6 +490,7 @@ export function HomePageRenderer({
             </div>
           </section>
         );
+      }
 
       case 'ad_header':
       case 'ad_content':
@@ -468,6 +522,15 @@ export function HomePageRenderer({
           tint: string;
           href: string;
         }>) || [];
+        const showSubtitles = blk.content?.showSubtitles !== false;
+        const cardLayout = (blk.content?.cardLayout as string) || 'grid-6';
+        const effectiveCatGrid = forceMobile
+          ? 'grid grid-cols-2 gap-3'
+          : forceTablet
+            ? 'grid grid-cols-3 gap-3'
+            : cardLayout === 'grid-3'
+              ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'
+              : catGridClass;
         return (
           <section
             key={blk.id}
@@ -479,7 +542,7 @@ export function HomePageRenderer({
             <h2 className="font-display font-bold text-[18px] text-[#0F172A] dark:text-white">
               {(blk.content?.heading as string) || 'Explore by Category'}
             </h2>
-            <div className={catGridClass}>
+            <div className={effectiveCatGrid}>
               {items.map((cat) => (
                 <Link
                   key={cat.id}
@@ -487,14 +550,18 @@ export function HomePageRenderer({
                   onClick={(e) => {
                     if (editorMode) e.preventDefault();
                   }}
-                  className="group bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-3.5 text-center transition-all shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col items-center gap-2"
+                  className={`group bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl ${
+                    cardLayout === 'compact' ? 'p-2.5 flex-row text-left' : 'p-3.5 flex-col text-center'
+                  } transition-all shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center gap-2`}
                 >
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center transition-transform group-hover:scale-105" style={{ backgroundColor: cat.tint }}>
+                  <div className="w-10 h-10 rounded-lg flex items-center justify-center transition-transform group-hover:scale-105 shrink-0" style={{ backgroundColor: cat.tint }}>
                     <CategoryIcon name={cat.icon} color={cat.color} />
                   </div>
-                  <div>
-                    <div className="text-[13px] font-bold text-[#0F172A] dark:text-white leading-tight">{cat.name}</div>
-                    <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 leading-tight">{cat.subtitle}</div>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-bold text-[#0F172A] dark:text-white leading-tight truncate">{cat.name}</div>
+                    {showSubtitles && cat.subtitle && (
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5 leading-tight">{cat.subtitle}</div>
+                    )}
                   </div>
                 </Link>
               ))}
@@ -504,9 +571,40 @@ export function HomePageRenderer({
       }
 
       case 'featured_article': {
+        const mode = (blk.content?.mode as string) || 'manual';
         const slugTarget = (blk.content?.articleSlug as string) || (blk.content?.featuredArticleSlug as string);
-        const feat = articles.find((a) => a.slug === slugTarget) || globalFeaturedArticle;
-        if (!feat) return null;
+        const feat =
+          mode === 'latest'
+            ? articles[0]
+            : articles.find((a) => a.slug === slugTarget) || globalFeaturedArticle;
+        const emptyBehavior = (blk.content?.emptyBehavior as string) || 'hide';
+        if (!feat) {
+          if (emptyBehavior === 'message' || emptyBehavior === 'fallback' || editorMode) {
+            return (
+              <div
+                key={blk.id}
+                id={blk.advanced?.anchorId || undefined}
+                {...sp}
+                style={buildBlockStyle(blk, isDark)}
+                className={`${colClass || 'flex flex-col'} ${vCls} ${customCls} ${sp.className || ''}`}
+              >
+                <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-white mb-2.5">
+                  {(blk.content?.heading as string) || 'Featured Article'}
+                </h2>
+                <div className="flex-1 bg-white dark:bg-[#041F3E] border border-dashed border-[#CBD5E1] dark:border-[#1E4775] rounded-xl p-5 flex flex-col items-center justify-center text-center text-xs text-slate-500 dark:text-slate-400">
+                  {(blk.content?.emptyMessage as string) || (editorMode ? 'Featured Article (hidden publicly until an article is published)' : 'No featured article published yet.')}
+                </div>
+              </div>
+            );
+          }
+          return null;
+        }
+        const showBadge = blk.content?.showBadge !== false;
+        const showImage = blk.content?.showImage !== false;
+        const showExcerpt = blk.content?.showExcerpt !== false;
+        const showDate = blk.content?.showDate !== false;
+        const showReadingTime = blk.content?.showReadingTime !== false;
+        const ctaLabel = (blk.content?.ctaLabel as string) || '';
         return (
           <div
             key={blk.id}
@@ -527,34 +625,47 @@ export function HomePageRenderer({
                 forceMobile ? 'flex-col' : 'flex-col sm:flex-row'
               } gap-4 items-stretch shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors`}
             >
-              <div className={`${forceMobile ? '' : 'sm:w-[44%]'} shrink-0 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800`}>
-                <img
-                  src={(blk.content?.imageOverride as string) || feat.coverImage}
-                  alt={feat.title}
-                  className={`w-full ${forceMobile ? 'h-40' : 'h-36 sm:h-full'} object-cover`}
-                  referrerPolicy="no-referrer"
-                />
-              </div>
+              {showImage && (
+                <div className={`${forceMobile ? '' : 'sm:w-[44%]'} shrink-0 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800`}>
+                  <img
+                    src={(blk.content?.imageOverride as string) || feat.coverImage}
+                    alt={feat.title}
+                    className={`w-full ${forceMobile ? 'h-40' : 'h-36 sm:h-full'} object-cover`}
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              )}
               <div className="flex-1 flex flex-col justify-between py-0.5">
                 <div>
-                  <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-[#FEF3C7] text-[#D97706] dark:bg-amber-950/60 dark:text-amber-300">
-                    {(blk.content?.badgeOverride as string) || feat.category}
-                  </span>
-                  <h3 className="font-display font-bold text-[16px] leading-snug text-[#0F172A] dark:text-white mt-2">
+                  {showBadge && (
+                    <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-[#FEF3C7] text-[#D97706] dark:bg-amber-950/60 dark:text-amber-300">
+                      {(blk.content?.badgeOverride as string) || feat.category}
+                    </span>
+                  )}
+                  <h3 className={`font-display font-bold text-[16px] leading-snug text-[#0F172A] dark:text-white ${showBadge ? 'mt-2' : ''}`}>
                     {(blk.content?.titleOverride as string) || feat.title}
                   </h3>
-                  <p className="text-[12px] text-[#64748B] dark:text-slate-300 mt-1.5 line-clamp-2 leading-relaxed">
-                    {(blk.content?.excerptOverride as string) || feat.excerpt}
-                  </p>
+                  {showExcerpt && (
+                    <p className="text-[12px] text-[#64748B] dark:text-slate-300 mt-1.5 line-clamp-2 leading-relaxed">
+                      {(blk.content?.excerptOverride as string) || feat.excerpt}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center justify-between pt-3 text-[11.5px] text-[#64748B] dark:text-slate-400">
                   <div className="flex items-center gap-2 tabular-nums">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{feat.publishedAt}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{feat.readingTime}</span>
+                    {showDate && (
+                      <>
+                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{feat.publishedAt}</span>
+                      </>
+                    )}
+                    {showDate && showReadingTime && <span aria-hidden="true">·</span>}
+                    {showReadingTime && <span>{feat.readingTime}</span>}
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#0667FD] dark:text-[#38BDF8]" />
+                  <span className="inline-flex items-center gap-1 text-[#0667FD] dark:text-[#38BDF8] font-semibold">
+                    {ctaLabel && <span className="text-[11.5px]">{ctaLabel}</span>}
+                    <ArrowRight className="w-4 h-4" />
+                  </span>
                 </div>
               </div>
             </Link>
@@ -602,8 +713,22 @@ export function HomePageRenderer({
         );
 
       case 'articles_feed': {
-        const currentTab = articleTabs[blk.id] || 'latest';
+        const enabledTabs = [
+          blk.content?.enableTab1 !== false
+            ? ({ id: 'latest', label: (blk.content?.tab1Label as string) || 'Latest Articles' } as const)
+            : null,
+          blk.content?.enableTab2 !== false
+            ? ({ id: 'trending', label: (blk.content?.tab2Label as string) || 'Trending' } as const)
+            : null,
+          blk.content?.enableTab3 !== false
+            ? ({ id: 'views', label: (blk.content?.tab3Label as string) || 'Most Viewed' } as const)
+            : null,
+        ].filter((t): t is { id: 'latest' | 'trending' | 'views'; label: string } => Boolean(t));
+
+        const fallbackTab = enabledTabs[0]?.id || 'latest';
+        const currentTab = enabledTabs.some((t) => t.id === articleTabs[blk.id]) ? articleTabs[blk.id] : fallbackTab;
         const limit = Number(blk.content?.maxItems) > 0 ? Number(blk.content?.maxItems) : 3;
+        const excludeFeatured = blk.content?.excludeFeatured !== false;
         const manualSlugs = Array.isArray(blk.content?.selectedArticleSlugs)
           ? (blk.content.selectedArticleSlugs as string[])
           : [];
@@ -615,8 +740,8 @@ export function HomePageRenderer({
               .filter((x): x is ArticleRecord => Boolean(x));
             if (matched.length > 0) return matched.slice(0, limit);
           }
-          const nonFeatured = articles.filter((a) => a.id !== globalFeaturedArticle?.id);
-          const base = nonFeatured.length >= limit ? nonFeatured : articles;
+          const nonFeatured = excludeFeatured ? articles.filter((a) => a.id !== globalFeaturedArticle?.id) : articles;
+          const base = nonFeatured.length > 0 ? nonFeatured : articles;
           if (currentTab === 'views') {
             return [...base].sort((a, b) => b.views - a.views).slice(0, limit);
           }
@@ -632,6 +757,31 @@ export function HomePageRenderer({
           return [...base].sort((a, b) => (Date.parse(b.publishedAt || '') || 0) - (Date.parse(a.publishedAt || '') || 0)).slice(0, limit);
         })();
 
+        const emptyBehavior = (blk.content?.emptyBehavior as string) || 'hide';
+        if (feedList.length === 0) {
+          if (emptyBehavior === 'hide' && !editorMode) return null;
+          return (
+            <div
+              key={blk.id}
+              id={blk.advanced?.anchorId || undefined}
+              {...sp}
+              style={buildBlockStyle(blk, isDark)}
+              className={`${colClass ? colClass.replace('flex flex-col', 'space-y-2.5') : 'space-y-2.5'} ${vCls} ${customCls} ${sp.className || ''}`}
+            >
+              <div className="bg-white dark:bg-[#041F3E] border border-dashed border-[#CBD5E1] dark:border-[#1E4775] rounded-xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                {(blk.content?.emptyMessage as string) || (editorMode ? 'Articles Feed (hidden publicly until articles are published)' : 'No articles published yet.')}
+              </div>
+            </div>
+          );
+        }
+
+        const cardLayout = (blk.content?.cardLayout as string) || 'list';
+        const showThumb = blk.content?.showThumbnail !== false;
+        const showCat = blk.content?.showCategoryBadge === true;
+        const showDate = blk.content?.showDate !== false;
+        const showReadingTime = blk.content?.showReadingTime !== false;
+        const showExcerpt = blk.content?.showExcerpt === true;
+
         return (
           <div
             key={blk.id}
@@ -640,35 +790,31 @@ export function HomePageRenderer({
             style={buildBlockStyle(blk, isDark)}
             className={`${colClass ? colClass.replace('flex flex-col', 'space-y-2.5') : 'space-y-2.5'} ${vCls} ${customCls} ${sp.className || ''}`}
           >
-            <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Article feeds">
-              {(
-                [
-                  { id: 'latest', label: (blk.content?.tab1Label as string) || 'Latest Articles' },
-                  { id: 'trending', label: (blk.content?.tab2Label as string) || 'Trending' },
-                  { id: 'views', label: (blk.content?.tab3Label as string) || 'Most Viewed' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={currentTab === tab.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setArticleTabs((prev) => ({ ...prev, [blk.id]: tab.id }));
-                  }}
-                  className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
-                    currentTab === tab.id
-                      ? 'bg-[#0667FD] text-white shadow-sm'
-                      : 'bg-white dark:bg-[#041F3E] text-[#475569] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#123661] hover:text-[#0F172A] dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            {enabledTabs.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Article feeds">
+                {enabledTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={currentTab === tab.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setArticleTabs((prev) => ({ ...prev, [blk.id]: tab.id }));
+                    }}
+                    className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
+                      currentTab === tab.id
+                        ? 'bg-[#0667FD] text-white shadow-sm'
+                        : 'bg-white dark:bg-[#041F3E] text-[#475569] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#123661] hover:text-[#0F172A] dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <div className="space-y-2.5">
+            <div className={cardLayout === 'grid' && !forceMobile ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' : 'space-y-2.5'}>
               {feedList.map((art) => (
                 <Link
                   key={art.id}
@@ -676,22 +822,38 @@ export function HomePageRenderer({
                   onClick={(e) => {
                     if (editorMode) e.preventDefault();
                   }}
-                  className="flex items-center gap-3.5 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-2.5 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                  className={`flex ${cardLayout === 'grid' ? 'flex-col items-stretch' : 'items-center'} gap-3.5 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-2.5 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]`}
                 >
-                  <img
-                    src={art.coverImage}
-                    alt={art.title}
-                    className="w-24 h-14 rounded-lg object-cover shrink-0 bg-slate-100"
-                    referrerPolicy="no-referrer"
-                  />
+                  {showThumb && (
+                    <img
+                      src={art.coverImage}
+                      alt={art.title}
+                      className={`${cardLayout === 'grid' ? 'w-full h-28' : 'w-24 h-14'} rounded-lg object-cover shrink-0 bg-slate-100`}
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
+                    {showCat && (
+                      <span className="inline-block px-1.5 py-0.5 mb-1 rounded text-[10px] font-semibold bg-blue-50 text-[#0667FD] dark:bg-sky-950/60 dark:text-sky-300">
+                        {art.category}
+                      </span>
+                    )}
                     <h3 className="font-display font-bold text-[14px] text-[#0F172A] dark:text-white truncate">{art.title}</h3>
-                    <div className="flex items-center gap-2 text-[11.5px] text-[#64748B] dark:text-slate-400 mt-1 tabular-nums">
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>{art.publishedAt}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{art.readingTime}</span>
-                    </div>
+                    {showExcerpt && (
+                      <p className="text-[11.5px] text-[#64748B] dark:text-slate-300 line-clamp-2 mt-0.5">{art.excerpt}</p>
+                    )}
+                    {(showDate || showReadingTime) && (
+                      <div className="flex items-center gap-2 text-[11.5px] text-[#64748B] dark:text-slate-400 mt-1 tabular-nums">
+                        {showDate && (
+                          <>
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>{art.publishedAt}</span>
+                          </>
+                        )}
+                        {showDate && showReadingTime && <span aria-hidden="true">·</span>}
+                        {showReadingTime && <span>{art.readingTime}</span>}
+                      </div>
+                    )}
                   </div>
                 </Link>
               ))}
@@ -702,16 +864,49 @@ export function HomePageRenderer({
 
       case 'popular_videos': {
         const limit = Number(blk.content?.maxItems) > 0 ? Number(blk.content?.maxItems) : 2;
+        const sortMode = (blk.content?.sortMode as string) || 'default';
         const selectedSlugs = Array.isArray(blk.content?.selectedVideoSlugs)
           ? (blk.content.selectedVideoSlugs as string[])
           : [];
+        const sortedPool =
+          sortMode === 'views'
+            ? [...videos].sort((a, b) => b.views - a.views)
+            : sortMode === 'latest'
+              ? [...videos].sort((a, b) => (Date.parse(b.publishedAt || '') || 0) - (Date.parse(a.publishedAt || '') || 0))
+              : videos;
         const list =
           selectedSlugs.length > 0
             ? selectedSlugs
                 .map((s) => videos.find((v) => v.slug === s))
                 .filter((x): x is VideoRecord => Boolean(x))
                 .slice(0, limit)
-            : videos.slice(0, limit);
+            : sortedPool.slice(0, limit);
+
+        const emptyBehavior = (blk.content?.emptyBehavior as string) || 'hide';
+        if (list.length === 0) {
+          if (emptyBehavior === 'hide' && !editorMode) return null;
+          return (
+            <div
+              key={blk.id}
+              id={blk.advanced?.anchorId || undefined}
+              {...sp}
+              style={buildBlockStyle(blk, isDark)}
+              className={`${colClass ? colClass.replace('flex flex-col', 'space-y-2.5') : 'space-y-2.5'} ${vCls} ${customCls} ${sp.className || ''}`}
+            >
+              <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-white pt-1">
+                {(blk.content?.heading as string) || 'Popular Videos'}
+              </h2>
+              <div className="bg-white dark:bg-[#041F3E] border border-dashed border-[#CBD5E1] dark:border-[#1E4775] rounded-xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                {(blk.content?.emptyMessage as string) || (editorMode ? 'Popular Videos (hidden publicly until videos are published)' : 'No videos published yet.')}
+              </div>
+            </div>
+          );
+        }
+
+        const showDuration = blk.content?.showDuration !== false;
+        const showViews = blk.content?.showViews !== false;
+        const showDate = blk.content?.showDate !== false;
+        const cardLayout = (blk.content?.cardLayout as string) || 'list';
 
         return (
           <div
@@ -726,7 +921,7 @@ export function HomePageRenderer({
                 {(blk.content?.heading as string) || 'Popular Videos'}
               </h2>
             </div>
-            <div className="space-y-2.5">
+            <div className={cardLayout === 'grid' && !forceMobile ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' : 'space-y-2.5'}>
               {list.map((vid) => (
                 <Link
                   key={vid.id}
@@ -734,9 +929,9 @@ export function HomePageRenderer({
                   onClick={(e) => {
                     if (editorMode) e.preventDefault();
                   }}
-                  className="flex items-center gap-3.5 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-2.5 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                  className={`flex ${cardLayout === 'grid' ? 'flex-col items-stretch' : 'items-center'} gap-3.5 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-2.5 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]`}
                 >
-                  <div className="relative w-32 h-[72px] rounded-lg overflow-hidden shrink-0 bg-slate-900">
+                  <div className={`relative ${cardLayout === 'grid' ? 'w-full h-32' : 'w-32 h-[72px]'} rounded-lg overflow-hidden shrink-0 bg-slate-900`}>
                     <img
                       src={vid.thumbnailUrl}
                       alt={vid.title}
@@ -748,18 +943,26 @@ export function HomePageRenderer({
                         <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
                       </span>
                     </span>
-                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-white text-[10px] font-mono tabular-nums">
-                      {vid.duration}
-                    </span>
+                    {showDuration && (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-white text-[10px] font-mono tabular-nums">
+                        {vid.duration}
+                      </span>
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-display font-bold text-[14px] text-[#0F172A] dark:text-white truncate">{vid.title}</h3>
-                    <div className="flex items-center gap-1.5 text-[11.5px] text-[#64748B] dark:text-slate-400 mt-1 tabular-nums">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{vid.views >= 1000 ? `${(vid.views / 1000).toFixed(1)}K` : vid.views} views</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{vid.publishedAt}</span>
-                    </div>
+                    {(showViews || showDate) && (
+                      <div className="flex items-center gap-1.5 text-[11.5px] text-[#64748B] dark:text-slate-400 mt-1 tabular-nums">
+                        {showViews && (
+                          <>
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{vid.views >= 1000 ? `${(vid.views / 1000).toFixed(1)}K` : vid.views} views</span>
+                          </>
+                        )}
+                        {showViews && showDate && <span aria-hidden="true">·</span>}
+                        {showDate && <span>{vid.publishedAt}</span>}
+                      </div>
+                    )}
                   </div>
                 </Link>
               ))}
@@ -770,17 +973,55 @@ export function HomePageRenderer({
 
       case 'gallery_highlights': {
         const limit = Number(blk.content?.maxItems) > 0 ? Number(blk.content?.maxItems) : 4;
+        const selectionMode = (blk.content?.selectionMode as string) || 'all';
+        const selectedAlbumSlug = (blk.content?.selectedAlbumSlug as string) || '';
         const selectedPhotoIds = Array.isArray(blk.content?.selectedPhotoIds)
           ? (blk.content.selectedPhotoIds as string[])
           : [];
-        const pool = albums.flatMap((al) => (al.photos || []).map((ph) => ({ ...ph, albumSlug: al.slug })));
+        const allPool = albums.flatMap((al) => (al.photos || []).map((ph) => ({ ...ph, albumSlug: al.slug })));
+        const albumFiltered =
+          selectionMode === 'album' && selectedAlbumSlug
+            ? (albums.find((a) => a.slug === selectedAlbumSlug)?.photos || []).map((ph) => ({ ...ph, albumSlug: selectedAlbumSlug }))
+            : allPool;
         const photos =
-          selectedPhotoIds.length > 0
+          selectionMode === 'manual' || selectedPhotoIds.length > 0
             ? selectedPhotoIds
-                .map((id) => pool.find((p) => p.id === id))
-                .filter((x): x is (typeof pool)[number] => Boolean(x))
+                .map((id) => allPool.find((p) => p.id === id))
+                .filter((x): x is (typeof allPool)[number] => Boolean(x))
                 .slice(0, limit)
-            : pool.slice(0, limit);
+            : (albumFiltered.length > 0 || (blk.content?.emptyBehavior as string) !== 'fallback' ? albumFiltered : allPool).slice(0, limit);
+
+        const emptyBehavior = (blk.content?.emptyBehavior as string) || 'hide';
+        if (photos.length === 0) {
+          if (emptyBehavior === 'hide' && !editorMode) return null;
+          return (
+            <div
+              key={blk.id}
+              id={blk.advanced?.anchorId || undefined}
+              {...sp}
+              style={buildBlockStyle(blk, isDark)}
+              className={`${colClass || 'flex flex-col'} ${vCls} ${customCls} ${sp.className || ''}`}
+            >
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-white">
+                  {(blk.content?.heading as string) || 'Gallery Highlights'}
+                </h2>
+              </div>
+              <div className="flex-1 bg-white dark:bg-[#041F3E] border border-dashed border-[#CBD5E1] dark:border-[#1E4775] rounded-xl p-5 flex items-center justify-center text-center text-xs text-slate-500 dark:text-slate-400">
+                {(blk.content?.emptyMessage as string) || (editorMode ? 'Gallery Highlights (hidden publicly until photos are published)' : 'No gallery photos published yet.')}
+              </div>
+            </div>
+          );
+        }
+
+        const thumbSize = (blk.content?.thumbSize as string) || 'md';
+        const effectiveGalleryGrid = forceMobile
+          ? 'flex-1 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-3 grid grid-cols-2 gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+          : thumbSize === 'lg'
+            ? 'flex-1 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-3 grid grid-cols-2 gap-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+            : galleryGridClass;
+        const enableLightbox = blk.content?.enableLightbox !== false;
+        const showCaptions = blk.content?.showCaptions === true;
 
         return (
           <div
@@ -805,24 +1046,50 @@ export function HomePageRenderer({
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
-            <div className={galleryGridClass}>
-              {photos.map((ph) => (
-                <Link
-                  key={ph.id}
-                  href={editorMode ? '#' : `/gallery/${ph.albumSlug || 'nature-photography-collection'}`}
-                  onClick={(e) => {
-                    if (editorMode) e.preventDefault();
-                  }}
-                  className="rounded-lg overflow-hidden aspect-[4/3] bg-slate-100 dark:bg-slate-800 group"
-                >
-                  <img
-                    src={ph.imageUrl}
-                    alt={ph.altText}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    referrerPolicy="no-referrer"
-                  />
-                </Link>
-              ))}
+            <div className={effectiveGalleryGrid}>
+              {photos.map((ph) =>
+                enableLightbox && !editorMode ? (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(ph)}
+                    className="rounded-lg overflow-hidden aspect-[4/3] bg-slate-100 dark:bg-slate-800 group relative text-left"
+                  >
+                    <img
+                      src={ph.imageUrl}
+                      alt={ph.altText}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      referrerPolicy="no-referrer"
+                    />
+                    {showCaptions && ph.title && (
+                      <span className="absolute inset-x-0 bottom-0 bg-slate-950/65 text-white text-[10px] px-2 py-1 truncate">
+                        {ph.title}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <Link
+                    key={ph.id}
+                    href={editorMode ? '#' : `/gallery/${ph.albumSlug || 'nature-photography-collection'}`}
+                    onClick={(e) => {
+                      if (editorMode) e.preventDefault();
+                    }}
+                    className="rounded-lg overflow-hidden aspect-[4/3] bg-slate-100 dark:bg-slate-800 group relative"
+                  >
+                    <img
+                      src={ph.imageUrl}
+                      alt={ph.altText}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      referrerPolicy="no-referrer"
+                    />
+                    {showCaptions && ph.title && (
+                      <span className="absolute inset-x-0 bottom-0 bg-slate-950/65 text-white text-[10px] px-2 py-1 truncate">
+                        {ph.title}
+                      </span>
+                    )}
+                  </Link>
+                )
+              )}
             </div>
           </div>
         );
@@ -840,6 +1107,34 @@ export function HomePageRenderer({
                 .filter((x): x is DocumentRecord => Boolean(x))
                 .slice(0, limit)
             : documents.slice(0, limit);
+
+        const emptyBehavior = (blk.content?.emptyBehavior as string) || 'hide';
+        if (list.length === 0) {
+          if (emptyBehavior === 'hide' && !editorMode) return null;
+          return (
+            <div
+              key={blk.id}
+              id={blk.advanced?.anchorId || undefined}
+              {...sp}
+              style={buildBlockStyle(blk, isDark)}
+              className={`${colClass || 'flex flex-col'} ${vCls} ${customCls} ${sp.className || ''}`}
+            >
+              <div className="flex items-center justify-between mb-2.5">
+                <h2 className="font-display font-bold text-[17px] text-[#0F172A] dark:text-white">
+                  {(blk.content?.heading as string) || 'Documents & Resources'}
+                </h2>
+              </div>
+              <div className="flex-1 bg-white dark:bg-[#041F3E] border border-dashed border-[#CBD5E1] dark:border-[#1E4775] rounded-xl p-5 flex items-center justify-center text-center text-xs text-slate-500 dark:text-slate-400">
+                {(blk.content?.emptyMessage as string) || (editorMode ? 'Documents & Resources (hidden publicly until files are published)' : 'No documents published yet.')}
+              </div>
+            </div>
+          );
+        }
+
+        const showFileType = blk.content?.showFileType !== false;
+        const showFileSize = blk.content?.showFileSize !== false;
+        const showDownloadIcon = blk.content?.showDownloadIcon !== false;
+        const showDownloadsCount = blk.content?.showDownloadsCount === true;
 
         return (
           <div
@@ -867,7 +1162,7 @@ export function HomePageRenderer({
             <div className="flex-1 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl divide-y divide-[#E2E8F0] dark:divide-[#123661] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               {list.map((doc) => (
                 <div key={doc.id} className="flex items-center gap-3 px-3.5 py-2.5">
-                  <FileTypeBadge fileType={doc.fileType} />
+                  {showFileType && <FileTypeBadge fileType={doc.fileType} />}
                   <div className="min-w-0 flex-1">
                     <Link
                       href={editorMode ? '#' : `/documents/${doc.slug}`}
@@ -878,21 +1173,27 @@ export function HomePageRenderer({
                     >
                       {doc.title}
                     </Link>
-                    <div className="text-[11px] text-[#64748B] dark:text-slate-400 tabular-nums">
-                      {doc.fileType} ({doc.fileSize})
-                    </div>
+                    {(showFileType || showFileSize || showDownloadsCount) && (
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 tabular-nums">
+                        {showFileType ? doc.fileType : ''}
+                        {showFileType && showFileSize ? ` (${doc.fileSize})` : showFileSize ? doc.fileSize : ''}
+                        {showDownloadsCount ? ` · ${doc.downloads} downloads` : ''}
+                      </div>
+                    )}
                   </div>
-                  <a
-                    href={editorMode ? '#' : `/api/documents/${doc.slug}/download`}
-                    download={doc.fileName}
-                    onClick={(e) => {
-                      if (editorMode) e.preventDefault();
-                    }}
-                    aria-label={`Download ${doc.title}`}
-                    className="p-2 rounded-lg text-[#0667FD] dark:text-[#38BDF8] hover:bg-blue-50 dark:hover:bg-[#0A2B54] transition-colors"
-                  >
-                    <Download className="w-4 h-4" />
-                  </a>
+                  {showDownloadIcon && doc.allowDownload && (
+                    <a
+                      href={editorMode ? '#' : `/api/documents/${doc.slug}/download`}
+                      download={doc.fileName}
+                      onClick={(e) => {
+                        if (editorMode) e.preventDefault();
+                      }}
+                      aria-label={`Download ${doc.title}`}
+                      className="p-2 rounded-lg text-[#0667FD] dark:text-[#38BDF8] hover:bg-blue-50 dark:hover:bg-[#0A2B54] transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
+                  )}
                 </div>
               ))}
             </div>
@@ -949,6 +1250,10 @@ export function HomePageRenderer({
                   <button
                     type="submit"
                     disabled={curState.type === 'loading'}
+                    style={{
+                      backgroundColor: (blk.content?.buttonBg as string) || undefined,
+                      color: (blk.content?.buttonColor as string) || undefined,
+                    }}
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-[13px] font-semibold transition-colors whitespace-nowrap"
                   >
                     <span>{(blk.content?.buttonLabel as string) || 'Subscribe'}</span>
@@ -1089,19 +1394,38 @@ export function HomePageRenderer({
           if (rowBlk.type === 'paired_row_1' || rowBlk.type === 'paired_row_2' || rowBlk.type === 'paired_row_3') {
             const visibleChildren = (row.children || []).filter((c) => isVisibleInViewport(c));
             if (visibleChildren.length === 0) return null;
+            const renderedChildren = visibleChildren
+              .map((child, idx) =>
+                renderSingleBlock(child, {
+                  inPairedColumn: visibleChildren.length > 1,
+                  defaultSpan: idx % 2 === 0 ? '7' : '5',
+                })
+              )
+              .filter(Boolean);
+            if (renderedChildren.length === 0) return null;
+
+            const gridLayout = computePairedGridLayout(
+              rowBlk,
+              renderedChildren.length,
+              forceMobile || forceTablet
+            );
+            const rowStyle: React.CSSProperties & { '--paired-cols'?: string } = {
+              ...buildBlockStyle(rowBlk, isDark),
+              ...(gridLayout.gridTemplateColumns ? { '--paired-cols': gridLayout.gridTemplateColumns } : {}),
+            };
+            const pairedClass =
+              gridLayout.mode === 'paired'
+                ? 'grid grid-cols-1 lg:[grid-template-columns:var(--paired-cols)] gap-4 items-stretch'
+                : 'grid grid-cols-1 gap-4 items-stretch';
+
             return (
               <section
                 key={rowBlk.id}
                 id={rowBlk.advanced?.anchorId || undefined}
-                style={buildBlockStyle(rowBlk, isDark)}
-                className={`${rowGridClass} ${visClass(rowBlk)} ${rowBlk.advanced?.customClass || ''}`}
+                style={rowStyle}
+                className={`${pairedClass} ${visClass(rowBlk, 'grid')} ${rowBlk.advanced?.customClass || ''}`}
               >
-                {visibleChildren.map((child, idx) =>
-                  renderSingleBlock(child, {
-                    inPairedColumn: true,
-                    defaultSpan: idx % 2 === 0 ? '7' : '5',
-                  })
-                )}
+                {renderedChildren}
               </section>
             );
           }
@@ -1124,6 +1448,52 @@ export function HomePageRenderer({
           />
         );
       })}
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="max-w-3xl w-full bg-white dark:bg-[#041F3E] rounded-2xl overflow-hidden border border-slate-700/60 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-[#123661]">
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{lightboxPhoto.title}</h3>
+                {lightboxPhoto.caption && <p className="text-xs text-slate-500 dark:text-slate-400">{lightboxPhoto.caption}</p>}
+              </div>
+              <div className="flex items-center gap-2">
+                {lightboxPhoto.albumSlug && (
+                  <Link
+                    href={`/gallery/${lightboxPhoto.albumSlug}`}
+                    onClick={() => setLightboxPhoto(null)}
+                    className="px-2.5 py-1 rounded-lg bg-[#0667FD] text-white text-xs font-semibold"
+                  >
+                    Open Album
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightboxPhoto(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#07264D]"
+                  aria-label="Close lightbox"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="bg-slate-950 flex items-center justify-center max-h-[75vh]">
+              <img
+                src={lightboxPhoto.imageUrl}
+                alt={lightboxPhoto.altText}
+                className="max-h-[75vh] w-auto object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -40,6 +40,16 @@ import type {
 } from '../shared/types';
 import { D1CmsAdapter, type D1DatabaseLike } from './db/d1Adapter';
 import type { CmsRepository } from './db/repository';
+import {
+  executeHomeTemplateImport,
+  getOriginalTemplateLivePreview,
+  listAvailableHomeTemplates,
+  previewHomeTemplateImport,
+  publishImportedHomeAndContent,
+  rollbackHomeTemplateImport,
+  validateHomeTemplate,
+} from './homeImportService';
+import type { HomeImportExecuteRequest, HomeImportMode, ImportSectionKey } from '../shared/homeImport';
 
 export interface R2ObjectBodyLike {
   body: ReadableStream<Uint8Array>;
@@ -1055,6 +1065,69 @@ async function handleAdminApi(
         note: 'Reset to original default template',
       })
     );
+  }
+  if (pathname === '/api/admin/home/templates' && method === 'GET') {
+    return send({ templates: listAvailableHomeTemplates() });
+  }
+  if (pathname === '/api/admin/home/templates/original-preview' && method === 'GET') {
+    return send(await getOriginalTemplateLivePreview(repo));
+  }
+  if (pathname === '/api/admin/home/import/validate' && method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as { templateId?: string };
+    try {
+      return send(await validateHomeTemplate(repo, body.templateId));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/preview' && method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as {
+      templateId?: string;
+      mode?: HomeImportMode;
+      selectedKeys?: ImportSectionKey[];
+    };
+    try {
+      return send(await previewHomeTemplateImport(repo, body));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/execute' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can execute template imports.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as HomeImportExecuteRequest;
+    try {
+      return send(await executeHomeTemplateImport(repo, body, { email: user.email, name: user.name }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/publish' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can publish imported website content.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { importId?: string; note?: string };
+    try {
+      return send(await publishImportedHomeAndContent(repo, body, { email: user.email, name: user.name }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
+  }
+  if (pathname === '/api/admin/home/import/history' && method === 'GET') {
+    return send({ history: await repo.getHomeImportHistory() });
+  }
+  if (pathname === '/api/admin/home/import/rollback' && method === 'POST') {
+    if (user.role !== 'owner') {
+      return send({ error: 'Only website owners can roll back template imports.' }, 403);
+    }
+    const body = (await request.json().catch(() => ({}))) as { importId?: string };
+    if (!body.importId) return send({ error: 'importId is required.' }, 400);
+    try {
+      return send(await rollbackHomeTemplateImport(repo, body.importId, { email: user.email, name: user.name }));
+    } catch (err) {
+      return send({ error: (err as Error).message }, 400);
+    }
   }
 
   if (pathname === '/api/admin/articles' && method === 'GET') {

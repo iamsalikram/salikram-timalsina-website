@@ -37,6 +37,16 @@ import {
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
 import {
+  executeHomeTemplateImport,
+  getOriginalTemplateLivePreview,
+  listAvailableHomeTemplates,
+  previewHomeTemplateImport,
+  publishImportedHomeAndContent,
+  rollbackHomeTemplateImport,
+  validateHomeTemplate,
+} from './src/server/homeImportService';
+import type { HomeImportExecuteRequest, HomeImportMode, ImportSectionKey } from './src/shared/homeImport';
+import {
   checkRateLimit,
   confinePath,
   escapeXml,
@@ -962,6 +972,106 @@ async function startServer() {
       note: 'Reset to original default template',
     });
     res.json(draft);
+  });
+
+  const publicAssetsDir = path.resolve(process.cwd(), 'public');
+  const checkPublicAssetExists = (assetUrl: string) => {
+    const rel = assetUrl.replace(/^\/+/, '');
+    const resolved = confinePath(publicAssetsDir, rel);
+    return Boolean(resolved && fs.existsSync(resolved));
+  };
+
+  app.get('/api/admin/home/templates', (_req, res) => {
+    res.json({ templates: listAvailableHomeTemplates() });
+  });
+
+  app.get('/api/admin/home/templates/original-preview', async (_req, res) => {
+    res.json(await getOriginalTemplateLivePreview(repo));
+  });
+
+  app.post('/api/admin/home/import/validate', async (req, res) => {
+    try {
+      const { templateId } = (req.body || {}) as { templateId?: string };
+      res.json(await validateHomeTemplate(repo, templateId, checkPublicAssetExists));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/preview', async (req, res) => {
+    try {
+      const body = (req.body || {}) as {
+        templateId?: string;
+        mode?: HomeImportMode;
+        selectedKeys?: ImportSectionKey[];
+      };
+      res.json(
+        await previewHomeTemplateImport(repo, {
+          ...body,
+          existingAssetChecker: checkPublicAssetExists,
+        })
+      );
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/execute', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can execute template imports.' });
+    }
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      const result = await executeHomeTemplateImport(
+        repo,
+        req.body as HomeImportExecuteRequest,
+        actor,
+        checkPublicAssetExists
+      );
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/home/import/publish', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can publish imported website content.' });
+    }
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      const result = await publishImportedHomeAndContent(repo, req.body || {}, actor);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/admin/home/import/history', async (_req, res) => {
+    res.json({ history: await repo.getHomeImportHistory() });
+  });
+
+  app.post('/api/admin/home/import/rollback', async (req: AuthedRequest, res) => {
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only website owners can roll back template imports.' });
+    }
+    const { importId } = (req.body || {}) as { importId?: string };
+    if (!importId) return res.status(400).json({ error: 'importId is required.' });
+    try {
+      const actor = {
+        email: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        name: req.adminSession?.name || 'Salikram Timalsina',
+      };
+      res.json(await rollbackHomeTemplateImport(repo, importId, actor));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
   });
 
   // Articles CRUD

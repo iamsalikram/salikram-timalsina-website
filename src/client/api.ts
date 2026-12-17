@@ -23,6 +23,16 @@ import type {
   VideoRecord,
 } from '../shared/types';
 import type { BackupConflictSummary } from '../shared/cmsLogic';
+import type {
+  HomeImportExecuteRequest,
+  HomeImportExecuteResult,
+  HomeImportHistoryEntry,
+  HomeImportMode,
+  HomeTemplateMeta,
+  ImportComparisonReport,
+  ImportSectionKey,
+  TemplateValidationReport,
+} from '../shared/homeImport';
 
 export interface PublicBootstrapData {
   previewEnabled?: boolean;
@@ -266,6 +276,46 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
       req<HomeLayoutDocument>('/api/admin/home/schedule', { method: 'POST', body: JSON.stringify({ scheduledAt, layout }) }),
     rollbackHome: (versionId: string) => req<HomeLayoutDocument>('/api/admin/home/rollback', { method: 'POST', body: JSON.stringify({ versionId }) }),
     resetHome: () => req<HomeLayoutDocument>('/api/admin/home/reset', { method: 'POST', body: '{}' }),
+    getHomeTemplates: () => req<{ templates: HomeTemplateMeta[] }>('/api/admin/home/templates'),
+    getOriginalTemplatePreview: () => req<PublicBootstrapData>('/api/admin/home/templates/original-preview'),
+    validateHomeImport: (templateId?: string) =>
+      req<TemplateValidationReport>('/api/admin/home/import/validate', {
+        method: 'POST',
+        body: JSON.stringify({ templateId }),
+      }),
+    previewHomeImport: (payload: { templateId?: string; mode: HomeImportMode; selectedKeys: ImportSectionKey[] }) =>
+      req<ImportComparisonReport>('/api/admin/home/import/preview', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    executeHomeImport: (payload: HomeImportExecuteRequest) =>
+      req<HomeImportExecuteResult>('/api/admin/home/import/execute', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    publishImportedHome: (payload?: { importId?: string; note?: string }) =>
+      req<{
+        ok: boolean;
+        publishedLayout: HomeLayoutDocument;
+        settings: SiteSettings;
+        promotedCount: number;
+        importEntry: HomeImportHistoryEntry | null;
+      }>('/api/admin/home/import/publish', {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }),
+    listHomeImportHistory: () => req<{ history: HomeImportHistoryEntry[] }>('/api/admin/home/import/history'),
+    rollbackHomeImport: (importId: string) =>
+      req<{
+        ok: boolean;
+        importEntry: HomeImportHistoryEntry;
+        draftLayout: HomeLayoutDocument;
+        publishedLayout: HomeLayoutDocument;
+        settings: SiteSettings;
+      }>('/api/admin/home/import/rollback', {
+        method: 'POST',
+        body: JSON.stringify({ importId }),
+      }),
 
     listArticles: () => req<ArticleRecord[]>('/api/admin/articles'),
     saveArticle: (a: ArticleRecord) => req<ArticleRecord>('/api/admin/articles', { method: 'POST', body: JSON.stringify(a) }),

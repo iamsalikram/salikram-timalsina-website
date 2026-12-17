@@ -137,4 +137,7 @@ export interface CmsRepository {
   getPersistedBackupSnapshot(id: string): Promise<Record<string, unknown> | null>;
   previewBackupConflicts(snapshot: Record<string, unknown>): Promise<BackupConflictSummary>;
   restoreBackupSnapshot(snapshot: Record<string, unknown>, actorEmail?: string): Promise<{ safetyBackupId: string; summary: BackupConflictSummary }>;
+
+  getHomeImportHistory(): Promise<import('../../shared/homeImport').HomeImportHistoryEntry[]>;
+  saveHomeImportHistory(entries: import('../../shared/homeImport').HomeImportHistoryEntry[]): Promise<void>;
 }

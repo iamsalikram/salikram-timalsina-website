@@ -1846,4 +1846,27 @@ export class SqliteCmsRepository implements CmsRepository {
 
     return { safetyBackupId: safety.id, summary };
   }
+
+  async getHomeImportHistory(): Promise<import('../../shared/homeImport').HomeImportHistoryEntry[]> {
+    const row = this.db
+      .prepare('SELECT value_json FROM site_settings WHERE key = ?')
+      .get('home_import_history') as { value_json?: string } | undefined;
+    if (!row?.value_json) return [];
+    try {
+      const parsed = JSON.parse(row.value_json);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async saveHomeImportHistory(entries: import('../../shared/homeImport').HomeImportHistoryEntry[]): Promise<void> {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+      )
+      .run('home_import_history', JSON.stringify(entries.slice(0, 40)), now);
+  }
 }
