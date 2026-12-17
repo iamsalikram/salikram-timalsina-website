@@ -333,8 +333,13 @@ export async function handleWorkerRequest(
     return serveMediaFromBucket(request, env.MEDIA_BUCKET, pathname);
   }
 
-  // Block dev preview endpoints completely in production Worker
-  if (pathname === '/__preview' || pathname.startsWith('/__preview/') || pathname === '/api/auth/bootstrap') {
+  // Block dev preview and password bootstrap/login endpoints completely in production Worker
+  if (
+    pathname === '/__preview' ||
+    pathname.startsWith('/__preview/') ||
+    pathname === '/api/auth/bootstrap' ||
+    pathname === '/api/auth/login'
+  ) {
     return jsonRes({ error: 'Not found' }, 404);
   }
 
@@ -356,7 +361,7 @@ export async function handleWorkerRequest(
       siteDomain,
       adminDomain,
       mediaDomain,
-      turnstileConfigured: Boolean(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY),
+      turnstileConfigured: Boolean(env.TURNSTILE_SITE_KEY?.trim() && env.TURNSTILE_SECRET_KEY?.trim()),
     });
   }
 
@@ -366,33 +371,43 @@ export async function handleWorkerRequest(
   }
 
   // 6. Strict Public vs Admin Hostname Isolation
-  if (isSiteHost && (pathname === '/admin' || pathname.startsWith('/admin/') || pathname === '/home-manager' || pathname.startsWith('/api/admin'))) {
+  if (
+    isSiteHost &&
+    (pathname === '/admin' ||
+      pathname.startsWith('/admin/') ||
+      pathname === '/home-manager' ||
+      pathname.startsWith('/api/admin') ||
+      pathname.startsWith('/api/auth/'))
+  ) {
     return jsonRes({ error: 'Administration console is served exclusively on its dedicated subdomain.' }, 404);
   }
 
-  // ============== AUTH STATUS ENDPOINT ==============
-  if (pathname === '/api/auth/status' || pathname === '/api/admin/auth/status') {
-    const user = await resolveWorkerAdminUser(request, env, repo);
-    const hasAnyUser = await repo.hasAnyAdminPassword();
-    return jsonRes(
-      {
-        authenticated: Boolean(user),
-        needsBootstrap: !hasAnyUser && !user,
-        user: user || null,
-        passcodeConfigured: hasAnyUser,
-        previewAllowed: true,
-      },
-      200,
-      { 'Cache-Control': 'no-store, private' }
-    );
+  // Reject admin/auth API paths if accessed on non-admin hostnames
+  if (!isAdminHost && !allowPreviewHosts && (pathname.startsWith('/api/admin') || pathname.startsWith('/api/auth/'))) {
+    return jsonRes({ error: 'Administration console is served exclusively on its dedicated subdomain.' }, 404);
   }
 
   // ============== ADMIN SUBDOMAIN & ADMIN API ==============
-  if (isAdminHost || pathname.startsWith('/api/admin')) {
+  if (isAdminHost || pathname.startsWith('/api/admin') || pathname.startsWith('/api/auth/')) {
     const noCacheHeaders = {
       'Cache-Control': 'no-store, private',
       'X-Robots-Tag': 'noindex, nofollow',
     };
+
+    if (pathname === '/api/auth/status' || pathname === '/api/admin/auth/status') {
+      const user = await resolveWorkerAdminUser(request, env, repo);
+      return jsonRes(
+        {
+          authenticated: Boolean(user),
+          needsBootstrap: false,
+          previewAllowed: false,
+          authMode: 'cloudflare-access',
+          user: user || null,
+        },
+        200,
+        noCacheHeaders
+      );
+    }
 
     const user = await resolveWorkerAdminUser(request, env, repo);
     if (!user) {
@@ -403,15 +418,67 @@ export async function handleWorkerRequest(
       if (!checkPermissionForPath(user, request.method, pathname)) {
         return jsonRes({ error: 'Insufficient role permissions for this operation' }, 403, noCacheHeaders);
       }
+
+      if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS') {
+        const secFetchSite = request.headers.get('Sec-Fetch-Site');
+        if (secFetchSite && secFetchSite !== 'same-origin') {
+          return jsonRes({ error: 'Cross-site administrative request rejected.' }, 403, noCacheHeaders);
+        }
+        const originHeader = request.headers.get('Origin');
+        const refererHeader = request.headers.get('Referer');
+        const xrw = request.headers.get('X-Requested-With');
+        if (originHeader) {
+          try {
+            if (new URL(originHeader).origin !== url.origin) {
+              return jsonRes({ error: 'Origin mismatch on administrative mutation.' }, 403, noCacheHeaders);
+            }
+          } catch {
+            return jsonRes({ error: 'Invalid Origin header.' }, 403, noCacheHeaders);
+          }
+        }
+        if (refererHeader) {
+          try {
+            if (new URL(refererHeader).origin !== url.origin) {
+              return jsonRes({ error: 'Referer mismatch on administrative mutation.' }, 403, noCacheHeaders);
+            }
+          } catch {
+            return jsonRes({ error: 'Invalid Referer header.' }, 403, noCacheHeaders);
+          }
+        }
+        if (!originHeader && xrw !== 'XMLHttpRequest') {
+          return jsonRes({ error: 'Missing required CSRF verification header.' }, 403, noCacheHeaders);
+        }
+      }
+
       return handleAdminApi(request, url, env, repo, user, noCacheHeaders);
     }
 
-    // Serve requested static asset or Admin SPA index.html fallback for client-side routing
-    if (env.ASSETS) {
-      const assetRes = await env.ASSETS.fetch(request);
-      if (assetRes.status !== 404) {
-        return withHeaders(assetRes, noCacheHeaders);
+    // Never fall back to index.html for any /api/* path on the admin hostname
+    if (pathname.startsWith('/api/')) {
+      return jsonRes({ error: 'API endpoint not found' }, 404, noCacheHeaders);
+    }
+
+    // Serve exact static assets with accurate MIME types and 404 for missing asset files
+    const isAdminAssetFile =
+      pathname.startsWith('/assets/') ||
+      pathname.startsWith('/files/') ||
+      pathname.startsWith('/uploads/') ||
+      /\.(js|mjs|css|map|svg|png|jpg|jpeg|webp|gif|ico|woff2?|ttf|eot|pdf|docx|pptx|xlsx|zip|json|txt|xml)$/i.test(
+        pathname
+      );
+
+    if (isAdminAssetFile) {
+      if (env.ASSETS) {
+        const assetRes = await env.ASSETS.fetch(request);
+        if (assetRes.status !== 404) {
+          return withHeaders(assetRes, { 'X-Robots-Tag': 'noindex, nofollow' });
+        }
       }
+      return new Response('Static asset not found', { status: 404, headers: noCacheHeaders });
+    }
+
+    // Serve Admin SPA index.html for direct navigation & deep-link browser refreshes
+    if (env.ASSETS) {
       const htmlReq = new Request(new URL('/index.html', request.url), { method: 'GET' });
       const htmlRes = await env.ASSETS.fetch(htmlReq);
       if (htmlRes.ok) {
@@ -678,12 +745,14 @@ export async function handleWorkerRequest(
   if (pathname === '/api/public/comments' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: env.TURNSTILE_SITE_KEY,
       secretKey: env.TURNSTILE_SECRET_KEY,
       token: body.turnstileToken,
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
+      expectedAction: 'comment',
     });
-    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, 403);
+    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
     const { targetSlug, targetTitle, authorName, authorEmail, content } = body;
     if (!targetSlug || !authorName?.trim() || !content?.trim()) {
@@ -710,12 +779,14 @@ export async function handleWorkerRequest(
   if (pathname === '/api/public/contact' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: env.TURNSTILE_SITE_KEY,
       secretKey: env.TURNSTILE_SECRET_KEY,
       token: body.turnstileToken,
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
+      expectedAction: 'contact',
     });
-    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, 403);
+    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
     const { name, email, subject, category, message } = body;
     if (!name?.trim() || !email?.includes('@') || !subject?.trim() || !message?.trim()) {
@@ -747,12 +818,14 @@ export async function handleWorkerRequest(
   if (pathname === '/api/public/newsletter' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: env.TURNSTILE_SITE_KEY,
       secretKey: env.TURNSTILE_SECRET_KEY,
       token: body.turnstileToken,
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
+      expectedAction: 'newsletter',
     });
-    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, 403);
+    if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
     const { email, name, groupName } = body;
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {

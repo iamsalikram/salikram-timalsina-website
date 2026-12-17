@@ -50,9 +50,39 @@ export interface PublicMaintenanceStatusResponse {
   previewEnabled: boolean;
 }
 
+export const PRODUCTION_PUBLIC_ORIGIN = 'https://salikramtimalsina.com.np';
+
+export function isAdminHostnameRuntime(): boolean {
+  return typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
+}
+
+export function getPublicSiteUrl(targetPath = '/'): string {
+  const normalized = targetPath.startsWith('/') ? targetPath : `/${targetPath}`;
+  if (isAdminHostnameRuntime() || !import.meta.env.DEV) {
+    return normalized === '/' ? PRODUCTION_PUBLIC_ORIGIN : `${PRODUCTION_PUBLIC_ORIGIN}${normalized}`;
+  }
+  return normalized;
+}
+
 export async function fetchPublicBootstrap(previewHome = false): Promise<PublicBootstrapData> {
   const res = await fetch(`/api/public/bootstrap${previewHome ? '?previewHome=1' : ''}`);
   if (!res.ok) throw new Error('Failed to load site data');
+  return res.json();
+}
+
+export async function fetchAdminPublicPreview(opts?: {
+  previewDemo?: boolean;
+  token?: string | null;
+}): Promise<PublicBootstrapData> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
+  if (opts?.previewDemo && import.meta.env.DEV) {
+    headers['x-preview-demo'] = '1';
+  }
+  if (opts?.token) {
+    headers['Authorization'] = `Bearer ${opts.token}`;
+  }
+  const res = await fetch('/api/admin/public-preview', { headers, credentials: 'same-origin' });
+  if (!res.ok) throw new Error('Failed to load authenticated preview data');
   return res.json();
 }
 
@@ -194,7 +224,11 @@ export function trackPublicAdEvent(slotKey: string, eventType: 'impression' | 'c
 
 export function createAdminClient(opts: { previewDemo: boolean; token?: string | null }) {
   const headers = (extra?: Record<string, string>) => {
-    const h: Record<string, string> = { 'Content-Type': 'application/json', ...extra };
+    const h: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      ...extra,
+    };
     if (opts.previewDemo && import.meta.env.DEV) {
       h['x-preview-demo'] = '1';
     }
@@ -205,7 +239,11 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
   };
 
   async function req<T>(url: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(url, { ...init, headers: headers(init?.headers as Record<string, string> | undefined) });
+    const res = await fetch(url, {
+      ...init,
+      credentials: 'same-origin',
+      headers: headers(init?.headers as Record<string, string> | undefined),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
     return data as T;

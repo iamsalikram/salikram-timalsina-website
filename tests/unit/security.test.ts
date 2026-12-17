@@ -121,13 +121,18 @@ describe('Security Hardening, RBAC, Cloudflare Access JWT, Turnstile & Backup Ve
     );
   });
 
-  it('validates Turnstile tokens cleanly when configured and rejects missing/failing responses', async () => {
-    const skipped = await verifyTurnstileToken({ secretKey: '', token: '' });
+  it('enforces fail-closed Turnstile verification when keys are missing unless allowUnconfiguredDevSkip is set', async () => {
+    const unconfigured = await verifyTurnstileToken({ secretKey: '', token: '' });
+    assert.equal(unconfigured.ok, false);
+    assert.equal(unconfigured.status, 503);
+
+    const skipped = await verifyTurnstileToken({ secretKey: '', token: '', allowUnconfiguredDevSkip: true });
     assert.equal(skipped.ok, true);
     assert.equal(skipped.skipped, true);
 
-    const missingToken = await verifyTurnstileToken({ secretKey: 'secret-live-key', token: '' });
+    const missingToken = await verifyTurnstileToken({ secretKey: 'secret-live-key', siteKey: 'site-key', token: '' });
     assert.equal(missingToken.ok, false);
+    assert.equal(missingToken.status, 403);
 
     const pass = await verifyTurnstileToken({
       secretKey: 'secret-live-key',

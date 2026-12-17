@@ -174,7 +174,7 @@ export async function verifyCloudflareAccessJwt(
       sub?: string;
     }>(parts[1]);
 
-    if (header.alg && header.alg !== 'RS256') return null;
+    if (header.alg !== 'RS256') return null;
 
     const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
     const skew = 60;
@@ -231,28 +231,40 @@ export async function verifyCloudflareAccessJwt(
 }
 
 export interface TurnstileVerifyOptions {
+  siteKey?: string;
   secretKey?: string;
   token?: string;
   remoteIp?: string;
   expectedAction?: string;
   expectedHostname?: string;
-  requireWhenConfigured?: boolean;
+  allowUnconfiguredDevSkip?: boolean;
   fetchImpl?: typeof fetch;
 }
 
 export async function verifyTurnstileToken(
   options: TurnstileVerifyOptions
-): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+): Promise<{ ok: boolean; skipped?: boolean; status?: number; error?: string }> {
+  const siteKey = (options.siteKey || '').trim();
   const secret = (options.secretKey || '').trim();
   const token = (options.token || '').trim();
 
-  if (!secret) {
-    // Only skip when Turnstile is genuinely not configured in dev/preview or before live secret setup
-    return { ok: true, skipped: true };
+  if (!secret || (options.siteKey !== undefined && !siteKey)) {
+    if (options.allowUnconfiguredDevSkip && !secret && !siteKey) {
+      return { ok: true, skipped: true };
+    }
+    return {
+      ok: false,
+      status: 503,
+      error: 'Human verification service is temporarily unavailable. Please try again later.',
+    };
   }
 
   if (!token) {
-    return { ok: false, error: 'Verification challenge is required. Please complete Turnstile check.' };
+    return {
+      ok: false,
+      status: 403,
+      error: 'Verification challenge is required. Please complete Turnstile check.',
+    };
   }
 
   try {
@@ -268,7 +280,7 @@ export async function verifyTurnstileToken(
       body: form.toString(),
     });
     if (!res.ok) {
-      return { ok: false, error: 'Verification service temporarily unavailable.' };
+      return { ok: false, status: 503, error: 'Verification service temporarily unavailable.' };
     }
     const body = (await res.json()) as {
       success?: boolean;
@@ -279,17 +291,18 @@ export async function verifyTurnstileToken(
     if (!body.success) {
       return {
         ok: false,
+        status: 403,
         error: `Human verification failed (${(body['error-codes'] || ['invalid-input-response']).join(', ')}).`,
       };
     }
-    if (options.expectedAction && body.action && body.action !== options.expectedAction) {
-      return { ok: false, error: 'Verification action mismatch.' };
+    if (options.expectedAction && body.action !== options.expectedAction) {
+      return { ok: false, status: 403, error: 'Verification action mismatch.' };
     }
-    if (options.expectedHostname && body.hostname && body.hostname !== options.expectedHostname) {
-      return { ok: false, error: 'Verification hostname mismatch.' };
+    if (options.expectedHostname && body.hostname !== options.expectedHostname) {
+      return { ok: false, status: 403, error: 'Verification hostname mismatch.' };
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Could not verify Turnstile challenge.' };
+    return { ok: false, status: 503, error: 'Could not verify Turnstile challenge.' };
   }
 }

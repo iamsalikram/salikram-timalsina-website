@@ -486,11 +486,14 @@ async function startServer() {
     }
     const { targetSlug, targetTitle, authorName, authorEmail, content, turnstileToken } = req.body as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: process.env.TURNSTILE_SITE_KEY,
       secretKey: process.env.TURNSTILE_SECRET_KEY,
       token: turnstileToken,
       remoteIp: ip,
+      expectedAction: 'comment',
+      allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
     });
-    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+    if (!turnstile.ok) return res.status(turnstile.status || 403).json({ error: turnstile.error });
 
     if (!targetSlug || !authorName?.trim() || !content?.trim()) {
       return res.status(400).json({ error: 'Name and comment text are required.' });
@@ -520,11 +523,14 @@ async function startServer() {
     }
     const { name, email, subject, category, message, turnstileToken } = req.body as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: process.env.TURNSTILE_SITE_KEY,
       secretKey: process.env.TURNSTILE_SECRET_KEY,
       token: turnstileToken,
       remoteIp: ip,
+      expectedAction: 'contact',
+      allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
     });
-    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+    if (!turnstile.ok) return res.status(turnstile.status || 403).json({ error: turnstile.error });
 
     if (!name?.trim() || !email?.includes('@') || !subject?.trim() || !message?.trim()) {
       return res.status(400).json({ error: 'Please complete all required fields with a valid email.' });
@@ -561,11 +567,14 @@ async function startServer() {
     }
     const { email, name, groupName, turnstileToken } = req.body as Record<string, string>;
     const turnstile = await verifyTurnstileToken({
+      siteKey: process.env.TURNSTILE_SITE_KEY,
       secretKey: process.env.TURNSTILE_SECRET_KEY,
       token: turnstileToken,
       remoteIp: ip,
+      expectedAction: 'newsletter',
+      allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
     });
-    if (!turnstile.ok) return res.status(403).json({ error: turnstile.error });
+    if (!turnstile.ok) return res.status(turnstile.status || 403).json({ error: turnstile.error });
 
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
@@ -647,11 +656,32 @@ async function startServer() {
   app.get('/api/auth/status', async (req: AuthedRequest, res) => {
     const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
     const hasClaimedPassword = await repo.hasAnyAdminPassword();
-    const authHeader = req.headers.authorization;
     let session: SessionPayload | null = null;
-    if (authHeader?.startsWith('Bearer ')) {
-      session = verifySessionToken(authHeader.slice(7).trim());
+
+    const cfJwt = req.headers['cf-access-jwt-assertion'];
+    if (typeof cfJwt === 'string' && cfJwt.length > 0) {
+      const verified = await verifyCloudflareAccessJwt(cfJwt);
+      if (verified) {
+        const user = await repo.getUserByEmail(verified.email);
+        if (user && user.status === 'active') {
+          session = {
+            userId: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+          };
+        }
+      }
     }
+
+    if (!session) {
+      const authHeader = req.headers.authorization;
+      if (authHeader?.startsWith('Bearer ')) {
+        session = verifySessionToken(authHeader.slice(7).trim());
+      }
+    }
+
     res.json({
       authenticated: Boolean(session),
       user: session,
@@ -659,6 +689,7 @@ async function startServer() {
       needsBootstrap: !IS_PROD && !passcodeConfigured && !hasClaimedPassword,
       passcodeConfigured,
       previewAllowed: ALLOW_PREVIEW_ADMIN,
+      authMode: typeof cfJwt === 'string' && cfJwt.length > 0 ? 'cloudflare-access' : 'local-session',
     });
   });
 

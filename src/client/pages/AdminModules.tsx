@@ -42,6 +42,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { getPublicSiteUrl } from '../api';
 import type {
   AdSlotRecord,
   AdminOverviewData,
@@ -701,7 +702,7 @@ function ArticlesModule({
                   <td className="py-2 pr-3 text-slate-500">{a.publishedAt || a.scheduledAt || '—'}</td>
                   <td className="py-2 text-right whitespace-nowrap">
                     {a.status === 'published' && (
-                      <a href={`/articles/${a.slug}`} target="_blank" rel="noopener noreferrer" className="inline-block p-1.5 hover:text-[#155EEF]" title="View Live">
+                      <a href={getPublicSiteUrl(`/articles/${a.slug}`)} target="_blank" rel="noopener noreferrer" className="inline-block p-1.5 hover:text-[#155EEF]" title="View Live">
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     )}
@@ -2406,10 +2407,10 @@ function SeoModule({ client }: { client: AdminApiClient }) {
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
       <Card title="SEO Management, Sitemap & Redirects" subtitle="XML Sitemap, robots.txt, and 301/302 URL redirects">
         <div className="flex flex-wrap gap-2 mb-4">
-          <a href="/sitemap.xml" target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+          <a href={getPublicSiteUrl('/sitemap.xml')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
             <Globe className="w-3.5 h-3.5" /> Open /sitemap.xml
           </a>
-          <a href="/robots.txt" target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+          <a href={getPublicSiteUrl('/robots.txt')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
             <FileText className="w-3.5 h-3.5" /> Open /robots.txt
           </a>
         </div>
@@ -2717,7 +2718,7 @@ function NewsletterModule({ client }: { client: AdminApiClient }) {
         subtitle={`${subs.length} recorded subscribers with consent timestamps & self-serve unsubscribe support`}
         actions={
           <div className="flex items-center gap-2">
-            <a href="/newsletter/unsubscribe" target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+            <a href={getPublicSiteUrl('/newsletter/unsubscribe')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
               <ExternalLink className="w-3.5 h-3.5" /> Unsubscribe Page
             </a>
             <button type="button" onClick={exportCsv} className={BTN_PRIMARY}>

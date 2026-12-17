@@ -54,20 +54,42 @@ function AppRoutes() {
     themeMode: null,
   });
 
-  const isIframePreview = query.get('iframePreview') === '1';
-  const previewHomeDraft = import.meta.env.DEV && query.get('previewHome') === '1';
-  const previewSiteQuery = import.meta.env.DEV && query.get('previewSite') === '1';
   const isAdminHostname =
     typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
+  const isIframePreview = query.get('iframePreview') === '1' && (isAdminHostname || import.meta.env.DEV);
+  const previewHomeDraft = import.meta.env.DEV && query.get('previewHome') === '1';
+  const previewSiteQuery = import.meta.env.DEV && query.get('previewSite') === '1';
 
   const reloadPublicData = useCallback(() => {
+    if (isIframePreview && isAdminHostname) {
+      return import('./client/api').then((api) =>
+        api
+          .fetchAdminPublicPreview()
+          .then((d) => {
+            setPublicData(d);
+            setLoadError(null);
+          })
+          .catch((e) => setLoadError((e as Error).message))
+      );
+    }
+    if (isIframePreview && import.meta.env.DEV && query.get('previewDemo') === '1') {
+      return import('./client/api').then((api) =>
+        api
+          .fetchAdminPublicPreview({ previewDemo: true })
+          .then((d) => {
+            setPublicData(d);
+            setLoadError(null);
+          })
+          .catch((e) => setLoadError((e as Error).message))
+      );
+    }
     return fetchPublicBootstrap(previewHomeDraft)
       .then((d) => {
         setPublicData(d);
         setLoadError(null);
       })
       .catch((e) => setLoadError((e as Error).message));
-  }, [previewHomeDraft]);
+  }, [isIframePreview, isAdminHostname, previewHomeDraft, query]);
 
   useEffect(() => {
     reloadPublicData();
@@ -166,42 +188,6 @@ function AppRoutes() {
     </div>
   );
 
-  // Isolated dev preview admin route — compiled out in production
-  if (isAdminPreviewRoute) {
-    return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
-        <Suspense fallback={adminFallback}>
-          <AdminContainer previewDemo={true} onPublicDataChanged={reloadPublicData} />
-        </Suspense>
-      </ThemeProvider>
-    );
-  }
-
-  // Protected live Admin Console & Home Manager routes (never blocked by Maintenance Mode)
-  if (isAdminHostname || pathname === '/admin' || pathname.startsWith('/admin/')) {
-    return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
-        <Suspense fallback={adminFallback}>
-          <AdminContainer
-            previewDemo={false}
-            initialModule={pathname === '/home-manager' || pathname === '/admin/home-manager' ? 'home-manager' : undefined}
-            onPublicDataChanged={reloadPublicData}
-          />
-        </Suspense>
-      </ThemeProvider>
-    );
-  }
-
-  if (pathname === '/home-manager') {
-    return (
-      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
-        <Suspense fallback={adminFallback}>
-          <AdminContainer previewDemo={false} initialModule="home-manager" onPublicDataChanged={reloadPublicData} />
-        </Suspense>
-      </ThemeProvider>
-    );
-  }
-
   if (loadError) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
@@ -228,8 +214,26 @@ function AppRoutes() {
     );
   }
 
-  // Isolated Home Manager draft preview inside responsive iframe
+  // Isolated dev preview admin route — compiled out in production
+  if (isAdminPreviewRoute) {
+    return (
+      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
+        <Suspense fallback={adminFallback}>
+          <AdminContainer previewDemo={true} onPublicDataChanged={reloadPublicData} />
+        </Suspense>
+      </ThemeProvider>
+    );
+  }
+
+  // Isolated Home Manager draft preview inside responsive iframe (must precede isAdminHostname check)
   if (isIframePreview) {
+    if (!publicData) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-[#0F172A]">
+          <div className="text-xs font-medium text-slate-500">Loading Preview...</div>
+        </div>
+      );
+    }
     const activeLayout = iframeDraft.layout || publicData.homeLayout;
     return (
       <ThemeProvider siteDefault={iframeDraft.themeMode || publicData.settings.defaultTheme}>
@@ -250,6 +254,31 @@ function AppRoutes() {
           }}
           previewEnabled={publicData.previewEnabled}
         />
+      </ThemeProvider>
+    );
+  }
+
+  // Protected live Admin Console & Home Manager routes (never blocked by Maintenance Mode)
+  if (isAdminHostname || pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return (
+      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
+        <Suspense fallback={adminFallback}>
+          <AdminContainer
+            previewDemo={false}
+            initialModule={pathname === '/home-manager' || pathname === '/admin/home-manager' ? 'home-manager' : undefined}
+            onPublicDataChanged={reloadPublicData}
+          />
+        </Suspense>
+      </ThemeProvider>
+    );
+  }
+
+  if (pathname === '/home-manager') {
+    return (
+      <ThemeProvider siteDefault={publicData?.settings.defaultTheme || 'light'}>
+        <Suspense fallback={adminFallback}>
+          <AdminContainer previewDemo={false} initialModule="home-manager" onPublicDataChanged={reloadPublicData} />
+        </Suspense>
       </ThemeProvider>
     );
   }

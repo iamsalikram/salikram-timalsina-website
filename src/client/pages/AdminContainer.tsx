@@ -11,7 +11,7 @@ import type {
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
-import { createAdminClient, type PublicBootstrapData } from '../api';
+import { createAdminClient, getPublicSiteUrl, type PublicBootstrapData } from '../api';
 import { ADMIN_NAV_GROUPS, AdminShell, type AdminModuleKey } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
 import { HomePageRenderer } from '../components/HomeSections';
@@ -41,9 +41,9 @@ export function AdminContainer({
   onPublicDataChanged: () => void;
 }) {
   const { pathname, navigate } = useRouter();
-  // Session token stored exclusively in React memory (never persisted in localStorage)
+  const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
   const [token, setToken] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse & { authMode?: string; user?: { email: string } } | null>(null);
   const [email, setEmail] = useState('iamsalikram2057@gmail.com');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -68,33 +68,45 @@ export function AdminContainer({
 
   const activeModule: AdminModuleKey = useMemo(() => {
     if (initialModule) return initialModule;
-    const prefix = previewDemo ? '/__preview/admin/' : '/admin/';
+    if (previewDemo) {
+      const prefix = '/__preview/admin/';
+      if (pathname.startsWith(prefix)) {
+        const seg = pathname.slice(prefix.length).split('/')[0] as AdminModuleKey;
+        if (VALID_MODULE_KEYS.has(seg)) return seg;
+      }
+      return 'dashboard';
+    }
+    if (isAdminHost) {
+      const clean = pathname.replace(/^\/+/, '').split('/')[0] as AdminModuleKey;
+      if (VALID_MODULE_KEYS.has(clean)) return clean;
+      return 'dashboard';
+    }
+    const prefix = '/admin/';
     if (pathname.startsWith(prefix)) {
       const seg = pathname.slice(prefix.length).split('/')[0] as AdminModuleKey;
       if (VALID_MODULE_KEYS.has(seg)) return seg;
     }
+    if (pathname === '/home-manager') return 'home-manager';
     return 'dashboard';
-  }, [initialModule, pathname, previewDemo]);
+  }, [initialModule, pathname, previewDemo, isAdminHost]);
 
-  const isAuthorized = (previewDemo && import.meta.env.DEV) || Boolean(token);
+  const isAuthorized = (previewDemo && import.meta.env.DEV) || Boolean(token) || Boolean(authStatus?.authenticated);
 
   const client = useMemo(
     () => createAdminClient({ previewDemo: previewDemo && import.meta.env.DEV, token }),
     [previewDemo, token]
   );
 
-  // Check authentication status for protected /admin & /home-manager routes
+  // Check authentication status for protected admin routes
   useEffect(() => {
     if (previewDemo && import.meta.env.DEV) return;
     fetch('/api/auth/status', {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      credentials: 'same-origin',
     })
       .then((r) => r.json())
-      .then((s: AuthStatusResponse & { authenticated?: boolean; user?: { email: string } }) => {
-        setAuthStatus(s as any);
-        if (s.authenticated && s.user) {
-          setToken('cf-access-authenticated-session');
-        }
+      .then((s: AuthStatusResponse & { authenticated?: boolean; user?: { email: string }; authMode?: string }) => {
+        setAuthStatus(s);
       })
       .catch(() => {});
   }, [previewDemo, token]);
@@ -152,13 +164,14 @@ export function AdminContainer({
   }, [client, homeBundle?.settings.maintenance?.status, homeBundle?.settings.maintenanceMode, isAuthorized, loadOverviewAndHome, onPublicDataChanged]);
 
   const selectModule = (mod: AdminModuleKey) => {
-    const base = previewDemo ? '/__preview/admin' : '/admin';
-    if (mod === 'dashboard') {
-      navigate(base);
-    } else if (!previewDemo && mod === 'home-manager') {
-      navigate('/home-manager');
+    if (previewDemo) {
+      navigate(mod === 'dashboard' ? '/__preview/admin' : `/__preview/admin/${mod}`);
+    } else if (isAdminHost) {
+      navigate(mod === 'dashboard' ? '/dashboard' : `/${mod}`);
     } else {
-      navigate(`${base}/${mod}`);
+      if (mod === 'dashboard') navigate('/admin');
+      else if (mod === 'home-manager') navigate('/home-manager');
+      else navigate(`/admin/${mod}`);
     }
   };
 
@@ -253,7 +266,13 @@ export function AdminContainer({
           </form>
 
           <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-500">
-            <button type="button" onClick={() => navigate('/')} className="hover:text-[#155EEF] font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = getPublicSiteUrl('/');
+              }}
+              className="hover:text-[#155EEF] font-medium"
+            >
               ← Return to Website
             </button>
             {import.meta.env.DEV && (
@@ -277,10 +296,10 @@ export function AdminContainer({
       }}
       onSignOut={() => {
         setToken(null);
-        if (typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.')) {
+        if (isAdminHost) {
           window.location.href = '/cdn-cgi/access/logout';
         } else {
-          navigate('/');
+          window.location.href = getPublicSiteUrl('/');
         }
       }}
       isDemoPreview={previewDemo}
@@ -324,7 +343,7 @@ export function AdminContainer({
             if (previewDemo && import.meta.env.DEV) {
               navigate('/?previewSite=1');
             } else {
-              window.open('https://salikramtimalsina.com.np', '_blank');
+              window.open(getPublicSiteUrl('/'), '_blank');
             }
           }}
           onEndMaintenance={async () => {

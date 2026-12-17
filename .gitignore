@@ -7,4 +7,14 @@ coverage/
 .env*
 !.env.example
 data/
+.wrangler/
+.aistudio/
+.dev.vars
+.dev.vars.*
+*.db
+*.sqlite
+*.sqlite3
+*.secrets.json
+public/uploads/*verify-pixel.png
+
 

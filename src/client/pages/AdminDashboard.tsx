@@ -47,6 +47,7 @@ import type { AdminOverviewData, SiteSettings } from '../../shared/types';
 import { useRouter } from '../router';
 import type { AdminModuleKey } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
+import { getPublicSiteUrl } from '../api';
 
 export function AdminDashboardView({
   overview,
@@ -216,7 +217,11 @@ export function AdminDashboardView({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => (settings?.maintenanceMode && onPreviewWebsite ? onPreviewWebsite() : navigate('/'))}
+              onClick={() =>
+                settings?.maintenanceMode && onPreviewWebsite
+                  ? onPreviewWebsite()
+                  : window.open(getPublicSiteUrl('/'), '_blank')
+              }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#155EEF] text-[11.5px] font-semibold hover:bg-blue-50 shadow-sm"
             >
               <span>View Website</span>
@@ -719,7 +724,12 @@ export function AdminDashboardView({
                         <button type="button" onClick={() => onNavigateModule('articles')} aria-label="Edit article" className="p-1 hover:text-[#155EEF]">
                           <Edit3 className="w-3 h-3" />
                         </button>
-                        <button type="button" onClick={() => navigate(`/articles/${art.slug}`)} aria-label="Open article" className="p-1 hover:text-[#155EEF]">
+                        <button
+                          type="button"
+                          onClick={() => window.open(getPublicSiteUrl(`/articles/${art.slug}`), '_blank')}
+                          aria-label="Open article"
+                          className="p-1 hover:text-[#155EEF]"
+                        >
                           <ExternalLink className="w-3 h-3" />
                         </button>
                         <button type="button" onClick={() => onNavigateModule('articles')} aria-label="More options" className="p-1 hover:text-[#155EEF]">
@@ -749,7 +759,7 @@ export function AdminDashboardView({
               { label: 'Add Document', icon: FolderPlus, bg: 'bg-amber-50 dark:bg-amber-950/60', color: 'text-amber-600', fn: () => onNavigateModule('documents') },
               { label: 'Manage Advertisements', icon: Megaphone, bg: 'bg-orange-50 dark:bg-orange-950/60', color: 'text-orange-600', fn: () => onNavigateModule('ads') },
               { label: 'Customize Website', icon: Palette, bg: 'bg-indigo-50 dark:bg-indigo-950/60', color: 'text-indigo-600', fn: () => onNavigateModule('home-manager') },
-              { label: 'View Website', icon: ExternalLink, bg: 'bg-sky-50 dark:bg-sky-950/60', color: 'text-sky-600', fn: () => navigate('/') },
+              { label: 'View Website', icon: ExternalLink, bg: 'bg-sky-50 dark:bg-sky-950/60', color: 'text-sky-600', fn: () => window.open(getPublicSiteUrl('/'), '_blank') },
             ].map((qa) => (
               <button
                 key={qa.label}

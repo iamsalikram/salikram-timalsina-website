@@ -40,6 +40,7 @@ import {
 import { useRouter } from '../router';
 import { useTheme } from '../theme';
 import { STLogoMark } from './BrandMark';
+import { getPublicSiteUrl } from '../api';
 
 export type AdminModuleKey =
   | 'dashboard'
@@ -290,7 +291,9 @@ export function AdminShell({
           type="button"
           title={compact ? 'View Website' : undefined}
           aria-label="View Website"
-          onClick={() => navigate('/')}
+          onClick={() => {
+            window.open(getPublicSiteUrl('/'), '_blank');
+          }}
           className={`w-full flex items-center ${compact ? 'justify-center px-0' : 'gap-2 px-2.5'} py-1.5 rounded-md text-slate-300 hover:bg-white/10 hover:text-white text-left`}
         >
           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -423,7 +426,9 @@ export function AdminShell({
           <div className="flex items-center gap-2 shrink-0 relative">
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => {
+                window.open(getPublicSiteUrl('/'), '_blank');
+              }}
               className="hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] bg-white dark:bg-[#041F3E] text-[11.5px] font-semibold text-[#155EEF] dark:text-[#38BDF8] hover:border-[#155EEF]"
             >
               <ExternalLink className="w-3.5 h-3.5" />
