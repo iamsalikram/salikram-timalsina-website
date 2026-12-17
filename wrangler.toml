@@ -33,7 +33,7 @@ ENABLE_PREVIEW_ADMIN = "false"
 [[d1_databases]]
 binding = "DB"
 database_name = "salikram-cms-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "48594cd7-bedc-4361-9c82-cb2009019ec7"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

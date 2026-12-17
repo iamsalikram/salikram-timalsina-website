@@ -408,6 +408,7 @@ function DynamicSidebar({
               />
               {data.turnstileSiteKey && (
                 <TurnstileWidget
+                  action="newsletter"
                   siteKey={data.turnstileSiteKey}
                   theme={resolved === 'dark' ? 'dark' : 'light'}
                   onVerify={setSbTurnstile}
@@ -1069,6 +1070,7 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
                 />
                 {data.turnstileSiteKey && (
                   <TurnstileWidget
+                    action="comment"
                     siteKey={data.turnstileSiteKey}
                     theme={resolved === 'dark' ? 'dark' : 'light'}
                     onVerify={setCTurnstile}
@@ -1754,6 +1756,7 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
 
             {data.turnstileSiteKey && (
               <TurnstileWidget
+                action="contact"
                 siteKey={data.turnstileSiteKey}
                 theme={resolved === 'dark' ? 'dark' : 'light'}
                 onVerify={setTurnstileToken}

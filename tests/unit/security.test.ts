@@ -154,6 +154,7 @@ describe('Security Hardening, RBAC, Cloudflare Access JWT, Turnstile & Backup Ve
         new Response(JSON.stringify({ success: true, action: 'contact' }), { status: 200 })) as typeof fetch,
     });
     assert.equal(actionMismatch.ok, false);
+    assert.equal(actionMismatch.status, 403);
   });
 
   it('validates backup SHA-256 integrity and conflict summary', async () => {

@@ -957,6 +957,7 @@ export function HomePageRenderer({
                 </div>
                 {!editorMode && turnstileSiteKey && (
                   <TurnstileWidget
+                    action="newsletter"
                     siteKey={turnstileSiteKey}
                     theme={isDark ? 'dark' : 'light'}
                     onVerify={(tok: string) => setTurnstileTokens((prev) => ({ ...prev, [blk.id]: tok }))}

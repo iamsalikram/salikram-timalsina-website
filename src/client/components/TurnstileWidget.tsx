@@ -7,6 +7,7 @@ declare global {
         el: HTMLElement,
         opts: {
           sitekey: string;
+          action?: string;
           theme?: 'light' | 'dark' | 'auto';
           callback?: (token: string) => void;
           'expired-callback'?: () => void;
@@ -21,11 +22,13 @@ declare global {
 
 export function TurnstileWidget({
   siteKey,
+  action,
   theme = 'auto',
   onToken,
   onVerify,
 }: {
   siteKey?: string | null;
+  action: 'contact' | 'comment' | 'newsletter' | string;
   theme?: 'light' | 'dark' | 'auto';
   onToken?: (token: string) => void;
   onVerify?: (token: string) => void;
@@ -51,6 +54,7 @@ export function TurnstileWidget({
       }
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
+        action,
         theme,
         callback: (t) => emitToken(t),
         'expired-callback': () => emitToken(''),
@@ -83,7 +87,7 @@ export function TurnstileWidget({
     } else {
       existing.addEventListener('load', mount, { once: true });
     }
-  }, [siteKey, theme, onToken, onVerify]);
+  }, [siteKey, action, theme, onToken, onVerify]);
 
   if (!siteKey) return null;
   return <div ref={containerRef} className="my-2" />;

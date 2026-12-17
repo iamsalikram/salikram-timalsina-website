@@ -751,6 +751,7 @@ export async function handleWorkerRequest(
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
       expectedAction: 'comment',
+      allowUnconfiguredDevSkip: allowPreviewHosts,
     });
     if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
@@ -785,6 +786,7 @@ export async function handleWorkerRequest(
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
       expectedAction: 'contact',
+      allowUnconfiguredDevSkip: allowPreviewHosts,
     });
     if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
@@ -824,6 +826,7 @@ export async function handleWorkerRequest(
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
       expectedAction: 'newsletter',
+      allowUnconfiguredDevSkip: allowPreviewHosts,
     });
     if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
