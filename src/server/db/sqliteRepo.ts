@@ -63,6 +63,17 @@ import {
   type ImportSectionKey,
   type TemplateValidationReport,
 } from '../../shared/homeImport';
+import { mergeAdvertisementSettings } from '../../shared/adsLogic';
+import { getDefaultAdminUiPreferences, getDefaultTemplateDesign } from '../../shared/templateDefaults';
+import type {
+  AdCampaignRecord,
+  AdItemRecord,
+  AdminUiPreferences,
+  ArticleMeta,
+  ArticleRevisionRecord,
+  CategoryRecord,
+  TagRecord,
+} from '../../shared/types';
 import { getServerConfig } from '../config';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
 
@@ -115,6 +126,22 @@ export class SqliteCmsRepository implements CmsRepository {
     if (fs.existsSync(migration4Path)) {
       const sql4 = fs.readFileSync(migration4Path, 'utf8');
       this.db.exec(sql4);
+    }
+
+    const migration5Path = path.resolve(process.cwd(), 'migrations/0005_phase2_cms.sql');
+    if (fs.existsSync(migration5Path)) {
+      const sql5 = fs.readFileSync(migration5Path, 'utf8');
+      const statements5 = sql5
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const stmt of statements5) {
+        try {
+          this.db.exec(`${stmt};`);
+        } catch {
+          // Safe idempotency for ALTER TABLE ADD COLUMN on existing DBs
+        }
+      }
     }
 
     const existingSettings = this.db.prepare('SELECT key FROM site_settings WHERE key = ?').get('site_settings');
@@ -495,6 +522,15 @@ export class SqliteCmsRepository implements CmsRepository {
         history: Array.isArray(stored.maintenance?.history) ? stored.maintenance.history : [],
       },
       sidebarConfig: mergedSidebar as SiteSettings['sidebarConfig'],
+      adsConfig: mergeAdvertisementSettings(stored.adsConfig),
+      templateDesign: {
+        ...getDefaultTemplateDesign(stored),
+        ...(stored.templateDesign || {}),
+      },
+      templateDraft: stored.templateDraft
+        ? { ...getDefaultTemplateDesign(stored), ...stored.templateDraft }
+        : { ...getDefaultTemplateDesign(stored), ...(stored.templateDesign || {}) },
+      templateHistory: Array.isArray(stored.templateHistory) ? stored.templateHistory : [],
       integrations: liveIntegrations,
     };
 
@@ -547,10 +583,19 @@ export class SqliteCmsRepository implements CmsRepository {
   }
 
   private mapArticleRow(r: Record<string, unknown>): ArticleRecord {
+    let parsedMeta: ArticleMeta | undefined;
+    if (r.meta_json) {
+      try {
+        parsedMeta = JSON.parse(String(r.meta_json)) as ArticleMeta;
+      } catch {
+        parsedMeta = undefined;
+      }
+    }
     return {
       id: String(r.id),
       slug: String(r.slug),
       title: String(r.title),
+      subtitle: r.subtitle ? String(r.subtitle) : undefined,
       excerpt: String(r.excerpt),
       bodyHtml: String(r.body_html),
       quoteText: r.quote_text ? String(r.quote_text) : undefined,
@@ -561,6 +606,7 @@ export class SqliteCmsRepository implements CmsRepository {
       coverCrop: String(r.cover_crop || 'center'),
       authorName: String(r.author_name),
       status: r.status as ArticleRecord['status'],
+      workflowState: r.workflow_state === 'pending_review' ? 'pending_review' : null,
       featured: Boolean(r.featured),
       readingTime: String(r.reading_time),
       views: Number(r.views || 0),
@@ -569,6 +615,7 @@ export class SqliteCmsRepository implements CmsRepository {
       seoDescription: r.seo_description ? String(r.seo_description) : undefined,
       publishedAt: r.published_at ? String(r.published_at) : null,
       scheduledAt: r.scheduled_at ? String(r.scheduled_at) : null,
+      meta: parsedMeta,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     };
@@ -577,9 +624,13 @@ export class SqliteCmsRepository implements CmsRepository {
   async listArticles(opts?: { status?: string; category?: string; search?: string }): Promise<ArticleRecord[]> {
     const clauses: string[] = [];
     const params: (string | number)[] = [];
-    if (opts?.status) {
-      clauses.push('status = ?');
-      params.push(opts.status);
+    if (opts?.status && opts.status !== 'all') {
+      if (opts.status === 'pending_review') {
+        clauses.push("workflow_state = 'pending_review'");
+      } else {
+        clauses.push('status = ?');
+        params.push(opts.status);
+      }
     }
     if (opts?.category && opts.category !== 'All') {
       clauses.push('LOWER(category) = LOWER(?)');
@@ -605,8 +656,11 @@ export class SqliteCmsRepository implements CmsRepository {
 
   async upsertArticle(a: ArticleRecord): Promise<ArticleRecord> {
     const now = new Date().toISOString();
+    const safeStatus: ArticleRecord['status'] = a.status ?? 'draft';
+    const workflowState = a.workflowState === 'pending_review' && safeStatus === 'draft' ? 'pending_review' : null;
     const updated: ArticleRecord = {
       ...a,
+      subtitle: a.subtitle ?? undefined,
       excerpt: a.excerpt ?? '',
       bodyHtml: a.bodyHtml ?? '',
       category: a.category ?? 'General',
@@ -614,32 +668,35 @@ export class SqliteCmsRepository implements CmsRepository {
       coverImage: a.coverImage ?? '/assets/extracted/featured_article.png',
       coverCrop: a.coverCrop ?? 'center',
       authorName: a.authorName ?? 'Salikram Timalsina',
-      status: a.status ?? 'draft',
+      status: safeStatus,
+      workflowState,
       readingTime: a.readingTime ?? '4 min read',
       views: Number(a.views || 0),
       commentsEnabled: a.commentsEnabled ?? true,
-      publishedAt: a.publishedAt ?? (a.status === 'published' ? 'Dec 16, 2026' : null),
+      publishedAt: a.publishedAt ?? (safeStatus === 'published' ? 'Dec 16, 2026' : null),
       scheduledAt: a.scheduledAt ?? null,
+      meta: a.meta,
       updatedAt: now,
       createdAt: a.createdAt || now,
     };
     this.db
       .prepare(
-        `INSERT INTO articles (id, slug, title, excerpt, body_html, quote_text, quote_author, category, tags_json, cover_image, cover_crop, author_name, status, featured, reading_time, views, comments_enabled, seo_title, seo_description, published_at, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO articles (id, slug, title, subtitle, excerpt, body_html, quote_text, quote_author, category, tags_json, cover_image, cover_crop, author_name, status, workflow_state, featured, reading_time, views, comments_enabled, seo_title, seo_description, published_at, scheduled_at, meta_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
-           slug=excluded.slug, title=excluded.title, excerpt=excluded.excerpt, body_html=excluded.body_html,
+           slug=excluded.slug, title=excluded.title, subtitle=excluded.subtitle, excerpt=excluded.excerpt, body_html=excluded.body_html,
            quote_text=excluded.quote_text, quote_author=excluded.quote_author, category=excluded.category,
            tags_json=excluded.tags_json, cover_image=excluded.cover_image, cover_crop=excluded.cover_crop,
-           author_name=excluded.author_name, status=excluded.status, featured=excluded.featured,
+           author_name=excluded.author_name, status=excluded.status, workflow_state=excluded.workflow_state, featured=excluded.featured,
            reading_time=excluded.reading_time, views=excluded.views, comments_enabled=excluded.comments_enabled,
            seo_title=excluded.seo_title, seo_description=excluded.seo_description, published_at=excluded.published_at,
-           scheduled_at=excluded.scheduled_at, updated_at=excluded.updated_at`
+           scheduled_at=excluded.scheduled_at, meta_json=excluded.meta_json, updated_at=excluded.updated_at`
       )
       .run(
         updated.id,
         updated.slug,
         updated.title,
+        updated.subtitle ?? null,
         updated.excerpt,
         updated.bodyHtml,
         updated.quoteText ?? null,
@@ -650,6 +707,7 @@ export class SqliteCmsRepository implements CmsRepository {
         updated.coverCrop,
         updated.authorName,
         updated.status,
+        updated.workflowState ?? null,
         updated.featured ? 1 : 0,
         updated.readingTime,
         updated.views,
@@ -658,6 +716,7 @@ export class SqliteCmsRepository implements CmsRepository {
         updated.seoDescription ?? null,
         updated.publishedAt ?? null,
         updated.scheduledAt ?? null,
+        updated.meta ? JSON.stringify(updated.meta) : null,
         updated.createdAt,
         updated.updatedAt
       );
@@ -2486,5 +2545,416 @@ export class SqliteCmsRepository implements CmsRepository {
       const ph = chunk.map(() => '?').join(', ');
       this.db.prepare(`DELETE FROM ${tableName} WHERE id IN (${ph})`).run(...chunk);
     }
+  }
+
+  // ============== PHASE 2 REPOSITORY METHODS ==============
+  async listArticleRevisions(articleId: string, limit = 30): Promise<ArticleRevisionRecord[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM article_revisions WHERE article_id = ? ORDER BY revision_number DESC, created_at DESC LIMIT ?')
+      .all(articleId, limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      articleId: String(r.article_id),
+      revisionNumber: Number(r.revision_number || 1),
+      kind: r.kind as ArticleRevisionRecord['kind'],
+      title: String(r.title),
+      subtitle: r.subtitle ? String(r.subtitle) : undefined,
+      slug: String(r.slug),
+      excerpt: String(r.excerpt),
+      bodyHtml: String(r.body_html),
+      meta: r.meta_json ? (JSON.parse(String(r.meta_json)) as ArticleMeta) : undefined,
+      editorEmail: r.editor_email ? String(r.editor_email) : undefined,
+      editorName: String(r.editor_name || 'Editor'),
+      note: r.note ? String(r.note) : undefined,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getArticleRevisionById(revisionId: string): Promise<ArticleRevisionRecord | null> {
+    const r = this.db.prepare('SELECT * FROM article_revisions WHERE id = ?').get(revisionId) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      articleId: String(r.article_id),
+      revisionNumber: Number(r.revision_number || 1),
+      kind: r.kind as ArticleRevisionRecord['kind'],
+      title: String(r.title),
+      subtitle: r.subtitle ? String(r.subtitle) : undefined,
+      slug: String(r.slug),
+      excerpt: String(r.excerpt),
+      bodyHtml: String(r.body_html),
+      meta: r.meta_json ? (JSON.parse(String(r.meta_json)) as ArticleMeta) : undefined,
+      editorEmail: r.editor_email ? String(r.editor_email) : undefined,
+      editorName: String(r.editor_name || 'Editor'),
+      note: r.note ? String(r.note) : undefined,
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async saveArticleRevision(rev: ArticleRevisionRecord): Promise<ArticleRevisionRecord> {
+    const now = rev.createdAt || new Date().toISOString();
+    const maxRow = this.db
+      .prepare('SELECT COALESCE(MAX(revision_number), 0) AS m FROM article_revisions WHERE article_id = ?')
+      .get(rev.articleId) as { m: number };
+    const nextNum = rev.revisionNumber > 0 ? rev.revisionNumber : Number(maxRow?.m || 0) + 1;
+
+    // Keep single working_draft / latest autosave slot compact OR insert numbered revision
+    if (rev.kind === 'working_draft') {
+      const existingWorking = this.db
+        .prepare("SELECT id FROM article_revisions WHERE article_id = ? AND kind = 'working_draft' LIMIT 1")
+        .get(rev.articleId) as { id: string } | undefined;
+      if (existingWorking) {
+        this.db
+          .prepare(
+            `UPDATE article_revisions SET title=?, subtitle=?, slug=?, excerpt=?, body_html=?, meta_json=?, editor_email=?, editor_name=?, note=?, created_at=? WHERE id=?`
+          )
+          .run(
+            rev.title,
+            rev.subtitle ?? null,
+            rev.slug,
+            rev.excerpt,
+            rev.bodyHtml,
+            rev.meta ? JSON.stringify(rev.meta) : null,
+            rev.editorEmail ?? null,
+            rev.editorName,
+            rev.note ?? 'Working draft autosave',
+            now,
+            existingWorking.id
+          );
+        return { ...rev, id: existingWorking.id, createdAt: now };
+      }
+    }
+
+    const finalRev: ArticleRevisionRecord = { ...rev, revisionNumber: nextNum, createdAt: now };
+    this.db
+      .prepare(
+        `INSERT INTO article_revisions (id, article_id, revision_number, kind, title, subtitle, slug, excerpt, body_html, meta_json, editor_email, editor_name, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        finalRev.id,
+        finalRev.articleId,
+        finalRev.revisionNumber,
+        finalRev.kind,
+        finalRev.title,
+        finalRev.subtitle ?? null,
+        finalRev.slug,
+        finalRev.excerpt,
+        finalRev.bodyHtml,
+        finalRev.meta ? JSON.stringify(finalRev.meta) : null,
+        finalRev.editorEmail ?? null,
+        finalRev.editorName,
+        finalRev.note ?? null,
+        finalRev.createdAt
+      );
+    return finalRev;
+  }
+
+  async listCategories(): Promise<CategoryRecord[]> {
+    const rows = this.db.prepare('SELECT * FROM categories ORDER BY sort_order ASC, name ASC').all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      name: String(r.name),
+      description: String(r.description || ''),
+      icon: r.icon ? String(r.icon) : 'Bookmark',
+      color: r.color ? String(r.color) : '#155EEF',
+      tint: r.tint ? String(r.tint) : '#EEF4FF',
+      parentId: r.parent_id ? String(r.parent_id) : null,
+      thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
+      sortOrder: Number(r.sort_order || 0),
+      enabled: Boolean(r.enabled),
+      showOnHomepage: Boolean(r.show_on_homepage),
+      seoTitle: r.seo_title ? String(r.seo_title) : undefined,
+      seoDescription: r.seo_description ? String(r.seo_description) : undefined,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  async upsertCategory(c: CategoryRecord): Promise<CategoryRecord> {
+    const now = new Date().toISOString();
+    const record: CategoryRecord = { ...c, updatedAt: now, createdAt: c.createdAt || now };
+    this.db
+      .prepare(
+        `INSERT INTO categories (id, slug, name, description, icon, color, tint, parent_id, thumbnail_url, sort_order, enabled, show_on_homepage, seo_title, seo_description, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           slug=excluded.slug, name=excluded.name, description=excluded.description, icon=excluded.icon,
+           color=excluded.color, tint=excluded.tint, parent_id=excluded.parent_id, thumbnail_url=excluded.thumbnail_url,
+           sort_order=excluded.sort_order, enabled=excluded.enabled, show_on_homepage=excluded.show_on_homepage,
+           seo_title=excluded.seo_title, seo_description=excluded.seo_description, updated_at=excluded.updated_at`
+      )
+      .run(
+        record.id,
+        record.slug,
+        record.name,
+        record.description,
+        record.icon ?? 'Bookmark',
+        record.color ?? '#155EEF',
+        record.tint ?? '#EEF4FF',
+        record.parentId ?? null,
+        record.thumbnailUrl ?? null,
+        record.sortOrder,
+        record.enabled ? 1 : 0,
+        record.showOnHomepage ? 1 : 0,
+        record.seoTitle ?? null,
+        record.seoDescription ?? null,
+        record.createdAt,
+        record.updatedAt
+      );
+    return record;
+  }
+
+  async deleteCategory(id: string, reassignToName = 'General'): Promise<void> {
+    const existing = this.db.prepare('SELECT name FROM categories WHERE id = ?').get(id) as { name?: string } | undefined;
+    if (existing?.name) {
+      this.db.prepare('UPDATE articles SET category = ? WHERE LOWER(category) = LOWER(?)').run(reassignToName, existing.name);
+    }
+    this.db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+  }
+
+  async listTags(): Promise<TagRecord[]> {
+    const rows = this.db.prepare('SELECT * FROM tags ORDER BY name ASC').all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      slug: String(r.slug),
+      name: String(r.name),
+      description: String(r.description || ''),
+      color: r.color ? String(r.color) : '#155EEF',
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async upsertTag(tag: TagRecord): Promise<TagRecord> {
+    const now = tag.createdAt || new Date().toISOString();
+    const record: TagRecord = { ...tag, createdAt: now };
+    this.db
+      .prepare(
+        `INSERT INTO tags (id, slug, name, description, color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET slug=excluded.slug, name=excluded.name, description=excluded.description, color=excluded.color`
+      )
+      .run(record.id, record.slug, record.name, record.description, record.color ?? '#155EEF', record.createdAt);
+    return record;
+  }
+
+  async deleteTag(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM tags WHERE id = ?').run(id);
+  }
+
+  async listAdItems(): Promise<AdItemRecord[]> {
+    const rows = this.db.prepare('SELECT * FROM ad_items ORDER BY priority DESC, created_at DESC').all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      advertiserName: String(r.advertiser_name || ''),
+      campaignId: r.campaign_id ? String(r.campaign_id) : null,
+      adType: r.ad_type as AdItemRecord['adType'],
+      slotKey: String(r.slot_key || ''),
+      placements: JSON.parse(String(r.placements_json || '[]')) as string[],
+      imageUrl: r.image_url ? String(r.image_url) : undefined,
+      altText: r.alt_text ? String(r.alt_text) : undefined,
+      title: r.title ? String(r.title) : undefined,
+      bodyText: r.body_text ? String(r.body_text) : undefined,
+      ctaLabel: r.cta_label ? String(r.cta_label) : undefined,
+      linkUrl: r.link_url ? String(r.link_url) : undefined,
+      openNewTab: Boolean(r.open_new_tab),
+      sponsoredRel: Boolean(r.sponsored_rel),
+      width: r.width ? Number(r.width) : null,
+      height: r.height ? Number(r.height) : null,
+      responsive: Boolean(r.responsive),
+      alignment: (r.alignment || 'center') as AdItemRecord['alignment'],
+      bgColor: r.bg_color ? String(r.bg_color) : undefined,
+      borderRadius: r.border_radius ? String(r.border_radius) : '12px',
+      marginY: r.margin_y ? String(r.margin_y) : '16px',
+      padding: r.padding ? String(r.padding) : '12px',
+      startDate: r.start_date ? String(r.start_date) : null,
+      endDate: r.end_date ? String(r.end_date) : null,
+      deviceTargets: JSON.parse(String(r.device_targets_json || '["desktop","tablet","mobile"]')) as ('desktop' | 'tablet' | 'mobile')[],
+      pageTargets: JSON.parse(String(r.page_targets_json || '["all"]')) as string[],
+      categoryTargets: JSON.parse(String(r.category_targets_json || '[]')) as string[],
+      adsenseSlotId: r.adsense_slot_id ? String(r.adsense_slot_id) : undefined,
+      adsenseFormat: (r.adsense_format || 'auto') as AdItemRecord['adsenseFormat'],
+      priority: Number(r.priority || 10),
+      weight: Number(r.weight || 1),
+      status: r.status as AdItemRecord['status'],
+      impressions: Number(r.impressions || 0),
+      clicks: Number(r.clicks || 0),
+      manualRevenueNote: r.manual_revenue_note ? String(r.manual_revenue_note) : undefined,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  async upsertAdItem(item: AdItemRecord): Promise<AdItemRecord> {
+    const now = new Date().toISOString();
+    const record: AdItemRecord = { ...item, updatedAt: now, createdAt: item.createdAt || now };
+    this.db
+      .prepare(
+        `INSERT INTO ad_items (id, name, advertiser_name, campaign_id, ad_type, slot_key, placements_json, image_url, alt_text, title, body_text, cta_label, link_url, open_new_tab, sponsored_rel, width, height, responsive, alignment, bg_color, border_radius, margin_y, padding, start_date, end_date, device_targets_json, page_targets_json, category_targets_json, adsense_slot_id, adsense_format, priority, weight, status, impressions, clicks, manual_revenue_note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, advertiser_name=excluded.advertiser_name, campaign_id=excluded.campaign_id, ad_type=excluded.ad_type,
+           slot_key=excluded.slot_key, placements_json=excluded.placements_json, image_url=excluded.image_url, alt_text=excluded.alt_text,
+           title=excluded.title, body_text=excluded.body_text, cta_label=excluded.cta_label, link_url=excluded.link_url,
+           open_new_tab=excluded.open_new_tab, sponsored_rel=excluded.sponsored_rel, width=excluded.width, height=excluded.height,
+           responsive=excluded.responsive, alignment=excluded.alignment, bg_color=excluded.bg_color, border_radius=excluded.border_radius,
+           margin_y=excluded.margin_y, padding=excluded.padding, start_date=excluded.start_date, end_date=excluded.end_date,
+           device_targets_json=excluded.device_targets_json, page_targets_json=excluded.page_targets_json, category_targets_json=excluded.category_targets_json,
+           adsense_slot_id=excluded.adsense_slot_id, adsense_format=excluded.adsense_format, priority=excluded.priority, weight=excluded.weight,
+           status=excluded.status, manual_revenue_note=excluded.manual_revenue_note, updated_at=excluded.updated_at`
+      )
+      .run(
+        record.id,
+        record.name,
+        record.advertiserName,
+        record.campaignId ?? null,
+        record.adType,
+        record.slotKey,
+        JSON.stringify(record.placements || []),
+        record.imageUrl ?? null,
+        record.altText ?? null,
+        record.title ?? null,
+        record.bodyText ?? null,
+        record.ctaLabel ?? null,
+        record.linkUrl ?? null,
+        record.openNewTab ? 1 : 0,
+        record.sponsoredRel ? 1 : 0,
+        record.width ?? null,
+        record.height ?? null,
+        record.responsive ? 1 : 0,
+        record.alignment,
+        record.bgColor ?? null,
+        record.borderRadius ?? '12px',
+        record.marginY ?? '16px',
+        record.padding ?? '12px',
+        record.startDate ?? null,
+        record.endDate ?? null,
+        JSON.stringify(record.deviceTargets || ['desktop', 'tablet', 'mobile']),
+        JSON.stringify(record.pageTargets || ['all']),
+        JSON.stringify(record.categoryTargets || []),
+        record.adsenseSlotId ?? null,
+        record.adsenseFormat ?? 'auto',
+        record.priority ?? 10,
+        record.weight ?? 1,
+        record.status,
+        record.impressions || 0,
+        record.clicks || 0,
+        record.manualRevenueNote ?? null,
+        record.createdAt,
+        record.updatedAt
+      );
+    return record;
+  }
+
+  async deleteAdItem(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM ad_items WHERE id = ?').run(id);
+  }
+
+  async recordAdItemEvent(adId: string, eventType: 'impression' | 'click'): Promise<void> {
+    const col = eventType === 'click' ? 'clicks' : 'impressions';
+    this.db.prepare(`UPDATE ad_items SET ${col} = ${col} + 1 WHERE id = ?`).run(adId);
+  }
+
+  async listAdCampaigns(): Promise<AdCampaignRecord[]> {
+    const rows = this.db.prepare('SELECT * FROM ad_campaigns ORDER BY created_at DESC').all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      advertiser: String(r.advertiser || ''),
+      status: r.status as AdCampaignRecord['status'],
+      startDate: r.start_date ? String(r.start_date) : null,
+      endDate: r.end_date ? String(r.end_date) : null,
+      notes: String(r.notes || ''),
+      manualSponsorshipAmount: Number(r.manual_sponsorship_amount || 0),
+      currency: String(r.currency || 'USD'),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  async upsertAdCampaign(c: AdCampaignRecord): Promise<AdCampaignRecord> {
+    const now = new Date().toISOString();
+    const record: AdCampaignRecord = { ...c, updatedAt: now, createdAt: c.createdAt || now };
+    this.db
+      .prepare(
+        `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name, advertiser=excluded.advertiser, status=excluded.status, start_date=excluded.start_date,
+           end_date=excluded.end_date, notes=excluded.notes, manual_sponsorship_amount=excluded.manual_sponsorship_amount,
+           currency=excluded.currency, updated_at=excluded.updated_at`
+      )
+      .run(
+        record.id,
+        record.name,
+        record.advertiser,
+        record.status,
+        record.startDate ?? null,
+        record.endDate ?? null,
+        record.notes,
+        record.manualSponsorshipAmount || 0,
+        record.currency || 'USD',
+        record.createdAt,
+        record.updatedAt
+      );
+    return record;
+  }
+
+  async deleteAdCampaign(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM ad_campaigns WHERE id = ?').run(id);
+  }
+
+  async listAdEvents(limit = 1000): Promise<AdEventRow[]> {
+    const rows = this.db.prepare('SELECT * FROM ad_events ORDER BY created_at DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      slotKey: String(r.slot_key),
+      eventType: (r.event_type === 'click' ? 'click' : 'impression') as 'impression' | 'click',
+      path: String(r.path),
+      deviceType: String(r.device_type || 'Desktop'),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async listAnalyticsEvents(limit = 2000): Promise<AnalyticsEventRow[]> {
+    const rows = this.db.prepare('SELECT * FROM analytics_events ORDER BY created_at DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      eventType: String(r.event_type || 'pageview'),
+      path: String(r.path),
+      entityType: r.entity_type ? String(r.entity_type) : null,
+      entitySlug: r.entity_slug ? String(r.entity_slug) : null,
+      visitorHash: String(r.visitor_hash || ''),
+      referrerSource: String(r.referrer_source || 'Direct'),
+      deviceType: String(r.device_type || 'Desktop'),
+      durationSeconds: Number(r.duration_seconds || 0),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async getAdminPreferences(userEmail: string): Promise<AdminUiPreferences> {
+    const defaults = getDefaultAdminUiPreferences();
+    const row = this.db
+      .prepare('SELECT prefs_json FROM admin_preferences WHERE LOWER(user_email) = LOWER(?)')
+      .get(userEmail) as { prefs_json?: string } | undefined;
+    if (!row?.prefs_json) return defaults;
+    try {
+      return { ...defaults, ...(JSON.parse(row.prefs_json) as Partial<AdminUiPreferences>) };
+    } catch {
+      return defaults;
+    }
+  }
+
+  async saveAdminPreferences(userEmail: string, prefs: AdminUiPreferences): Promise<AdminUiPreferences> {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO admin_preferences (user_email, prefs_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_email) DO UPDATE SET prefs_json=excluded.prefs_json, updated_at=excluded.updated_at`
+      )
+      .run(userEmail.toLowerCase(), JSON.stringify(prefs), now);
+    return prefs;
   }
 }

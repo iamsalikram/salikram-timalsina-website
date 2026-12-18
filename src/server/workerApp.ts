@@ -4,6 +4,7 @@ import {
 } from '../shared/defaults';
 import {
   computeRetryAfterSeconds,
+  evaluateMaintenanceForPath,
   evaluateMaintenanceState,
   extendMaintenanceEndTime,
   getDefaultMaintenanceConfig,
@@ -19,6 +20,9 @@ import {
   verifyCloudflareAccessJwt,
   verifyTurnstileToken,
 } from '../shared/securityHelpers';
+import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
+import { computeReadingStats, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
+import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './phase2AdminHandlers';
 import type {
   AdSlotRecord,
   AnnouncementRecord,
@@ -217,14 +221,19 @@ async function resolveWorkerAdminUser(request: Request, env: WorkerEnv, repo: Cm
 
 function checkPermissionForPath(user: UserRecord, method: string, pathname: string): boolean {
   if (user.role === 'owner') return true;
+  if (pathname.startsWith('/api/admin/preferences') || pathname.startsWith('/api/admin/profile')) {
+    return hasPermission(user, 'dashboard.read');
+  }
   if (method === 'GET' || method === 'HEAD') {
-    if (pathname.startsWith('/api/admin/audit') || pathname.startsWith('/api/admin/users')) {
+    if (pathname.startsWith('/api/admin/audit') || pathname.startsWith('/api/admin/users') || pathname.startsWith('/api/admin/security')) {
       return hasPermission(user, 'settings.write');
     }
     return hasPermission(user, 'dashboard.read');
   }
   if (pathname.startsWith('/api/admin/home')) return hasPermission(user, 'home.write');
-  if (pathname.startsWith('/api/admin/articles')) return hasPermission(user, 'articles.write');
+  if (pathname.startsWith('/api/admin/articles') || pathname.startsWith('/api/admin/categories') || pathname.startsWith('/api/admin/tags')) {
+    return hasPermission(user, 'articles.write');
+  }
   if (pathname.startsWith('/api/admin/pages')) return hasPermission(user, 'pages.write');
   if (pathname.startsWith('/api/admin/videos')) return hasPermission(user, 'videos.write');
   if (pathname.startsWith('/api/admin/gallery')) return hasPermission(user, 'gallery.write');
@@ -235,6 +244,7 @@ function checkPermissionForPath(user: UserRecord, method: string, pathname: stri
   if (pathname.startsWith('/api/admin/newsletter')) return hasPermission(user, 'newsletter.write');
   if (pathname.startsWith('/api/admin/announcements')) return hasPermission(user, 'announcements.write');
   if (pathname.startsWith('/api/admin/ads')) return hasPermission(user, 'ads.write');
+  if (pathname.startsWith('/api/admin/template')) return hasPermission(user, 'appearance.write') || hasPermission(user, 'settings.write');
   if (pathname.startsWith('/api/admin/maintenance')) return hasPermission(user, 'maintenance.write');
   if (pathname.startsWith('/api/admin/redirects')) return hasPermission(user, 'seo.write');
   if (pathname.startsWith('/api/admin/settings')) return hasPermission(user, 'settings.write');
@@ -541,7 +551,9 @@ export async function handleWorkerRequest(
 
   if (pathname === '/api/public/bootstrap') {
     const turnstileSiteKey = env.TURNSTILE_SITE_KEY?.trim() || null;
-    if (isMaint) {
+    const reqPath = url.searchParams.get('path') || '/';
+    const maintForBootstrap = evaluateMaintenanceForPath(settings, reqPath);
+    if (maintForBootstrap.activeForPath) {
       return jsonRes(
         {
           previewEnabled: false,
@@ -562,6 +574,8 @@ export async function handleWorkerRequest(
           albums: [],
           documents: [],
           adSlots: [],
+          adItems: [],
+          categories: [],
           pages: [],
         },
         200,
@@ -569,7 +583,7 @@ export async function handleWorkerRequest(
       );
     }
 
-    const [homeLayout, announcements, articles, videos, albums, documents, adSlots, pages] = await Promise.all([
+    const [homeLayout, announcements, articles, videos, albums, documents, adSlots, adItems, categories, pages] = await Promise.all([
       repo.getPublishedHomeLayout(),
       repo.listAnnouncements(true),
       repo.listArticles({ status: 'published' }),
@@ -577,6 +591,8 @@ export async function handleWorkerRequest(
       repo.listGalleryAlbums(false),
       repo.listDocuments(false),
       repo.listAdSlots(),
+      repo.listAdItems(),
+      repo.listCategories(),
       repo.listPages(false),
     ]);
     return jsonRes({
@@ -587,6 +603,8 @@ export async function handleWorkerRequest(
       settings: {
         ...settings,
         integrations: undefined,
+        templateDraft: undefined,
+        templateHistory: undefined,
         maintenance: settings.maintenance ? { ...settings.maintenance, history: [] } : undefined,
       },
       announcements,
@@ -595,12 +613,14 @@ export async function handleWorkerRequest(
       albums,
       documents,
       adSlots: adSlots.filter((a) => a.enabled),
+      adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
+      categories: categories.filter((c) => c.enabled),
       pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
     });
   }
 
-  // Maintenance gate on public content & interactive endpoints -> HTTP 503 + Retry-After
-  if (isMaint && (pathname.startsWith('/api/public/') || pathname.startsWith('/api/documents/'))) {
+  // Maintenance gate on public content & interactive endpoints -> HTTP 503 + Retry-After (respects partial scope)
+  if (isMaint && settings.maintenance?.scope !== 'partial' && (pathname.startsWith('/api/public/') || pathname.startsWith('/api/documents/'))) {
     return jsonRes(
       {
         error: 'Website is temporarily unavailable due to scheduled maintenance.',
@@ -757,12 +777,15 @@ export async function handleWorkerRequest(
   }
 
   if (pathname === '/api/public/ad-event' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as { slotKey?: string; eventType?: 'impression' | 'click'; path?: string };
+    const body = (await request.json().catch(() => ({}))) as { slotKey?: string; adId?: string; eventType?: 'impression' | 'click'; path?: string };
     if (!body.slotKey || !['impression', 'click'].includes(body.eventType || '')) {
       return jsonRes({ error: 'Invalid ad event payload' }, 400);
     }
     const ua = request.headers.get('User-Agent') || '';
     await repo.recordAdEvent(body.slotKey, body.eventType as 'impression' | 'click', body.path || '/', parseDeviceFromUa(ua));
+    if (body.adId) {
+      await repo.recordAdItemEvent(body.adId, body.eventType as 'impression' | 'click').catch(() => {});
+    }
     return jsonRes({ ok: true });
   }
 
@@ -928,6 +951,12 @@ export async function handleWorkerRequest(
     return withHeaders(new Response(robots, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), {});
   }
 
+  if (pathname === '/ads.txt') {
+    const adsTxt = buildAdsTxt(mergeAdvertisementSettings(settings.adsConfig));
+    const body = adsTxt.configured ? `${adsTxt.content}\n` : '# ads.txt not configured\n';
+    return withHeaders(new Response(body, { status: adsTxt.configured ? 200 : 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), {});
+  }
+
   if (pathname.startsWith('/api/')) {
     return jsonRes({ error: 'API endpoint not found' }, 404);
   }
@@ -945,19 +974,20 @@ export async function handleWorkerRequest(
     }
   }
 
-  // Route check + Maintenance HTTP 503 on public HTML documents
+  // Route check + Maintenance HTTP 503 on public HTML documents (respecting partial scope)
   const routeCheck = await checkPublicRouteExists(repo, pathname);
   if (routeCheck.redirectTo) {
     return Response.redirect(new URL(sanitizeUrl(routeCheck.redirectTo), request.url).toString(), routeCheck.status);
   }
+  const pathMaint = evaluateMaintenanceForPath(settings, pathname);
 
   if (env.ASSETS) {
     const htmlRes = await env.ASSETS.fetch(new Request(new URL('/index.html', request.url), { method: 'GET' }));
     if (htmlRes.ok) {
-      const htmlStatus = isMaint ? 503 : routeCheck.status;
+      const htmlStatus = pathMaint.activeForPath ? 503 : routeCheck.status;
       return withHeaders(
         new Response(htmlRes.body, { status: htmlStatus, headers: htmlRes.headers }),
-        isMaint ? maintHeaders : {}
+        pathMaint.activeForPath ? maintHeaders : {}
       );
     }
   }
@@ -984,51 +1014,28 @@ async function handleAdminApi(
   const send = (data: unknown, status = 200) => jsonRes(data, status, noCacheHeaders);
 
   if (pathname === '/api/admin/overview' && method === 'GET') {
-    const [articles, pages, videos, albums, docs, comments, messages, logs, ads, media, backups, settings, analyticsData] = await Promise.all([
-      repo.listArticles(),
-      repo.listPages(true),
-      repo.listVideos(true),
-      repo.listGalleryAlbums(true),
-      repo.listDocuments(true),
-      repo.listComments(),
-      repo.listMessages(),
-      repo.listAuditLogs(15),
-      repo.listAdSlots(),
-      repo.listMedia(),
-      repo.listBackups(),
-      repo.getSiteSettings(),
-      repo.getAnalyticsSummary(),
-    ]);
-    const photoCount = albums.reduce((s, al) => s + (al.photoCount || 0), 0);
-    const storageBytes = media.reduce((s, m) => s + (m.sizeBytes || 0), 0);
-    return send({
-      isDemoMode: false,
-      kpis: {
-        totalArticles: articles.length,
-        publishedArticles: articles.filter((a) => a.status === 'published').length,
-        draftArticles: articles.filter((a) => a.status === 'draft').length,
-        scheduledArticles: articles.filter((a) => a.status === 'scheduled').length,
-        totalPages: pages.length,
-        totalVideos: videos.length,
-        galleryPhotos: photoCount,
-        documents: docs.length,
-      },
-      analytics: analyticsData.analytics,
-      earnings: analyticsData.earnings,
-      storageBytes,
-      mediaCount: media.length,
-      latestBackupAt: backups[0]?.createdAt || null,
-      lastUpdatedAt: settings ? new Date().toISOString() : undefined,
-      pendingUpdatesCount:
-        comments.filter((c) => c.status === 'pending').length +
-        messages.filter((m) => m.status === 'unread').length +
-        articles.filter((a) => a.status === 'scheduled').length,
-      recentArticles: articles.slice(0, 6),
-      recentComments: comments,
-      recentMessages: messages,
-      auditLogs: logs,
-      adSlots: ads,
-    });
+    return send(await buildEnhancedOverviewPayload(repo, false));
+  }
+
+  // Dispatch Phase 2 endpoints (article revisions, categories, tags, template editor, ads manager, preferences, profile, security)
+  const phase2Res = await handlePhase2AdminRoute({
+    repo,
+    user,
+    method,
+    pathname,
+    url,
+    readJson: async <T>() => (await request.json().catch(() => ({}))) as T,
+    envFlags: {
+      cfAccessConfigured: Boolean(env.CF_ACCESS_AUDIENCE?.trim()),
+      cfAccessTeamDomain: env.CF_ACCESS_TEAM_DOMAIN || 'iamsalikram.cloudflareaccess.com',
+      turnstileConfigured: Boolean(env.TURNSTILE_SITE_KEY?.trim() && env.TURNSTILE_SECRET_KEY?.trim()),
+      emailConfigured: false,
+      r2Configured: Boolean(env.MEDIA_BUCKET),
+      runtime: 'cloudflare-workers',
+    },
+  });
+  if (phase2Res) {
+    return send(phase2Res.body, phase2Res.status);
   }
 
   if (pathname === '/api/admin/home' && method === 'GET') {
@@ -1350,15 +1357,38 @@ async function handleAdminApi(
   if (pathname === '/api/admin/articles' && method === 'POST') {
     const body = (await request.json()) as ArticleRecord;
     if (!body.title?.trim() || !body.slug?.trim()) return send({ error: 'Title and slug are required.' }, 400);
+    const cleanBodyHtml = sanitizeRichArticleHtml(body.bodyHtml || '');
+    const stats = computeReadingStats(cleanBodyHtml, body.meta?.manualReadingTime);
+    const safeStatus: ArticleRecord['status'] = body.status || 'draft';
+    const workflowState = body.workflowState === 'pending_review' && safeStatus === 'draft' ? 'pending_review' : null;
     const saved = await repo.upsertArticle({
       ...body,
       id: body.id || `art-${Date.now()}`,
-      slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
-      bodyHtml: sanitizeHtml(body.bodyHtml || ''),
+      slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9\u0900-\u097f-]+/g, '-').replace(/^-+|-+$/g, '') || `article-${Date.now()}`,
+      bodyHtml: cleanBodyHtml,
+      readingTime: stats.readingTimeLabel,
+      status: safeStatus,
+      workflowState,
       coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
       createdAt: body.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
+    await repo.saveArticleRevision({
+      id: `rev-${Date.now()}`,
+      articleId: saved.id,
+      revisionNumber: 0,
+      kind: saved.status === 'published' ? 'published' : 'manual',
+      title: saved.title,
+      subtitle: saved.subtitle,
+      slug: saved.slug,
+      excerpt: saved.excerpt,
+      bodyHtml: saved.bodyHtml,
+      meta: saved.meta,
+      editorEmail: user.email,
+      editorName: user.name,
+      note: saved.status === 'published' ? 'Published article snapshot' : 'Saved article snapshot',
+      createdAt: new Date().toISOString(),
+    }).catch(() => {});
     return send(saved);
   }
   if (pathname === '/api/admin/articles/bulk' && method === 'POST') {

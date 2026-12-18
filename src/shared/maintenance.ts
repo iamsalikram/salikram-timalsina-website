@@ -7,6 +7,9 @@ export function getDefaultMaintenanceConfig(contactEmail = 'info@salikramtimalsi
   return {
     enabled: false,
     mode: 'off',
+    scope: 'full',
+    partialPaths: [],
+    templateStyle: 'professional',
     status: 'Online',
     startDate: '',
     startTime: '',
@@ -311,3 +314,43 @@ export function isAnnouncementVisibleNow(
   return true;
 }
 
+export function evaluateMaintenanceForPath(
+  settings: SiteSettings,
+  pathname: string,
+  nowMs: number = Date.now()
+): { activeForPath: boolean; evaluated: EvaluatedMaintenanceResult } {
+  const evaluated = evaluateMaintenanceState(settings, nowMs);
+  if (!evaluated.maintenanceMode) {
+    return { activeForPath: false, evaluated };
+  }
+
+  const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
+  // Administration Console, preview bypasses, and health endpoints are NEVER blocked
+  if (
+    cleanPath === '/admin' ||
+    cleanPath.startsWith('/admin/') ||
+    cleanPath.startsWith('/__preview') ||
+    cleanPath.startsWith('/api/admin/') ||
+    cleanPath === '/api/health' ||
+    cleanPath.startsWith('/api/public/maintenance-status')
+  ) {
+    return { activeForPath: false, evaluated };
+  }
+
+  const scope = evaluated.config.scope || 'full';
+  if (scope !== 'partial') {
+    return { activeForPath: true, evaluated };
+  }
+
+  const targets = Array.isArray(evaluated.config.partialPaths) ? evaluated.config.partialPaths : [];
+  if (targets.length === 0) {
+    return { activeForPath: false, evaluated };
+  }
+
+  const matched = targets.some((pattern) => {
+    const p = (pattern || '').trim().replace(/\/+$/, '') || '/';
+    if (p === '/') return cleanPath === '/';
+    return cleanPath === p || cleanPath.startsWith(`${p}/`);
+  });
+  return { activeForPath: matched, evaluated };
+}

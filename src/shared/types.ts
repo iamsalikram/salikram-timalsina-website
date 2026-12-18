@@ -1,5 +1,45 @@
 export type ContentStatus = 'published' | 'draft' | 'scheduled' | 'archived' | 'trashed';
+export type ArticleWorkflowStatus = ContentStatus | 'pending_review';
 export type ThemeChoice = 'site-default' | 'system' | 'light' | 'dark';
+
+export type AdminModuleKey =
+  | 'overview'
+  | 'home-manager'
+  | 'articles'
+  | 'pages'
+  | 'videos'
+  | 'gallery'
+  | 'documents'
+  | 'media'
+  | 'comments'
+  | 'template-editor'
+  | 'announcements'
+  | 'analytics'
+  | 'ads'
+  | 'seo'
+  | 'messages'
+  | 'newsletter'
+  | 'users'
+  | 'integrations'
+  | 'maintenance'
+  | 'backup'
+  | 'security'
+  | 'activity-logs'
+  | 'settings'
+  | 'profile';
+
+export interface AdminUiPreferences {
+  sidebarCollapsed: boolean;
+  expandedGroups: string[];
+  dashboardWidgets: {
+    id: string;
+    label: string;
+    visible: boolean;
+    order: number;
+  }[];
+  dashboardDensity: 'comfortable' | 'compact';
+  editorAutoSaveSeconds?: number;
+}
 
 export interface HomeBlock {
   id: string;
@@ -93,10 +133,55 @@ export interface HomeLayoutDocument {
   };
 }
 
+export interface ArticleAdSettings {
+  mode: 'global' | 'custom' | 'disabled';
+  disableAllAds: boolean;
+  disableAutoInArticleAds: boolean;
+  disableSidebarAds: boolean;
+  disableTopAds: boolean;
+  disableBottomAds: boolean;
+  maxAutoAdsOverride?: number | null;
+  allowManualPlacements: boolean;
+}
+
+export interface ArticleMeta {
+  secondaryCategories?: string[];
+  featuredUntil?: string | null;
+  pinnedOrder?: number;
+  showOnHomepage?: boolean;
+  showInLatestFeed?: boolean;
+  authorId?: string;
+  authorBio?: string;
+  authorAvatar?: string;
+  showAuthorBioBox?: boolean;
+  showAuthorSignature?: boolean;
+  authorSignatureText?: string;
+  updatedDisplayMode?: 'auto' | 'published_only' | 'both';
+  manualReadingTime?: string;
+  showCoverImage?: boolean;
+  showToc?: boolean;
+  showProgressBar?: boolean;
+  showShareButtons?: boolean;
+  showRelatedArticles?: boolean;
+  canonicalUrl?: string;
+  robots?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
+  relatedArticleIds?: string[];
+  adSettings?: ArticleAdSettings;
+  workingDraftRevisionId?: string | null;
+  pendingReviewSubmittedAt?: string | null;
+  pendingReviewSubmittedBy?: string | null;
+  pendingScheduledApproval?: boolean;
+  homeImportJobId?: string;
+}
+
 export interface ArticleRecord {
   id: string;
   slug: string;
   title: string;
+  subtitle?: string;
   excerpt: string;
   bodyHtml: string;
   quoteText?: string;
@@ -107,6 +192,7 @@ export interface ArticleRecord {
   coverCrop: string;
   authorName: string;
   status: ContentStatus;
+  workflowState?: 'pending_review' | null;
   featured: boolean;
   readingTime: string;
   views: number;
@@ -115,8 +201,56 @@ export interface ArticleRecord {
   seoDescription?: string;
   publishedAt: string | null;
   scheduledAt?: string | null;
+  meta?: ArticleMeta;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ArticleRevisionRecord {
+  id: string;
+  articleId: string;
+  revisionNumber: number;
+  kind: 'autosave' | 'working_draft' | 'manual' | 'published' | 'restore';
+  title: string;
+  subtitle?: string;
+  slug: string;
+  excerpt: string;
+  bodyHtml: string;
+  meta?: ArticleMeta;
+  editorEmail?: string;
+  editorName: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface CategoryRecord {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  icon?: string;
+  color?: string;
+  tint?: string;
+  parentId?: string | null;
+  thumbnailUrl?: string;
+  sortOrder: number;
+  enabled: boolean;
+  showOnHomepage: boolean;
+  seoTitle?: string;
+  seoDescription?: string;
+  articleCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TagRecord {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  color?: string;
+  articleCount?: number;
+  createdAt: string;
 }
 
 export interface PageRecord {
@@ -281,6 +415,253 @@ export interface AdSlotRecord {
   updatedAt: string;
 }
 
+export type AdPlacementPageGroup =
+  | 'homepage'
+  | 'articles_listing'
+  | 'article_detail'
+  | 'videos'
+  | 'gallery'
+  | 'documents'
+  | 'search';
+
+export interface AdPlacementConfig {
+  key: string;
+  name: string;
+  pageGroup: AdPlacementPageGroup;
+  description: string;
+  recommendedSize: string;
+  enabled: boolean;
+  mode: 'inherit' | 'ad_item' | 'adsense' | 'placeholder' | 'disabled';
+  assignedAdId?: string;
+  adsenseSlotId?: string;
+  desktop: boolean;
+  tablet: boolean;
+  mobile: boolean;
+  showLabel: boolean;
+  labelText: string;
+  alignment: 'left' | 'center' | 'right';
+  maxWidth?: string;
+  marginY?: string;
+  backgroundColor?: string;
+  borderRadius?: string;
+}
+
+export interface AdItemRecord {
+  id: string;
+  name: string;
+  advertiserName: string;
+  campaignId?: string | null;
+  adType: 'custom_banner' | 'sponsored' | 'house_promo' | 'adsense' | 'native';
+  slotKey: string;
+  placements: string[];
+  imageUrl?: string;
+  altText?: string;
+  title?: string;
+  bodyText?: string;
+  ctaLabel?: string;
+  linkUrl?: string;
+  openNewTab: boolean;
+  sponsoredRel: boolean;
+  width?: number | null;
+  height?: number | null;
+  responsive: boolean;
+  alignment: 'left' | 'center' | 'right';
+  bgColor?: string;
+  borderRadius?: string;
+  marginY?: string;
+  padding?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  deviceTargets: ('desktop' | 'tablet' | 'mobile')[];
+  pageTargets: string[];
+  categoryTargets: string[];
+  adsenseSlotId?: string;
+  adsenseFormat?: 'auto' | 'horizontal' | 'vertical' | 'rectangle';
+  priority: number;
+  weight: number;
+  status: 'active' | 'paused' | 'scheduled' | 'expired';
+  impressions: number;
+  clicks: number;
+  manualRevenueNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdCampaignRecord {
+  id: string;
+  name: string;
+  advertiser: string;
+  status: 'active' | 'paused' | 'scheduled' | 'completed';
+  startDate?: string | null;
+  endDate?: string | null;
+  notes: string;
+  manualSponsorshipAmount: number;
+  currency: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AutomaticInArticleAdSettings {
+  enabled: boolean;
+  firstAfterParagraph: number;
+  repeatEveryParagraphs: number;
+  maxAdsPerArticle: number;
+  minWordCount: number;
+  minParagraphSpacing: number;
+  skipManualAdSections: boolean;
+  avoidHeadingsMediaTables: boolean;
+  defaultAdId?: string;
+  excludedCategories: string[];
+  excludedTags: string[];
+  excludedSlugs: string[];
+}
+
+export interface AdvertisementSettings {
+  masterEnabled: boolean;
+  pageSwitches: {
+    homepage: boolean;
+    articlesListing: boolean;
+    articleDetail: boolean;
+    videos: boolean;
+    gallery: boolean;
+    documents: boolean;
+    search: boolean;
+  };
+  deviceSwitches: {
+    desktop: boolean;
+    tablet: boolean;
+    mobile: boolean;
+  };
+  showSponsoredLabels: boolean;
+  defaultLabelText: string;
+  showDemoPlaceholders: boolean;
+  collapseEmptyContainers: boolean;
+  autoInArticle: AutomaticInArticleAdSettings;
+  adsense: {
+    enabled: boolean;
+    publisherId: string;
+    autoAdsEnabled: boolean;
+    adsTxtCustomLines: string;
+    disableInAdminAndPreview: boolean;
+  };
+  placements: Record<string, AdPlacementConfig>;
+}
+
+export interface TemplateDesignConfig {
+  version: number;
+  updatedAt: string;
+  updatedBy: string;
+  identity: {
+    siteName: string;
+    tagline: string;
+    logoUrl: string;
+    darkLogoUrl: string;
+    faviconUrl: string;
+    socialPreviewImage: string;
+    authorPhotoUrl: string;
+    authorRoleTitle: string;
+    authorSignatureText: string;
+  };
+  header: {
+    sticky: boolean;
+    heightPx: number;
+    layoutStyle: 'brand-left-nav-center' | 'brand-left-nav-right' | 'centered';
+    showLogo: boolean;
+    showTagline: boolean;
+    showSearch: boolean;
+    showThemeToggle: boolean;
+    showTicker: boolean;
+    tickerPosition: 'above_header' | 'below_header';
+    ctaLabel: string;
+    ctaHref: string;
+    ctaVisible: boolean;
+    backgroundColor: string;
+    darkBackgroundColor: string;
+    borderBottom: boolean;
+    mobileMenuStyle: 'drawer' | 'dropdown';
+  };
+  footer: {
+    columns: 3 | 4;
+    showBrandColumn: boolean;
+    showQuickLinks: boolean;
+    showInfoLinks: boolean;
+    showSocialIcons: boolean;
+    showNewsletterBox: boolean;
+    quickLinksHeading: string;
+    infoLinksHeading: string;
+    copyrightText: string;
+    creditText: string;
+    backgroundColor: string;
+    darkBackgroundColor: string;
+    textColor: string;
+  };
+  typography: {
+    headingFont: string;
+    bodyFont: string;
+    nepaliFont: string;
+    monoFont: string;
+    h1Size: string;
+    h2Size: string;
+    h3Size: string;
+    bodySize: string;
+    articleBodySize: string;
+    lineHeight: string;
+    letterSpacing: string;
+    paragraphSpacing: string;
+  };
+  colors: {
+    primaryBlue: string;
+    deepNavy: string;
+    accentSky: string;
+    pageBackground: string;
+    cardSurface: string;
+    borderColor: string;
+    primaryText: string;
+    secondaryText: string;
+    linkColor: string;
+    buttonBg: string;
+    buttonText: string;
+    darkPageBg: string;
+    darkSurface: string;
+    darkText: string;
+    darkBorder: string;
+  };
+  layout: {
+    containerWidthPx: number;
+    articleReadingWidthPx: number;
+    sectionGapPx: number;
+    cardRadiusPx: number;
+    cardPaddingPx: number;
+    shadowDepth: 'none' | 'subtle' | 'elevated';
+    gridColumns: 2 | 3;
+  };
+  buttons: {
+    buttonRadiusPx: number;
+    buttonStyle: 'solid' | 'outline' | 'soft';
+    badgeRadiusPx: number;
+    imageCropDefault: 'cover' | 'contain';
+  };
+  darkMode: {
+    enabled: boolean;
+    defaultMode: 'light' | 'dark' | 'system';
+    respectSystemPreference: boolean;
+    allowVisitorToggle: boolean;
+  };
+  customCss: {
+    enabled: boolean;
+    cssText: string;
+  };
+}
+
+export interface TemplateRevisionEntry {
+  id: string;
+  version: number;
+  note: string;
+  editorName: string;
+  createdAt: string;
+  config: TemplateDesignConfig;
+}
+
 export type SidebarWidgetKey =
   | 'search'
   | 'about_me'
@@ -406,6 +787,9 @@ export interface MaintenanceHistoryEntry {
 export interface MaintenanceConfig {
   enabled: boolean;
   mode: 'off' | 'immediate' | 'scheduled';
+  scope?: 'full' | 'partial';
+  partialPaths?: string[];
+  templateStyle?: 'minimal' | 'professional' | 'mountain' | 'dark' | 'custom';
   status: MaintenanceStatus;
   startDate: string;
   startTime: string;
@@ -462,6 +846,20 @@ export interface SiteSettings {
   socialLinks: SocialLinkItem[];
   contactFaqs: { id: string; question: string; answer: string }[];
   sidebarConfig?: PageSidebarConfig;
+  templateDesign?: TemplateDesignConfig;
+  templateDraft?: TemplateDesignConfig;
+  templateHistory?: TemplateRevisionEntry[];
+  adsConfig?: AdvertisementSettings;
+  articleDefaults?: {
+    defaultAuthorName: string;
+    defaultCategory: string;
+    defaultCommentsEnabled: boolean;
+    defaultShowToc: boolean;
+    defaultShowProgressBar: boolean;
+    defaultShowAuthorBio: boolean;
+    defaultShowShareButtons: boolean;
+    autoSaveIntervalSeconds: number;
+  };
   integrations: {
     id: string;
     name: string;
@@ -507,6 +905,20 @@ export interface UserRecord {
   createdAt: string;
 }
 
+export interface UserProfileRecord {
+  email: string;
+  name: string;
+  role: UserRecord['role'];
+  bio?: string;
+  avatarUrl?: string;
+  signature?: string;
+  roleTitle?: string;
+  preferredTheme?: 'light' | 'dark' | 'system';
+  density?: 'comfortable' | 'compact';
+  mfaEnabled: boolean;
+  lastLoginAt: string | null;
+}
+
 export interface AuditLogRecord {
   id: string;
   actorEmail: string;
@@ -536,6 +948,18 @@ export interface CalendarScheduleEvent {
   kind: 'article' | 'home' | 'announcement' | 'maintenance';
 }
 
+export interface ContentSummaryRow {
+  module: string;
+  total: number;
+  published: number;
+  draft: number;
+  scheduled?: number;
+  pendingReview?: number;
+  trashed?: number;
+  homepageEligible?: number;
+  homepageRendered?: number;
+}
+
 export interface AdminOverviewData {
   isDemoMode: boolean;
   kpis: {
@@ -543,11 +967,24 @@ export interface AdminOverviewData {
     publishedArticles: number;
     draftArticles: number;
     scheduledArticles: number;
+    pendingReviewArticles: number;
     totalPages: number;
     totalVideos: number;
+    galleryAlbums: number;
     galleryPhotos: number;
     documents: number;
+    mediaAssets: number;
+    commentsTotal: number;
+    pendingComments: number;
+    unreadMessages: number;
+    subscribersCount: number;
+    activeAdsCount: number;
+    enabledAdPlacements: number;
+    totalAdPlacements: number;
+    totalImpressions: number;
+    totalClicks: number;
   };
+  contentSummary: ContentSummaryRow[];
   analytics: {
     totalVisitors: string;
     uniqueVisitors: string;
@@ -560,6 +997,7 @@ export interface AdminOverviewData {
   };
   earnings: {
     monetizationActive: boolean;
+    adsenseConfigured: boolean;
     estimatedEarnings: string;
     todayEarnings: string;
     monthlyEarnings: string;
@@ -569,8 +1007,8 @@ export interface AdminOverviewData {
     rpm: string;
     revenueSeries: { date: string; value: number }[];
   };
-  storageBytes?: number;
-  mediaCount?: number;
+  storageBytes: number;
+  mediaCount: number;
   latestBackupAt?: string | null;
   lastUpdatedAt?: string;
   pendingUpdatesCount?: number;

@@ -191,4 +191,33 @@ export interface CmsRepository {
     entityType: import('../../shared/homeImport').HomeImportEntityType,
     ids: string[]
   ): Promise<void>;
+
+  // Phase 2: Article Revisions, Categories, Tags, Advertisement Items & Campaigns, Telemetry, Preferences
+  listArticleRevisions(articleId: string, limit?: number): Promise<import('../../shared/types').ArticleRevisionRecord[]>;
+  getArticleRevisionById(revisionId: string): Promise<import('../../shared/types').ArticleRevisionRecord | null>;
+  saveArticleRevision(revision: import('../../shared/types').ArticleRevisionRecord): Promise<import('../../shared/types').ArticleRevisionRecord>;
+
+  listCategories(): Promise<import('../../shared/types').CategoryRecord[]>;
+  upsertCategory(category: import('../../shared/types').CategoryRecord): Promise<import('../../shared/types').CategoryRecord>;
+  deleteCategory(id: string, reassignToName?: string): Promise<void>;
+
+  listTags(): Promise<import('../../shared/types').TagRecord[]>;
+  upsertTag(tag: import('../../shared/types').TagRecord): Promise<import('../../shared/types').TagRecord>;
+  deleteTag(id: string): Promise<void>;
+
+  listAdItems(): Promise<import('../../shared/types').AdItemRecord[]>;
+  upsertAdItem(item: import('../../shared/types').AdItemRecord): Promise<import('../../shared/types').AdItemRecord>;
+  deleteAdItem(id: string): Promise<void>;
+  recordAdItemEvent(adId: string, eventType: 'impression' | 'click'): Promise<void>;
+
+  listAdCampaigns(): Promise<import('../../shared/types').AdCampaignRecord[]>;
+  upsertAdCampaign(campaign: import('../../shared/types').AdCampaignRecord): Promise<import('../../shared/types').AdCampaignRecord>;
+  deleteAdCampaign(id: string): Promise<void>;
+
+  listAdEvents(limit?: number): Promise<import('../../shared/cmsLogic').AdEventRow[]>;
+  listAnalyticsEvents(limit?: number): Promise<import('../../shared/cmsLogic').AnalyticsEventRow[]>;
+
+  getAdminPreferences(userEmail: string): Promise<import('../../shared/types').AdminUiPreferences>;
+  saveAdminPreferences(userEmail: string, prefs: import('../../shared/types').AdminUiPreferences): Promise<import('../../shared/types').AdminUiPreferences>;
 }
+

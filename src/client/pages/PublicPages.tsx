@@ -20,6 +20,7 @@ import {
   MapPin,
   MessageSquare,
   Play,
+  Printer,
   Quote,
   Search,
   Share2,
@@ -27,8 +28,14 @@ import {
   Tag,
   X,
 } from 'lucide-react';
+import { getDefaultAdvertisementSettings } from '../../shared/adsLogic';
 import { DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
 import { resolveSidebarTemplate } from '../../shared/homeLayout';
+import {
+  buildArticleRenderSegments,
+  computeReadingStats,
+  extractHeadingsAndInjectIds,
+} from '../../shared/htmlSanitizer';
 import type {
   ArticleRecord,
   CommentRecord,
@@ -56,6 +63,7 @@ import { Link, useRouter } from '../router';
 import { useTheme } from '../theme';
 import { FileTypeBadge, SocialIcon } from '../components/BrandMark';
 import { AdSlotBand } from '../components/HomeSections';
+import { PublicAdSlot } from '../components/PublicAdSlot';
 import { LatestUpdatesStrip, PublicFooter, PublicHeader } from '../components/PublicShell';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 
@@ -78,22 +86,12 @@ function PublicPageLayout({
 
 interface TocHeading {
   id: string;
+  level?: 2 | 3 | 4;
   text: string;
 }
 
 function extractHeadingsAndDecorate(html: string): { html: string; headings: TocHeading[] } {
-  const headings: TocHeading[] = [];
-  let idx = 0;
-  const decorated = (html || '').replace(/<h([23])([^>]*)>([\s\S]*?)<\/h\1>/gi, (_m, level, attrs, inner) => {
-    idx += 1;
-    const text = String(inner).replace(/<[^>]+>/g, '').trim();
-    const idMatch = String(attrs).match(/id=["']([^"']+)["']/i);
-    const id = idMatch ? idMatch[1] : `sec-${idx}`;
-    if (text) headings.push({ id, text });
-    const hasId = Boolean(idMatch);
-    return `<h${level}${hasId ? attrs : `${attrs} id="${id}"`}${String(attrs).includes('scroll-mt') ? '' : ' class="scroll-mt-20"'}>${inner}</h${level}>`;
-  });
-  return { html: decorated, headings };
+  return extractHeadingsAndInjectIds(html || '');
 }
 
 function useResolvedSidebar(data: PublicBootstrapData, templateKey: SidebarTemplateKey) {
@@ -124,6 +122,7 @@ function DynamicSidebar({
   relatedArticles,
   relatedVideos,
   currentArticleSlug,
+  currentArticle,
 }: {
   pageKey: SidebarTemplateKey;
   data: PublicBootstrapData;
@@ -131,6 +130,7 @@ function DynamicSidebar({
   relatedArticles?: ArticleRecord[];
   relatedVideos?: VideoRecord[];
   currentArticleSlug?: string;
+  currentArticle?: ArticleRecord | null;
 }) {
   const { navigate } = useRouter();
   const { resolved } = useTheme();
@@ -369,7 +369,52 @@ function DynamicSidebar({
           </div>
         );
 
-      case 'ad_sidebar':
+      case 'ad_sidebar': {
+        if (pageKey === 'articleDetail') {
+          return (
+            <React.Fragment key={w.id}>
+              <PublicAdSlot
+                placementKey="article_sidebar_top"
+                pageGroup="article_detail"
+                data={data}
+                article={currentArticle}
+                tall
+                isPreviewOrAdmin={Boolean(data.previewEnabled)}
+              />
+              <PublicAdSlot
+                placementKey="article_sidebar_middle"
+                pageGroup="article_detail"
+                data={data}
+                article={currentArticle}
+                isPreviewOrAdmin={Boolean(data.previewEnabled)}
+              />
+            </React.Fragment>
+          );
+        }
+        if (pageKey === 'articles' || pageKey === 'videos' || pageKey === 'documents') {
+          const slotKey =
+            pageKey === 'articles'
+              ? 'articles_sidebar_top'
+              : pageKey === 'videos'
+                ? 'videos_sidebar'
+                : 'documents_sidebar';
+          const group =
+            pageKey === 'articles'
+              ? 'articles_listing'
+              : pageKey === 'videos'
+                ? 'videos'
+                : 'documents';
+          return (
+            <PublicAdSlot
+              key={w.id}
+              placementKey={slotKey}
+              pageGroup={group}
+              data={data}
+              tall
+              isPreviewOrAdmin={Boolean(data.previewEnabled)}
+            />
+          );
+        }
         return (
           <AdSlotBand
             key={w.id}
@@ -378,6 +423,7 @@ function DynamicSidebar({
             tall
           />
         );
+      }
 
       case 'newsletter':
         return (
@@ -685,6 +731,12 @@ export function ArticlesListPage({ data }: { data: PublicBootstrapData }) {
   return (
     <PublicPageLayout data={data}>
       <div className="space-y-6">
+        <PublicAdSlot
+          placementKey="articles_top_banner"
+          pageGroup="articles_listing"
+          data={data}
+          isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        />
         {/* Featured Banner */}
         {featured && (
           <Link
@@ -849,6 +901,8 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
   const [cTurnstile, setCTurnstile] = useState('');
   const [cStatus, setCStatus] = useState<{ ok?: boolean; msg?: string }>({});
   const [copiedLink, setCopiedLink] = useState(false);
+  const [tocOpen, setTocOpen] = useState(true);
+  const [scrollProgress, setScrollProgress] = useState(0);
 
   useEffect(() => {
     setState((s) => ({ ...s, loading: true }));
@@ -860,10 +914,43 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
       .catch(() => setState({ loading: false, article: null, comments: [], related: [] }));
   }, [slug]);
 
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const total = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const pct = Math.max(0, Math.min(100, (window.scrollY / total) * 100));
+      setScrollProgress(pct);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug]);
+
   const decorated = useMemo(
     () => extractHeadingsAndDecorate(state.article?.bodyHtml || ''),
-    [state.article?.bodyHtml],
+    [state.article?.bodyHtml]
   );
+
+  const readingStats = useMemo(
+    () => computeReadingStats(state.article?.bodyHtml || '', state.article?.meta?.manualReadingTime || state.article?.readingTime),
+    [state.article?.bodyHtml, state.article?.meta?.manualReadingTime, state.article?.readingTime]
+  );
+
+  const renderSegments = useMemo(() => {
+    if (!state.article) return [];
+    const adsConfig = data.settings.adsConfig || getDefaultAdvertisementSettings();
+    const artAds = state.article.meta?.adSettings;
+    return buildArticleRenderSegments(decorated.html, {
+      allowManualAds: artAds?.allowManualPlacements !== false && !artAds?.disableAllAds,
+      allowAutoAds: !artAds?.disableAutoInArticleAds && !artAds?.disableAllAds,
+      autoSettings: adsConfig.autoInArticle,
+      articleWords: readingStats.words,
+      articleCategory: state.article.category,
+      articleTags: state.article.tags,
+      articleSlug: state.article.slug,
+      maxAutoOverride: artAds?.maxAutoAdsOverride,
+    });
+  }, [decorated.html, state.article, data.settings.adsConfig, readingStats.words]);
 
   const sb = useResolvedSidebar(data, 'articleDetail');
 
@@ -879,6 +966,30 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
   const art = state.article;
   const shareUrl = typeof window !== 'undefined' ? window.location.href : `https://${data.settings.domain}/articles/${art.slug}`;
   const { mainCls } = getMainAndAsideOrder(sb.hasSidebar, sb.tpl.placement, sb.tpl.mobileBehavior, sb.tpl.sticky);
+
+  const idxInFeed = data.articles.findIndex((a) => a.slug === art.slug);
+  const prevArticle = idxInFeed > 0 ? data.articles[idxInFeed - 1] : null;
+  const nextArticle = idxInFeed >= 0 && idxInFeed < data.articles.length - 1 ? data.articles[idxInFeed + 1] : null;
+
+  const authorAvatar =
+    art.meta?.authorAvatar ||
+    data.settings.templateDesign?.identity?.authorPhotoUrl ||
+    '/assets/extracted/about_portrait.png';
+  const authorRole = data.settings.templateDesign?.identity?.authorRoleTitle || 'Writer & Digital Creator';
+  const authorBio = art.meta?.authorBio || data.settings.bio;
+  const authorSignature =
+    art.meta?.authorSignatureText || data.settings.templateDesign?.identity?.authorSignatureText || `— ${art.authorName}`;
+  const showProgressBar = art.meta?.showProgressBar !== false;
+  const showCoverImage = art.meta?.showCoverImage !== false && Boolean(art.coverImage);
+  const showToc = art.meta?.showToc !== false && decorated.headings.length >= 2;
+  const showShareButtons = art.meta?.showShareButtons !== false;
+  const showAuthorBioBox = art.meta?.showAuthorBioBox !== false;
+  const showAuthorSignature = art.meta?.showAuthorSignature !== false;
+  const showRelatedArticles = art.meta?.showRelatedArticles !== false && state.related.length > 0;
+  const updatedDisplayMode = art.meta?.updatedDisplayMode || 'auto';
+  const showUpdatedDate =
+    updatedDisplayMode === 'both' ||
+    (updatedDisplayMode === 'auto' && Boolean(art.updatedAt) && art.updatedAt.slice(0, 10) !== (art.publishedAt || '').slice(0, 10));
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -902,39 +1013,183 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
 
   return (
     <PublicPageLayout data={data}>
+      {showProgressBar && (
+        <div
+          aria-hidden="true"
+          className="fixed top-0 left-0 right-0 h-[3px] z-50 bg-transparent pointer-events-none"
+        >
+          <div
+            className="h-full bg-[#155EEF] dark:bg-[#38BDF8] transition-[width] duration-75"
+            style={{ width: `${scrollProgress}%` }}
+          />
+        </div>
+      )}
+
+      <PublicAdSlot
+        placementKey="article_above_header"
+        pageGroup="article_detail"
+        data={data}
+        article={art}
+        isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        className="mb-4"
+      />
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <article
           className={`${mainCls} bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-5 sm:p-8 space-y-5`}
         >
-          <div className="space-y-3">
-            <Link href="/articles" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Articles</span>
+          {/* Editorial Breadcrumb */}
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-[#64748B] dark:text-slate-400">
+            <Link href="/" className="hover:text-[#0667FD] dark:hover:text-[#38BDF8]">Home</Link>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+            <Link href="/articles" className="hover:text-[#0667FD] dark:hover:text-[#38BDF8]">Articles</Link>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+            <Link href={`/articles?category=${encodeURIComponent(art.category)}`} className="font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline">
+              {art.category}
             </Link>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] dark:text-slate-400">
-              <span className="font-semibold text-[#0667FD] dark:text-[#38BDF8]">{art.category}</span>
-              <span aria-hidden="true">·</span>
-              <span>{art.publishedAt}</span>
-              <span aria-hidden="true">·</span>
-              <span>{art.readingTime}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{art.views.toLocaleString()} views</span>
-            </div>
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl leading-tight text-[#071A3A] dark:text-white">
+          </nav>
+
+          {/* Article Header & Author Meta */}
+          <header className="space-y-3">
+            <h1 className="font-display font-extrabold text-2xl sm:text-[34px] leading-[1.22] tracking-tight text-[#071A3A] dark:text-white">
               {art.title}
             </h1>
-          </div>
+            {art.subtitle && (
+              <p className="text-base sm:text-lg text-[#475569] dark:text-slate-300 leading-relaxed font-normal">
+                {art.subtitle}
+              </p>
+            )}
 
-          <img
-            src={art.coverImage}
-            alt={art.title}
-            className="w-full h-56 sm:h-72 object-cover rounded-xl border border-[#E2E8F0] dark:border-[#123661]"
-            referrerPolicy="no-referrer"
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F5F9] dark:border-[#0D2E54]">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={authorAvatar}
+                  alt={art.authorName}
+                  className="w-9 h-9 rounded-full object-cover object-top border border-[#E2E8F0] dark:border-[#183E6B]"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-xs leading-tight">
+                  <div className="font-bold text-[#0F172A] dark:text-white">{art.authorName}</div>
+                  <div className="text-[11px] text-[#64748B] dark:text-slate-400">{authorRole}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] dark:text-slate-400 tabular-nums">
+                {art.publishedAt && <span>Published {art.publishedAt}</span>}
+                {showUpdatedDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Updated {art.updatedAt.slice(0, 10)}</span>
+                  </>
+                )}
+                <span aria-hidden="true">·</span>
+                <span>{readingStats.readingTimeLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span>{art.views.toLocaleString()} views</span>
+              </div>
+            </div>
+          </header>
+
+          <PublicAdSlot
+            placementKey="article_below_title"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
           />
 
-          <div
-            className="prose prose-slate dark:prose-invert max-w-none text-[15px] leading-relaxed space-y-4 [&>h2]:font-display [&>h2]:font-bold [&>h2]:text-xl [&>h2]:pt-2 [&>ul]:list-disc [&>ul]:pl-5 [&>ul]:space-y-1"
-            dangerouslySetInnerHTML={{ __html: decorated.html }}
+          {showCoverImage && (
+            <figure className="space-y-1.5">
+              <img
+                src={art.coverImage}
+                alt={art.title}
+                className="w-full h-56 sm:h-80 object-cover rounded-xl border border-[#E2E8F0] dark:border-[#123661]"
+                referrerPolicy="no-referrer"
+              />
+            </figure>
+          )}
+
+          <PublicAdSlot
+            placementKey="article_below_cover"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
+          />
+
+          {/* Collapsible Table of Contents */}
+          {showToc && (
+            <section
+              aria-label="Table of Contents"
+              className="rounded-xl border border-[#E2E8F0] dark:border-[#123661] bg-[#F8FAFC] dark:bg-[#03162D] overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => setTocOpen((v) => !v)}
+                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-white hover:bg-slate-100/70 dark:hover:bg-[#062244]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <List className="w-4 h-4 text-[#155EEF] dark:text-[#38BDF8]" />
+                  <span>In This Article ({decorated.headings.length} sections)</span>
+                </span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${tocOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {tocOpen && (
+                <ul className="px-4 pb-3.5 pt-1 space-y-1.5 text-xs border-t border-[#E2E8F0] dark:border-[#123661]">
+                  {decorated.headings.map((h) => (
+                    <li key={h.id} className={h.level === 3 ? 'pl-4' : h.level === 4 ? 'pl-7' : ''}>
+                      <a
+                        href={`#${h.id}`}
+                        className="text-[#334155] dark:text-slate-300 hover:text-[#155EEF] dark:hover:text-[#38BDF8] font-medium block py-0.5"
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          <PublicAdSlot
+            placementKey="article_before_body"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
+          />
+
+          {/* Structured Prose + Manual & Auto In-Article Ads */}
+          <div className="space-y-4">
+            {renderSegments.map((seg, idx) =>
+              seg.kind === 'html' ? (
+                <div
+                  key={`prose-${idx}`}
+                  className="cms-article-prose text-[16.5px] leading-[1.78] text-[#101828] dark:text-slate-100"
+                  dangerouslySetInnerHTML={{ __html: seg.html }}
+                />
+              ) : (
+                <PublicAdSlot
+                  key={`ad-${idx}-${seg.placementKey}`}
+                  placementKey={seg.placementKey}
+                  pageGroup="article_detail"
+                  data={data}
+                  article={art}
+                  preferredAdId={seg.adId}
+                  alignOverride={seg.align}
+                  customLabel={seg.customLabel}
+                  isPreviewOrAdmin={Boolean(data.previewEnabled)}
+                />
+              )
+            )}
+          </div>
+
+          <PublicAdSlot
+            placementKey="article_end_of_body"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
           />
 
           {art.quoteText && (
@@ -949,8 +1204,8 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
             </blockquote>
           )}
 
-          {/* Share & Tags */}
-          <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#123661] flex flex-wrap items-center justify-between gap-3">
+          {/* Tags & Share / Print Actions */}
+          <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#123661] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               {(art.tags || []).map((t) => (
                 <Link
@@ -962,43 +1217,124 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
                 </Link>
               ))}
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-[#64748B] inline-flex items-center gap-1">
-                <Share2 className="w-3.5 h-3.5" /> Share:
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(shareUrl).catch(() => {});
-                  setCopiedLink(true);
-                  setTimeout(() => setCopiedLink(false), 1800);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
-              >
-                {copiedLink ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
-              </button>
-              <a
-                href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
-              >
-                LinkedIn
-              </a>
-              <a
-                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
-              >
-                Facebook
-              </a>
-            </div>
+            {showShareButtons && (
+              <div className="flex items-center gap-2 text-xs flex-wrap">
+                <span className="text-[#64748B] inline-flex items-center gap-1">
+                  <Share2 className="w-3.5 h-3.5" /> Share:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
+                >
+                  {copiedLink ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold print:hidden"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>Print</span>
+                </button>
+                <a
+                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
+                >
+                  LinkedIn
+                </a>
+                <a
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] hover:border-[#0667FD] font-semibold"
+                >
+                  Facebook
+                </a>
+              </div>
+            )}
           </div>
 
+          {/* Author Bio Card */}
+          {showAuthorBioBox && (
+            <section className="rounded-xl bg-[#F8FAFC] dark:bg-[#03162D] border border-[#E2E8F0] dark:border-[#123661] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+              <img
+                src={authorAvatar}
+                alt={art.authorName}
+                className="w-16 h-16 rounded-xl object-cover object-top border border-[#E2E8F0] dark:border-[#183E6B] shrink-0"
+                referrerPolicy="no-referrer"
+              />
+              <div className="flex-1 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{art.authorName}</div>
+                    <div className="text-[11px] font-medium text-[#155EEF] dark:text-[#38BDF8]">{authorRole}</div>
+                  </div>
+                  <Link href="/about" className="text-xs font-semibold text-[#155EEF] dark:text-[#38BDF8] hover:underline">
+                    Full Biography →
+                  </Link>
+                </div>
+                <p className="text-xs text-[#475569] dark:text-slate-300 leading-relaxed">{authorBio}</p>
+                {showAuthorSignature && authorSignature && (
+                  <div className="text-xs italic font-semibold text-[#64748B] dark:text-slate-400 pt-0.5">
+                    {authorSignature}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          <PublicAdSlot
+            placementKey="article_after_author"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
+          />
+
+          {/* Previous / Next Article Navigation */}
+          {(prevArticle || nextArticle) && (
+            <nav aria-label="Article sequence navigation" className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              {prevArticle ? (
+                <Link
+                  href={`/articles/${prevArticle.slug}`}
+                  className="rounded-xl border border-[#E2E8F0] dark:border-[#123661] hover:border-[#155EEF] p-3.5 text-left transition-colors"
+                >
+                  <div className="text-[11px] font-semibold text-[#64748B] inline-flex items-center gap-1">
+                    <ArrowLeft className="w-3 h-3" /> Previous Article
+                  </div>
+                  <div className="font-display font-bold text-xs text-[#0F172A] dark:text-white mt-1 line-clamp-1">
+                    {prevArticle.title}
+                  </div>
+                </Link>
+              ) : (
+                <div />
+              )}
+              {nextArticle && (
+                <Link
+                  href={`/articles/${nextArticle.slug}`}
+                  className="rounded-xl border border-[#E2E8F0] dark:border-[#123661] hover:border-[#155EEF] p-3.5 text-right transition-colors"
+                >
+                  <div className="text-[11px] font-semibold text-[#64748B] inline-flex items-center gap-1">
+                    Next Article <ArrowRight className="w-3 h-3" />
+                  </div>
+                  <div className="font-display font-bold text-xs text-[#0F172A] dark:text-white mt-1 line-clamp-1">
+                    {nextArticle.title}
+                  </div>
+                </Link>
+              )}
+            </nav>
+          )}
+
           {/* Related Articles */}
-          {state.related.length > 0 && (
+          {showRelatedArticles && (
             <section className="pt-4 border-t border-[#E2E8F0] dark:border-[#123661] space-y-3">
               <h2 className="font-display font-bold text-lg">Related Articles</h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1015,6 +1351,14 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
               </div>
             </section>
           )}
+
+          <PublicAdSlot
+            placementKey="article_before_comments"
+            pageGroup="article_detail"
+            data={data}
+            article={art}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
+          />
 
           {/* Moderated Comments */}
           {art.commentsEnabled && (
@@ -1093,8 +1437,18 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
           headings={decorated.headings}
           relatedArticles={state.related}
           currentArticleSlug={art.slug}
+          currentArticle={art}
         />
       </div>
+
+      <PublicAdSlot
+        placementKey="article_bottom_banner"
+        pageGroup="article_detail"
+        data={data}
+        article={art}
+        isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        className="mt-6"
+      />
     </PublicPageLayout>
   );
 }
@@ -1116,6 +1470,12 @@ export function VideosPage({ data }: { data: PublicBootstrapData }) {
   return (
     <PublicPageLayout data={data}>
       <div className="space-y-6">
+        <PublicAdSlot
+          placementKey="videos_top_banner"
+          pageGroup="videos"
+          data={data}
+          isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-display font-extrabold text-2xl text-[#071A3A] dark:text-white">Videos</h1>
@@ -1175,6 +1535,13 @@ export function VideosPage({ data }: { data: PublicBootstrapData }) {
                 </div>
               </div>
             )}
+
+            <PublicAdSlot
+              placementKey="videos_below_player"
+              pageGroup="videos"
+              data={data}
+              isPreviewOrAdmin={Boolean(data.previewEnabled)}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filtered.map((vid) => (
@@ -1264,6 +1631,12 @@ export function VideoDetailPage({ data, slug }: { data: PublicBootstrapData; slu
             </div>
             <h1 className="font-display font-extrabold text-2xl">{v.title}</h1>
             <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">{v.description}</p>
+            <PublicAdSlot
+              placementKey="videos_below_player"
+              pageGroup="videos"
+              data={data}
+              isPreviewOrAdmin={Boolean(data.previewEnabled)}
+            />
           </div>
         </div>
         <DynamicSidebar pageKey="videoDetail" data={data} relatedVideos={state.related} />
@@ -1282,6 +1655,12 @@ export function GalleryListPage({ data }: { data: PublicBootstrapData }) {
     <PublicPageLayout data={data}>
       <TemplateSidebarGrid pageKey="gallery" data={data}>
       <div className="space-y-6">
+        <PublicAdSlot
+          placementKey="gallery_top_banner"
+          pageGroup="gallery"
+          data={data}
+          isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        />
         <div className="relative rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#123661] h-48 sm:h-56">
           <img
             src="/assets/extracted/gallery_1.png"
@@ -1490,6 +1869,12 @@ export function DocumentsListPage({ data }: { data: PublicBootstrapData }) {
   return (
     <PublicPageLayout data={data}>
       <div className="space-y-5">
+        <PublicAdSlot
+          placementKey="documents_top_banner"
+          pageGroup="documents"
+          data={data}
+          isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-display font-extrabold text-2xl">Documents & Resources</h1>
@@ -1871,6 +2256,12 @@ export function SearchPage({ data }: { data: PublicBootstrapData }) {
     <PublicPageLayout data={data}>
       <TemplateSidebarGrid pageKey="search" data={data}>
       <div className="max-w-3xl mx-auto space-y-5">
+        <PublicAdSlot
+          placementKey="search_top_banner"
+          pageGroup="search"
+          data={data}
+          isPreviewOrAdmin={Boolean(data.previewEnabled)}
+        />
         <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-5 space-y-4">
           <h1 className="font-display font-extrabold text-2xl">Search Results</h1>
           <form onSubmit={handleSubmit} className="flex gap-2">

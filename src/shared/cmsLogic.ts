@@ -4,6 +4,7 @@ import type {
   ArticleRecord,
   AuditLogRecord,
   BackupRecord,
+  DocumentRecord,
   GalleryAlbumRecord,
   HomeLayoutDocument,
   MediaAssetRecord,
@@ -375,6 +376,7 @@ export function aggregateRealAnalytics(
     },
     earnings: {
       monetizationActive: hasExternalAdProvider,
+      adsenseConfigured: false,
       estimatedEarnings: '$0.00',
       todayEarnings: '$0.00',
       monthlyEarnings: '$0.00',
@@ -389,3 +391,108 @@ export function aggregateRealAnalytics(
 
 export type BackupRecordRow = BackupRecord;
 export type NewsletterCampaignRow = NewsletterCampaignRecord;
+
+export function buildContentSummaryRows(input: {
+  articles: ArticleRecord[];
+  pages: PageRecord[];
+  videos: VideoRecord[];
+  albums: GalleryAlbumRecord[];
+  documents: Array<DocumentRecord | DocumentRecordStub>;
+  announcements: AnnouncementRecord[];
+  comments: CommentRecord[];
+  messages: MessageRecord[];
+  subscribers: SubscriberRecord[];
+  adItems?: import('./types').AdItemRecord[];
+  adSlots?: AdSlotRecord[];
+}): import('./types').ContentSummaryRow[] {
+  const { articles, pages, videos, albums, documents, announcements, comments, messages, subscribers, adItems = [], adSlots = [] } = input;
+  const artPublished = articles.filter((a) => a.status === 'published');
+  const artDraft = articles.filter((a) => a.status === 'draft' && a.workflowState !== 'pending_review');
+  const artPending = articles.filter((a) => a.workflowState === 'pending_review');
+  const artScheduled = articles.filter((a) => a.status === 'scheduled');
+  const artTrashed = articles.filter((a) => a.status === 'trashed');
+
+  const homepageEligibleArticles = artPublished.filter((a) => a.meta?.showOnHomepage !== false);
+  const homepageRenderedArticles = homepageEligibleArticles.slice(0, 6);
+
+  return [
+    {
+      module: 'Articles',
+      total: articles.length,
+      published: artPublished.length,
+      draft: artDraft.length,
+      scheduled: artScheduled.length,
+      pendingReview: artPending.length,
+      trashed: artTrashed.length,
+      homepageEligible: homepageEligibleArticles.length,
+      homepageRendered: homepageRenderedArticles.length,
+    },
+    {
+      module: 'Pages',
+      total: pages.length,
+      published: pages.filter((p) => p.status === 'published').length,
+      draft: pages.filter((p) => p.status === 'draft').length,
+      trashed: pages.filter((p) => p.status === 'trashed').length,
+    },
+    {
+      module: 'Videos',
+      total: videos.length,
+      published: videos.filter((v) => v.status === 'published').length,
+      draft: videos.filter((v) => v.status === 'draft').length,
+      trashed: videos.filter((v) => v.status === 'trashed').length,
+      homepageEligible: videos.filter((v) => v.status === 'published').length,
+      homepageRendered: Math.min(4, videos.filter((v) => v.status === 'published').length),
+    },
+    {
+      module: 'Gallery Albums',
+      total: albums.length,
+      published: albums.filter((al) => al.status === 'published').length,
+      draft: albums.filter((al) => al.status === 'draft').length,
+      trashed: albums.filter((al) => al.status === 'trashed').length,
+      homepageEligible: albums.filter((al) => al.status === 'published').length,
+      homepageRendered: Math.min(4, albums.filter((al) => al.status === 'published').length),
+    },
+    {
+      module: 'Documents',
+      total: documents.length,
+      published: documents.filter((d) => d.status === 'published').length,
+      draft: documents.filter((d) => d.status === 'draft').length,
+      trashed: documents.filter((d) => d.status === 'trashed').length,
+      homepageEligible: documents.filter((d) => d.status === 'published').length,
+      homepageRendered: Math.min(4, documents.filter((d) => d.status === 'published').length),
+    },
+    {
+      module: 'Announcements',
+      total: announcements.length,
+      published: announcements.filter((an) => an.active).length,
+      draft: announcements.filter((an) => !an.active).length,
+    },
+    {
+      module: 'Comments',
+      total: comments.length,
+      published: comments.filter((c) => c.status === 'approved').length,
+      draft: comments.filter((c) => c.status === 'pending').length,
+      trashed: comments.filter((c) => c.status === 'trashed' || c.status === 'spam').length,
+    },
+    {
+      module: 'Messages',
+      total: messages.length,
+      published: messages.filter((m) => m.status === 'replied').length,
+      draft: messages.filter((m) => m.status === 'unread').length,
+    },
+    {
+      module: 'Newsletter Subscribers',
+      total: subscribers.length,
+      published: subscribers.filter((s) => s.status === 'verified').length,
+      draft: subscribers.filter((s) => s.status === 'pending').length,
+    },
+    {
+      module: 'Advertisements',
+      total: adItems.length > 0 ? adItems.length : adSlots.length,
+      published: adItems.length > 0 ? adItems.filter((ad) => ad.status === 'active').length : adSlots.filter((s) => s.enabled).length,
+      draft: adItems.length > 0 ? adItems.filter((ad) => ad.status === 'paused').length : adSlots.filter((s) => !s.enabled).length,
+      scheduled: adItems.filter((ad) => ad.status === 'scheduled').length,
+    },
+  ];
+}
+

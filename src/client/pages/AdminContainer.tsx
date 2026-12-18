@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { getDefaultAdminUiPreferences } from '../../shared/templateDefaults';
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AdminUiPreferences,
   AnnouncementRecord,
   ArticleRecord,
   DocumentRecord,
@@ -13,7 +15,12 @@ import type {
   VideoRecord,
 } from '../../shared/types';
 import { createAdminClient, getPublicSiteUrl, type PublicBootstrapData } from '../api';
-import { ADMIN_NAV_GROUPS, AdminShell, type AdminModuleKey } from '../components/AdminShell';
+import {
+  AdminShell,
+  resolveAdminRouteAlias,
+  type AdminModuleKey,
+  type CreateActionKey,
+} from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
 import { HomePageRenderer } from '../components/HomeSections';
 import { useRouter } from '../router';
@@ -21,8 +28,17 @@ import { AdminDashboardView } from './AdminDashboard';
 import { AdminModuleContent } from './AdminModules';
 import { HomeManagerView } from './HomeManagerPage';
 
-const VALID_MODULE_KEYS = new Set<AdminModuleKey>(
-  ADMIN_NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key))
+const ArticleManagerPage = React.lazy(() =>
+  import('./ArticleManagerPage').then((m) => ({ default: m.ArticleManagerPage }))
+);
+const TemplateEditorPage = React.lazy(() =>
+  import('./TemplateEditorPage').then((m) => ({ default: m.TemplateEditorPage }))
+);
+const AdsManagerPage = React.lazy(() =>
+  import('./AdsManagerPage').then((m) => ({ default: m.AdsManagerPage }))
+);
+const MaintenanceCenterPage = React.lazy(() =>
+  import('./MaintenanceCenterPage').then((m) => ({ default: m.MaintenanceCenterPage }))
 );
 
 interface AuthStatusResponse {
@@ -41,10 +57,10 @@ export function AdminContainer({
   initialModule?: AdminModuleKey;
   onPublicDataChanged: () => void;
 }) {
-  const { pathname, navigate } = useRouter();
+  const { pathname, query, navigate } = useRouter();
   const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
   const [token, setToken] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<AuthStatusResponse & { authMode?: string; user?: { email: string } } | null>(null);
+  const [authStatus, setAuthStatus] = useState<(AuthStatusResponse & { authMode?: string; user?: { email: string; name?: string; role?: string } }) | null>(null);
   const [authStatusLoading, setAuthStatusLoading] = useState(isAdminHost);
   const [authStatusError, setAuthStatusError] = useState<string | null>(null);
   const [email, setEmail] = useState('iamsalikram2057@gmail.com');
@@ -53,6 +69,7 @@ export function AdminContainer({
   const [authLoading, setAuthLoading] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const [preferences, setPreferences] = useState<AdminUiPreferences>(() => getDefaultAdminUiPreferences());
   const [homeBundle, setHomeBundle] = useState<{
     draft: HomeLayoutDocument;
     published: HomeLayoutDocument;
@@ -66,6 +83,7 @@ export function AdminContainer({
     adSlots: AdSlotRecord[];
     mediaAssets: MediaAssetRecord[];
   } | null>(null);
+
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<{
     message: string;
@@ -73,33 +91,36 @@ export function AdminContainer({
     status?: number;
   } | null>(null);
   const [startCreatingArticle, setStartCreatingArticle] = useState(false);
+  const [startCreatingAd, setStartCreatingAd] = useState(false);
   const [returnedFromHomeManager, setReturnedFromHomeManager] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [authSitePreview, setAuthSitePreview] = useState<PublicBootstrapData | null>(null);
 
-  const activeModule: AdminModuleKey = useMemo(() => {
-    if (initialModule) return initialModule;
+  const resolvedRoute = useMemo((): { module: AdminModuleKey; defaultTab?: string } => {
+    if (initialModule) return { module: initialModule };
     if (previewDemo) {
       const prefix = '/__preview/admin/';
       if (pathname.startsWith(prefix)) {
-        const seg = pathname.slice(prefix.length).split('/')[0] as AdminModuleKey;
-        if (VALID_MODULE_KEYS.has(seg)) return seg;
+        const seg = pathname.slice(prefix.length).split('/')[0];
+        return resolveAdminRouteAlias(seg) || { module: 'overview' };
       }
-      return 'dashboard';
+      return { module: 'overview' };
     }
     if (isAdminHost) {
-      const clean = pathname.replace(/^\/+/, '').split('/')[0] as AdminModuleKey;
-      if (VALID_MODULE_KEYS.has(clean)) return clean;
-      return 'dashboard';
+      const clean = pathname.replace(/^\/+/, '').split('/')[0];
+      return resolveAdminRouteAlias(clean) || { module: 'overview' };
     }
     const prefix = '/admin/';
     if (pathname.startsWith(prefix)) {
-      const seg = pathname.slice(prefix.length).split('/')[0] as AdminModuleKey;
-      if (VALID_MODULE_KEYS.has(seg)) return seg;
+      const seg = pathname.slice(prefix.length).split('/')[0];
+      return resolveAdminRouteAlias(seg) || { module: 'overview' };
     }
-    if (pathname === '/home-manager') return 'home-manager';
-    return 'dashboard';
+    if (pathname === '/home-manager') return { module: 'home-manager' };
+    return { module: 'overview' };
   }, [initialModule, pathname, previewDemo, isAdminHost]);
+
+  const activeModule = resolvedRoute.module;
+  const activeTab = query.get('tab') || resolvedRoute.defaultTab || '';
 
   const isAuthorized = (previewDemo && import.meta.env.DEV) || Boolean(token) || Boolean(authStatus?.authenticated);
 
@@ -122,7 +143,7 @@ export function AdminContainer({
         if (!r.ok) {
           throw new Error((s as { error?: string }).error || `Authentication check failed (${r.status})`);
         }
-        setAuthStatus(s as AuthStatusResponse & { authenticated?: boolean; user?: { email: string }; authMode?: string });
+        setAuthStatus(s as AuthStatusResponse & { authenticated?: boolean; user?: { email: string; name?: string; role?: string }; authMode?: string });
       })
       .catch((err) => {
         setAuthStatusError((err as Error).message || 'Unable to verify authentication status');
@@ -149,6 +170,7 @@ export function AdminContainer({
         documentsRes,
         adSlotsRes,
         mediaRes,
+        prefsRes,
       ] = await Promise.allSettled([
         client.getOverview(),
         client.getHome(),
@@ -160,9 +182,9 @@ export function AdminContainer({
         client.listDocuments(),
         client.listAds(),
         client.listMedia(),
+        client.fetchAdminPreferences(),
       ]);
 
-      // Check critical endpoints: overview, home, settings
       if (ovRes.status === 'rejected') {
         const err = ovRes.reason as Error & { status?: number };
         setAdminError({
@@ -193,7 +215,6 @@ export function AdminContainer({
         return;
       }
 
-      // Non-critical endpoints default to empty arrays if rejected
       const announcements = announcementsRes.status === 'fulfilled' ? announcementsRes.value : [];
       const articles = articlesRes.status === 'fulfilled' ? articlesRes.value : [];
       const videos = videosRes.status === 'fulfilled' ? videosRes.value : [];
@@ -201,6 +222,10 @@ export function AdminContainer({
       const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : [];
       const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : [];
       const mediaAssets = mediaRes.status === 'fulfilled' ? mediaRes.value : [];
+
+      if (prefsRes.status === 'fulfilled' && prefsRes.value) {
+        setPreferences({ ...getDefaultAdminUiPreferences(), ...prefsRes.value });
+      }
 
       setOverview(ovRes.value);
       setHomeBundle({
@@ -249,18 +274,88 @@ export function AdminContainer({
     return () => clearInterval(timer);
   }, [client, homeBundle?.settings.maintenance?.status, homeBundle?.settings.maintenanceMode, isAuthorized, loadOverviewAndHome, onPublicDataChanged]);
 
-  const selectModule = (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean }) => {
-    setReturnedFromHomeManager(Boolean(opts?.fromHomeManager) && mod !== 'home-manager');
-    if (previewDemo) {
-      navigate(mod === 'dashboard' ? '/__preview/admin' : `/__preview/admin/${mod}`);
-    } else if (isAdminHost) {
-      navigate(mod === 'dashboard' ? '/dashboard' : `/${mod}`);
-    } else {
-      if (mod === 'dashboard') navigate('/admin');
-      else if (mod === 'home-manager') navigate('/home-manager');
-      else navigate(`/admin/${mod}`);
-    }
-  };
+  const buildModuleUrl = useCallback(
+    (mod: AdminModuleKey, tab?: string) => {
+      let base: string;
+      if (previewDemo) {
+        base = mod === 'overview' ? '/__preview/admin' : `/__preview/admin/${mod}`;
+      } else if (isAdminHost) {
+        base = mod === 'overview' ? '/overview' : `/${mod}`;
+      } else if (mod === 'overview') {
+        base = '/admin';
+      } else if (mod === 'home-manager') {
+        base = '/home-manager';
+      } else {
+        base = `/admin/${mod}`;
+      }
+      if (tab && tab.trim()) {
+        return `${base}?tab=${encodeURIComponent(tab.trim())}`;
+      }
+      return base;
+    },
+    [previewDemo, isAdminHost]
+  );
+
+  const selectModule = useCallback(
+    (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean; tab?: string }) => {
+      setReturnedFromHomeManager(Boolean(opts?.fromHomeManager) && mod !== 'home-manager');
+      navigate(buildModuleUrl(mod, opts?.tab));
+    },
+    [buildModuleUrl, navigate]
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab: string) => {
+      navigate(buildModuleUrl(activeModule, nextTab), { replace: true });
+    },
+    [activeModule, buildModuleUrl, navigate]
+  );
+
+  const savePreferences = useCallback(
+    async (next: AdminUiPreferences) => {
+      setPreferences(next);
+      try {
+        await client.saveAdminPreferences(next);
+      } catch {
+        // Ignore transient preference save failures
+      }
+    },
+    [client]
+  );
+
+  const handleCreateAction = useCallback(
+    (kind: CreateActionKey) => {
+      switch (kind) {
+        case 'article':
+          setStartCreatingArticle(true);
+          selectModule('articles', { tab: 'all' });
+          break;
+        case 'advertisement':
+          setStartCreatingAd(true);
+          selectModule('ads', { tab: 'all' });
+          break;
+        case 'page':
+          selectModule('pages');
+          break;
+        case 'video':
+          selectModule('videos');
+          break;
+        case 'album':
+          selectModule('gallery');
+          break;
+        case 'document':
+          selectModule('documents');
+          break;
+        case 'media':
+          selectModule('media');
+          break;
+        case 'announcement':
+          selectModule('announcements');
+          break;
+      }
+    },
+    [selectModule]
+  );
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,16 +384,17 @@ export function AdminContainer({
 
   const notifCounts = useMemo(
     () => ({
-      pendingComments: overview?.recentComments.filter((c) => c.status === 'pending').length || 0,
-      unreadMessages: overview?.recentMessages.filter((m) => m.status === 'unread').length || 0,
+      pendingComments: overview?.kpis.pendingComments || 0,
+      unreadMessages: overview?.kpis.unreadMessages || 0,
       scheduledArticles: overview?.kpis.scheduledArticles || 0,
+      pendingReviewArticles: overview?.kpis.pendingReviewArticles || 0,
     }),
     [overview]
   );
 
   if (isAdminHost && authStatusLoading) {
     return (
-      <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
+      <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
         <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 text-center space-y-4">
           <div className="flex justify-center">
             <STLogoMark size={52} />
@@ -318,7 +414,7 @@ export function AdminContainer({
   if (!isAuthorized) {
     if (isAdminHost) {
       return (
-        <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
+        <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
           <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 space-y-5">
             <div className="text-center space-y-1.5">
               <div className="flex justify-center">
@@ -334,7 +430,7 @@ export function AdminContainer({
             <div className="space-y-2 pt-2">
               <a
                 href="/cdn-cgi/access/logout"
-                className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#124ED1] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Re-authenticate via Cloudflare Access</span>
@@ -362,7 +458,7 @@ export function AdminContainer({
               </button>
             </div>
 
-            <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-500">
+            <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-50">
               <button
                 type="button"
                 onClick={() => {
@@ -380,7 +476,7 @@ export function AdminContainer({
 
     const needsBootstrap = authStatus?.needsBootstrap;
     return (
-      <div className="min-h-screen bg-[#01132C] flex items-center justify-center p-4 text-white">
+      <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
         <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 space-y-5">
           <div className="text-center space-y-1.5">
             <div className="flex justify-center">
@@ -426,7 +522,7 @@ export function AdminContainer({
             <button
               type="submit"
               disabled={authLoading}
-              className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+              className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#124ED1] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               {needsBootstrap ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
               <span>{authLoading ? 'Verifying...' : needsBootstrap ? 'Claim Owner Account & Sign In' : 'Sign In'}</span>
@@ -454,14 +550,19 @@ export function AdminContainer({
     );
   }
 
+  const moduleSuspenseFallback = (
+    <div className="p-8 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
+      <div className="w-5 h-5 border-2 border-[#155EEF] border-t-transparent rounded-full animate-spin" />
+      <span>Loading workspace module...</span>
+    </div>
+  );
+
   return (
     <AdminShell
       activeModule={activeModule}
+      activeTabLabel={activeTab || undefined}
       onSelectModule={selectModule}
-      onNewPost={() => {
-        setStartCreatingArticle(true);
-        selectModule('articles');
-      }}
+      onCreateAction={handleCreateAction}
       onSignOut={() => {
         setToken(null);
         if (isAdminHost) {
@@ -473,6 +574,20 @@ export function AdminContainer({
       isDemoPreview={previewDemo}
       adminSearch={client.adminSearch}
       notifCounts={notifCounts}
+      sidebarCollapsed={preferences.sidebarCollapsed}
+      expandedGroups={preferences.expandedGroups}
+      onToggleCollapse={() =>
+        savePreferences({ ...preferences, sidebarCollapsed: !preferences.sidebarCollapsed })
+      }
+      onToggleGroup={(groupId) => {
+        const exists = preferences.expandedGroups.includes(groupId);
+        const expandedGroups = exists
+          ? preferences.expandedGroups.filter((g) => g !== groupId)
+          : [...preferences.expandedGroups, groupId];
+        savePreferences({ ...preferences, expandedGroups });
+      }}
+      userName={authStatus?.user?.name || 'Salikram Timalsina'}
+      userRole={authStatus?.user?.role || 'Owner'}
     >
       {toast && (
         <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
@@ -512,7 +627,7 @@ export function AdminContainer({
               type="button"
               disabled={adminLoading}
               onClick={() => loadOverviewAndHome()}
-              className="px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-[#155EEF] hover:bg-[#124ED1] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${adminLoading ? 'animate-spin' : ''}`} />
               <span>{adminLoading ? 'Retrying...' : 'Retry'}</span>
@@ -543,16 +658,17 @@ export function AdminContainer({
           <div className="w-5 h-5 border-2 border-[#155EEF] border-t-transparent rounded-full animate-spin" />
           <span>Loading administration workspace...</span>
         </div>
-      ) : activeModule === 'dashboard' ? (
+      ) : activeModule === 'overview' ? (
         <AdminDashboardView
           overview={overview}
           integrations={homeBundle?.settings.integrations}
           settings={homeBundle?.settings}
-          onNavigateModule={selectModule}
-          onNewArticle={() => {
-            setStartCreatingArticle(true);
-            selectModule('articles');
-          }}
+          preferences={preferences}
+          activeTab={activeTab || 'overview'}
+          onTabChange={handleTabChange}
+          onSavePreferences={savePreferences}
+          onNavigateModule={(m, opts) => selectModule(m, opts)}
+          onNewArticle={() => handleCreateAction('article')}
           onQuickPublishHome={async () => {
             const pub = await client.publishHome('Quick publish from Dashboard');
             setToast(`Homepage v${pub.versionNumber} published live.`);
@@ -593,6 +709,8 @@ export function AdminContainer({
           adSlots={homeBundle.adSlots}
           mediaAssets={homeBundle.mediaAssets}
           client={client}
+          activeTabSlug={activeTab || undefined}
+          onTabSlugChange={handleTabChange}
           onNavigateModule={selectModule}
           onRefreshAll={async () => {
             await loadOverviewAndHome();
@@ -626,6 +744,46 @@ export function AdminContainer({
             return rst;
           }}
         />
+      ) : activeModule === 'articles' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <ArticleManagerPage
+            client={client}
+            activeTab={activeTab || 'all'}
+            onTabChange={handleTabChange}
+            startCreating={startCreatingArticle}
+            onClearTriggers={() => setStartCreatingArticle(false)}
+          />
+        </Suspense>
+      ) : activeModule === 'template-editor' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <TemplateEditorPage
+            client={client}
+            activeTab={activeTab || 'overview'}
+            onTabChange={handleTabChange}
+          />
+        </Suspense>
+      ) : activeModule === 'ads' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <AdsManagerPage
+            client={client}
+            activeTab={activeTab || 'overview'}
+            onTabChange={handleTabChange}
+            startCreating={startCreatingAd}
+            onClearTriggers={() => setStartCreatingAd(false)}
+          />
+        </Suspense>
+      ) : activeModule === 'maintenance' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <MaintenanceCenterPage
+            client={client}
+            activeTab={activeTab || 'overview'}
+            onTabChange={handleTabChange}
+            onSettingsSynced={async () => {
+              await loadOverviewAndHome();
+              onPublicDataChanged();
+            }}
+          />
+        </Suspense>
       ) : (
         <AdminModuleContent
           moduleKey={activeModule}
@@ -644,14 +802,14 @@ export function AdminContainer({
 
       {authSitePreview && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">
-          <div className="bg-[#01132C] text-white px-4 py-2.5 flex items-center justify-between text-xs border-b border-white/15">
+          <div className="bg-[#061B38] text-white px-4 py-2.5 flex items-center justify-between text-xs border-b border-white/15">
             <span className="font-semibold">
               Authenticated Website Preview (Maintenance Mode remains Active for public visitors)
             </span>
             <button
               type="button"
               onClick={() => setAuthSitePreview(null)}
-              className="px-3 py-1 rounded bg-[#155EEF] hover:bg-[#0F4CD6] text-white font-semibold"
+              className="px-3 py-1 rounded bg-[#155EEF] hover:bg-[#124ED1] text-white font-semibold"
             >
               Close Preview
             </button>
@@ -666,6 +824,7 @@ export function AdminContainer({
               albums={authSitePreview.albums}
               documents={authSitePreview.documents}
               adSlots={authSitePreview.adSlots}
+              adItems={authSitePreview.adItems}
               previewEnabled={false}
             />
           </div>

@@ -29,6 +29,7 @@ import {
 import { RouterProvider, useRouter } from './client/router';
 import { applyRouteSeo } from './client/seo';
 import { ThemeProvider } from './client/theme';
+import { evaluateMaintenanceForPath } from './shared/maintenance';
 import type { HomeLayoutDocument } from './shared/types';
 
 const AdminContainer = React.lazy(() =>
@@ -261,6 +262,7 @@ function AppRoutes() {
           albums={publicData.albums}
           documents={publicData.documents}
           adSlots={publicData.adSlots}
+          adItems={publicData.adItems}
           editorMode={true}
           viewportMode={iframeDraft.viewportMode}
           selectedBlockId={iframeDraft.selectedBlockId}
@@ -321,7 +323,8 @@ function AppRoutes() {
     }
   };
 
-  if (publicData.settings.maintenanceMode && !devBypassAllowed) {
+  const maintForPath = evaluateMaintenanceForPath(publicData.settings, pathname);
+  if (maintForPath.activeForPath && !devBypassAllowed) {
     return (
       <ThemeProvider siteDefault={publicData.settings.defaultTheme}>
         <MaintenanceView
@@ -353,6 +356,7 @@ function AppRoutes() {
 
   const clean = pathname.replace(/\/+$/, '') || '/';
   const segs = clean === '/' ? [] : clean.slice(1).split('/');
+  const tplDesign = publicData.settings.templateDesign;
 
   let pageView: React.ReactNode;
   if (clean === '/') {
@@ -366,6 +370,7 @@ function AppRoutes() {
         albums={publicData.albums}
         documents={publicData.documents}
         adSlots={publicData.adSlots}
+        adItems={publicData.adItems}
         previewEnabled={publicData.previewEnabled}
         turnstileSiteKey={publicData.turnstileSiteKey || undefined}
       />
@@ -407,45 +412,61 @@ function AppRoutes() {
   }
 
   return (
-    <ThemeProvider siteDefault={publicData.settings.defaultTheme}>
-      {publicData.settings.maintenanceMode && devBypassAllowed && (
-        <div className="bg-[#01132C] text-white border-b border-[#155EEF]/50 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span className="font-semibold text-amber-200">
-              Previewing Original Website (Maintenance Mode is still Active for visitors)
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setDevPreviewOriginalSite(false);
-                navigate('/');
-              }}
-              className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-semibold"
-            >
-              View Maintenance Page
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/__preview/admin')}
-              className="px-2.5 py-1 rounded bg-[#0667FD] hover:bg-[#155EEF] text-white font-semibold"
-            >
-              Open Admin Console
-            </button>
-            <button
-              type="button"
-              disabled={restoringFromMaint}
-              onClick={handleDevDisableMaintenance}
-              className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
-            >
-              {restoringFromMaint ? 'Restoring...' : 'End Maintenance'}
-            </button>
-          </div>
-        </div>
+    <ThemeProvider siteDefault={tplDesign?.darkMode?.defaultMode || publicData.settings.defaultTheme}>
+      {tplDesign?.customCss?.enabled && tplDesign.customCss.cssText?.trim() && (
+        <style id="cms-custom-template-css">
+          {tplDesign.customCss.cssText.replace(/<\/style/gi, '')}
+        </style>
       )}
-      {pageView}
+      <div
+        style={
+          tplDesign
+            ? ({
+                '--cms-primary': tplDesign.colors?.primaryBlue || publicData.settings.primaryColor,
+                '--cms-accent': tplDesign.colors?.accentSky || publicData.settings.accentColor,
+                '--cms-reading-width': `${tplDesign.layout?.articleReadingWidthPx || 760}px`,
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
+        {publicData.settings.maintenanceMode && devBypassAllowed && (
+          <div className="bg-[#01132C] text-white border-b border-[#155EEF]/50 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-amber-200">
+                Previewing Original Website (Maintenance Mode is still Active for visitors)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDevPreviewOriginalSite(false);
+                  navigate('/');
+                }}
+                className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-semibold"
+              >
+                View Maintenance Page
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/__preview/admin')}
+                className="px-2.5 py-1 rounded bg-[#0667FD] hover:bg-[#155EEF] text-white font-semibold"
+              >
+                Open Admin Console
+              </button>
+              <button
+                type="button"
+                disabled={restoringFromMaint}
+                onClick={handleDevDisableMaintenance}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
+              >
+                {restoringFromMaint ? 'Restoring...' : 'End Maintenance'}
+              </button>
+            </div>
+          </div>
+        )}
+        {pageView}
+      </div>
     </ThemeProvider>
   );
 }

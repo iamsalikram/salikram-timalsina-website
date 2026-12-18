@@ -1,4 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+const LazyTiptapPageEditor = React.lazy(() =>
+  import('../components/editor/TiptapArticleEditor').then((m) => ({ default: m.TiptapArticleEditor }))
+);
 import {
   Activity,
   Archive,
@@ -79,6 +82,7 @@ import type { createAdminClient } from '../api';
 import type { AdminModuleKey } from '../components/AdminShell';
 import { FileTypeBadge } from '../components/BrandMark';
 import { MaintenanceManagerCard } from '../components/MaintenanceManagerCard';
+import { ActivityLogsModule, ProfileModule, SecurityModule } from './SecurityActivityProfileModules';
 
 export type AdminApiClient = ReturnType<typeof createAdminClient>;
 
@@ -796,6 +800,7 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
   const [pages, setPages] = useState<PageRecord[]>([]);
   const [editing, setEditing] = useState<PageRecord | null>(null);
   const [contentJson, setContentJson] = useState('');
+  const [editorMode, setEditorMode] = useState<'visual' | 'json'>('json');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -807,6 +812,7 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
   const startEdit = (p: PageRecord) => {
     setEditing(p);
     setContentJson(JSON.stringify(p.content, null, 2));
+    setEditorMode(p.template === 'custom' || typeof p.content?.bodyHtml === 'string' ? 'visual' : 'json');
   };
 
   const handleSave = async () => {
@@ -823,12 +829,20 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
     }
   };
 
+  const parsedEditingContent = (() => {
+    try {
+      return JSON.parse(contentJson || '{}') as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  })();
+
   return (
     <div className="space-y-3">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
       <Card
         title="Pages Manager"
-        subtitle="Manage core pages (About, Contact, Privacy, Terms) and create custom CMS routes"
+        subtitle="Manage core pages (About, Contact, Privacy, Terms) and create custom CMS routes with Visual Editor"
         actions={
           <button
             type="button"
@@ -890,15 +904,47 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
                 className={INPUT_CLS}
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1">Structured Page Content (JSON)</label>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <label className="block text-[11px] font-semibold">Page Body Editor</label>
+              <div className="inline-flex rounded-lg border border-[#CBD5E1] dark:border-[#123661] overflow-hidden text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('visual')}
+                  className={`px-2.5 py-1 font-semibold ${editorMode === 'visual' ? 'bg-[#155EEF] text-white' : ''}`}
+                >
+                  Visual Editor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('json')}
+                  className={`px-2.5 py-1 font-semibold ${editorMode === 'json' ? 'bg-[#155EEF] text-white' : ''}`}
+                >
+                  Structured JSON
+                </button>
+              </div>
+            </div>
+
+            {editorMode === 'visual' ? (
+              <Suspense fallback={<div className="p-6 text-center text-xs text-slate-500">Loading Visual Editor...</div>}>
+                <LazyTiptapPageEditor
+                  value={String(parsedEditingContent.bodyHtml || '<p></p>')}
+                  allowAdInsert={false}
+                  minHeightPx={320}
+                  client={client}
+                  onChange={(html) => {
+                    const nextObj = { ...parsedEditingContent, bodyHtml: html };
+                    setContentJson(JSON.stringify(nextObj, null, 2));
+                  }}
+                />
+              </Suspense>
+            ) : (
               <textarea
                 rows={10}
                 value={contentJson}
                 onChange={(e) => setContentJson(e.target.value)}
                 className={`${TEXTAREA_CLS} font-mono`}
               />
-            </div>
+            )}
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 text-xs">
                 <input
@@ -3221,8 +3267,9 @@ export function AdminModuleContent({
   fromHomeManager?: boolean;
   onDataChanged?: () => Promise<void> | void;
 }) {
+  const modStr = moduleKey as string;
   const renderModule = () => {
-    if (moduleKey === 'articles') {
+    if (modStr === 'articles') {
       return (
         <ArticlesModule
           client={client}
@@ -3232,19 +3279,22 @@ export function AdminModuleContent({
         />
       );
     }
-    if (moduleKey === 'pages') return <PagesModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'videos') return <VideosModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'gallery') return <GalleryModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'documents') return <DocumentsModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'comments') return <CommentsModule client={client} />;
-    if (moduleKey === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
-    if (moduleKey === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'seo') return <SeoModule client={client} />;
-    if (moduleKey === 'messages') return <MessagesModule client={client} onChanged={onDataChanged} />;
-    if (moduleKey === 'newsletter') return <NewsletterModule client={client} />;
-    if (moduleKey === 'users') return <UsersAuditModule client={client} />;
+    if (modStr === 'pages') return <PagesModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'videos') return <VideosModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'gallery') return <GalleryModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'documents') return <DocumentsModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'comments') return <CommentsModule client={client} />;
+    if (modStr === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
+    if (modStr === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'seo') return <SeoModule client={client} />;
+    if (modStr === 'messages') return <MessagesModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'newsletter') return <NewsletterModule client={client} />;
+    if (modStr === 'users') return <UsersAuditModule client={client} />;
+    if (modStr === 'security') return <SecurityModule client={client} />;
+    if (modStr === 'activity-logs') return <ActivityLogsModule client={client} />;
+    if (modStr === 'profile') return <ProfileModule client={client} />;
     return null;
   };
 
@@ -3368,7 +3418,7 @@ export function AdminModuleContent({
       client={client}
       onChanged={onDataChanged}
       render={(settings, setSettings, save) => {
-        if (moduleKey === 'appearance') {
+        if (modStr === 'appearance') {
           return (
             <Card
               title="Appearance & Theme"
@@ -3421,7 +3471,7 @@ export function AdminModuleContent({
           );
         }
 
-        if (moduleKey === 'header-nav') {
+        if (modStr === 'header-nav') {
           return (
             <Card
               title="Header & Navigation"
@@ -3624,7 +3674,7 @@ export function AdminModuleContent({
           );
         }
 
-        if (moduleKey === 'footer') {
+        if (modStr === 'footer') {
           const quickLinks: FooterLinkItem[] = settings.footerQuickLinks || DEFAULT_SITE_SETTINGS.footerQuickLinks || [];
           const infoLinks: FooterLinkItem[] = settings.footerInfoLinks || DEFAULT_SITE_SETTINGS.footerInfoLinks || [];
           return (
@@ -3735,7 +3785,7 @@ export function AdminModuleContent({
           );
         }
 
-        if (moduleKey === 'social') {
+        if (modStr === 'social') {
           return (
             <Card
               title="Social Media Channels"

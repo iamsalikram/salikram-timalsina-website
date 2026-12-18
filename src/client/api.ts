@@ -1,12 +1,19 @@
 import type {
+  AdCampaignRecord,
+  AdItemRecord,
   AdSlotRecord,
   AdminOverviewData,
+  AdminUiPreferences,
+  AdvertisementSettings,
   AnnouncementRecord,
   ArticleRecord,
+  ArticleRevisionRecord,
   AuditLogRecord,
   BackupRecord,
+  CategoryRecord,
   CommentRecord,
   DocumentRecord,
+  FooterLinkItem,
   GalleryAlbumRecord,
   GalleryPhotoRecord,
   HomeLayoutDocument,
@@ -14,11 +21,18 @@ import type {
   MaintenanceConfig,
   MaintenanceStatus,
   MessageRecord,
+  NavigationItem,
   NewsletterCampaignRecord,
   PageRecord,
+  PageSidebarConfig,
   RedirectRecord,
   SiteSettings,
+  SocialLinkItem,
   SubscriberRecord,
+  TagRecord,
+  TemplateDesignConfig,
+  TemplateRevisionEntry,
+  UserProfileRecord,
   UserRecord,
   VideoRecord,
 } from '../shared/types';
@@ -51,6 +65,8 @@ export interface PublicBootstrapData {
   albums: GalleryAlbumRecord[];
   documents: DocumentRecord[];
   adSlots: AdSlotRecord[];
+  adItems?: AdItemRecord[];
+  categories?: CategoryRecord[];
   pages: { id: string; slug: string; title: string; template: string; showInSitemap: boolean }[];
 }
 
@@ -231,12 +247,12 @@ export function trackPublicPageView(payload: {
   }).catch(() => {});
 }
 
-export function trackPublicAdEvent(slotKey: string, eventType: 'impression' | 'click', reqPath: string) {
+export function trackPublicAdEvent(slotKey: string, eventType: 'impression' | 'click', reqPath: string, adId?: string) {
   if (typeof window === 'undefined') return;
   fetch('/api/public/ad-event', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ slotKey, eventType, path: reqPath }),
+    body: JSON.stringify({ slotKey, eventType, path: reqPath, ...(adId ? { adId } : {}) }),
     keepalive: true,
   }).catch(() => {});
 }
@@ -483,5 +499,129 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         body: JSON.stringify(snapshot),
       }),
     runScheduledPublish: () => req<{ articlesPublished: number; homePublished: boolean }>('/api/admin/cron/publish-due', { method: 'POST', body: '{}' }),
+
+    // Phase 2: Article Revisions, Working Draft Autosave, Preview, Categories & Tags
+    listArticleRevisions: (articleId: string) =>
+      req<ArticleRevisionRecord[]>(`/api/admin/articles/${encodeURIComponent(articleId)}/revisions`),
+    saveArticleRevision: (articleId: string, payload: Partial<ArticleRevisionRecord>) =>
+      req<ArticleRevisionRecord>(`/api/admin/articles/${encodeURIComponent(articleId)}/revisions`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    autosaveArticle: (articleId: string, payload: Partial<ArticleRecord>) =>
+      req<{ ok: boolean; revision: ArticleRevisionRecord; livePreserved: boolean }>(
+        `/api/admin/articles/${encodeURIComponent(articleId)}/autosave`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    restoreArticleRevision: (articleId: string, revisionId: string, applyToLive = false) =>
+      req<{ ok: boolean; article?: ArticleRecord; revision: ArticleRevisionRecord }>(
+        `/api/admin/articles/${encodeURIComponent(articleId)}/restore-revision`,
+        { method: 'POST', body: JSON.stringify({ revisionId, applyToLive }) }
+      ),
+    getArticlePreview: (articleId: string, useWorking = true) =>
+      req<{
+        article: ArticleRecord;
+        workingDraft: ArticleRevisionRecord | null;
+        renderedHtml: string;
+        headings: Array<{ id: string; level: number; text: string }>;
+        stats: { words: number; characters: number; readingMinutes: number; readingTimeLabel: string };
+      }>(`/api/admin/articles/${encodeURIComponent(articleId)}/preview?useWorking=${useWorking ? '1' : '0'}`),
+
+    listCategories: () => req<CategoryRecord[]>('/api/admin/categories'),
+    saveCategory: (c: Partial<CategoryRecord>) =>
+      req<CategoryRecord>('/api/admin/categories', { method: 'POST', body: JSON.stringify(c) }),
+    deleteCategory: (id: string, reassignTo = 'General') =>
+      req<{ ok: boolean }>(`/api/admin/categories/${encodeURIComponent(id)}?reassignTo=${encodeURIComponent(reassignTo)}`, {
+        method: 'DELETE',
+      }),
+    listTags: () => req<TagRecord[]>('/api/admin/tags'),
+    saveTag: (t: Partial<TagRecord>) => req<TagRecord>('/api/admin/tags', { method: 'POST', body: JSON.stringify(t) }),
+    deleteTag: (id: string) => req<{ ok: boolean }>(`/api/admin/tags/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+    // Phase 2: Complete Template Editor
+    fetchTemplateEditor: () =>
+      req<{
+        publishedDesign: TemplateDesignConfig;
+        draftDesign: TemplateDesignConfig;
+        history: TemplateRevisionEntry[];
+        navigation: NavigationItem[];
+        footerQuickLinks: FooterLinkItem[];
+        footerInfoLinks: FooterLinkItem[];
+        socialLinks: SocialLinkItem[];
+        sidebarConfig: PageSidebarConfig;
+        settings: SiteSettings;
+      }>('/api/admin/template'),
+    saveTemplateDraft: (payload: {
+      draftDesign: TemplateDesignConfig;
+      navigation?: NavigationItem[];
+      footerQuickLinks?: FooterLinkItem[];
+      footerInfoLinks?: FooterLinkItem[];
+      socialLinks?: SocialLinkItem[];
+      sidebarConfig?: PageSidebarConfig;
+    }) =>
+      req<{ ok: boolean; draftDesign: TemplateDesignConfig; settings: SiteSettings }>('/api/admin/template/draft', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    publishTemplate: (note?: string, draftDesign?: TemplateDesignConfig) =>
+      req<{ ok: boolean; publishedDesign: TemplateDesignConfig; historyEntry: TemplateRevisionEntry; settings: SiteSettings }>(
+        '/api/admin/template/publish',
+        { method: 'POST', body: JSON.stringify({ note, draftDesign }) }
+      ),
+    restoreTemplateRevision: (revisionId: string) =>
+      req<{ ok: boolean; draftDesign: TemplateDesignConfig }>('/api/admin/template/restore', {
+        method: 'POST',
+        body: JSON.stringify({ revisionId }),
+      }),
+    resetTemplateDraft: () =>
+      req<{ ok: boolean; draftDesign: TemplateDesignConfig }>('/api/admin/template/reset', {
+        method: 'POST',
+        body: '{}',
+      }),
+
+    // Phase 2: Advertisement Manager
+    fetchAdsBundle: () =>
+      req<{
+        adsConfig: AdvertisementSettings;
+        adSlots: AdSlotRecord[];
+        adItems: AdItemRecord[];
+        campaigns: AdCampaignRecord[];
+        adEvents: Array<{ id: string; slotKey: string; eventType: string; path: string; adId?: string; createdAt: string }>;
+        adsTxt: string;
+      }>('/api/admin/ads/bundle'),
+    saveAdsConfig: (config: Partial<AdvertisementSettings>) =>
+      req<{ ok: boolean; adsConfig: AdvertisementSettings; adsTxt: string }>('/api/admin/ads/config', {
+        method: 'PUT',
+        body: JSON.stringify(config),
+      }),
+    listAdItems: () => req<AdItemRecord[]>('/api/admin/ads/items'),
+    saveAdItem: (item: Partial<AdItemRecord>) =>
+      req<AdItemRecord>('/api/admin/ads/items', { method: 'POST', body: JSON.stringify(item) }),
+    deleteAdItem: (id: string) =>
+      req<{ ok: boolean }>(`/api/admin/ads/items/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    saveAdCampaign: (camp: Partial<AdCampaignRecord>) =>
+      req<AdCampaignRecord>('/api/admin/ads/campaigns', { method: 'POST', body: JSON.stringify(camp) }),
+    deleteAdCampaign: (id: string) =>
+      req<{ ok: boolean }>(`/api/admin/ads/campaigns/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+    // Phase 2: Preferences, Profile, Security Summary
+    fetchAdminPreferences: () => req<AdminUiPreferences>('/api/admin/preferences'),
+    saveAdminPreferences: (prefs: AdminUiPreferences) =>
+      req<AdminUiPreferences>('/api/admin/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
+    fetchAdminProfile: () => req<UserProfileRecord>('/api/admin/profile'),
+    saveAdminProfile: (patch: { name?: string; bio?: string; avatarUrl?: string; signature?: string; roleTitle?: string }) =>
+      req<{ ok: boolean }>('/api/admin/profile', { method: 'PUT', body: JSON.stringify(patch) }),
+    fetchSecuritySummary: () =>
+      req<{
+        runtime: string;
+        cfAccessConfigured: boolean;
+        cfAccessTeamDomain: string;
+        turnstileConfigured: boolean;
+        emailConfigured: boolean;
+        r2Configured: boolean;
+        activeUsers: number;
+        totalUsers: number;
+        recentSecurityEvents: AuditLogRecord[];
+      }>('/api/admin/security'),
   };
 }

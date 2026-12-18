@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { buildOrderedHomeRows, computePairedGridLayout, getBlockVisibilityClasses } from '../../shared/homeLayout';
 import type {
+  AdItemRecord,
   AdSlotRecord,
   AnnouncementRecord,
   ArticleRecord,
@@ -26,6 +27,7 @@ import type {
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
+import { PublicAdSlot } from './PublicAdSlot';
 import { subscribeNewsletter, trackPublicAdEvent } from '../api';
 import { Link } from '../router';
 import { useTheme } from '../theme';
@@ -104,21 +106,51 @@ function isAdWithinSchedule(slot?: AdSlotRecord): boolean {
   return true;
 }
 
-export function AdSlotBand({
-  slot,
-  block,
-  demoMode = true,
-  tall = false,
-  selected,
-  onSelect,
-}: {
+export interface AdSlotBandProps {
   slot?: AdSlotRecord;
   block?: HomeBlock;
   demoMode?: boolean;
   tall?: boolean;
   selected?: boolean;
   onSelect?: () => void;
-}) {
+  settings?: SiteSettings;
+  adSlots?: AdSlotRecord[];
+  adItems?: AdItemRecord[];
+  isPreviewOrAdmin?: boolean;
+}
+
+export function AdSlotBand(props: AdSlotBandProps) {
+  const { block, slot, tall = false, onSelect, settings, adSlots, adItems, isPreviewOrAdmin = false } = props;
+  const resolvedPlacementKey =
+    (block?.content?.slotKey as string) ||
+    slot?.slotKey ||
+    (block?.type === 'ad_header' ? 'header_banner' : block?.type === 'ad_content' ? 'homepage_content' : 'above_footer');
+
+  // Respect Phase 2 Master Ads & Placement rules whenever settings.adsConfig is present outside the visual editor
+  if (!onSelect && settings?.adsConfig) {
+    return (
+      <PublicAdSlot
+        placementKey={resolvedPlacementKey}
+        pageGroup="homepage"
+        data={{ settings, adSlots: adSlots || (slot ? [slot] : []), adItems: adItems || [] }}
+        customLabel={(block?.content?.badgeText as string) || undefined}
+        tall={tall}
+        isPreviewOrAdmin={isPreviewOrAdmin}
+      />
+    );
+  }
+
+  return <LegacyAdSlotBand {...props} />;
+}
+
+function LegacyAdSlotBand({
+  slot,
+  block,
+  demoMode = true,
+  tall = false,
+  selected,
+  onSelect,
+}: AdSlotBandProps) {
   const impressionSentRef = useRef<string | null>(null);
   const canDisplay =
     Boolean(onSelect) ||
@@ -231,6 +263,7 @@ export interface HomePageRendererProps {
   albums: GalleryAlbumRecord[];
   documents: DocumentRecord[];
   adSlots: AdSlotRecord[];
+  adItems?: AdItemRecord[];
   editorMode?: boolean;
   viewportMode?: 'desktop' | 'tablet' | 'mobile';
   selectedBlockId?: string | null;
@@ -248,6 +281,7 @@ export function HomePageRenderer({
   albums,
   documents,
   adSlots,
+  adItems = [],
   editorMode = false,
   viewportMode = 'desktop',
   selectedBlockId,
@@ -507,6 +541,10 @@ export function HomePageRenderer({
               tall={blk.type === 'ad_content'}
               selected={selectedBlockId === blk.id}
               onSelect={editorMode && onSelectBlock ? () => onSelectBlock(blk.id) : undefined}
+              settings={settings}
+              adSlots={adSlots}
+              adItems={adItems}
+              isPreviewOrAdmin={editorMode || previewEnabled}
             />
           </div>
         );

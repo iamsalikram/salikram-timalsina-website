@@ -78,6 +78,12 @@ export function PublicHeader({
     }
   };
 
+  const hdrDesign = settings.templateDesign?.header;
+  const stickyHeader = hdrDesign?.sticky !== false;
+  const showTagline = hdrDesign?.showTagline !== false;
+  const showSearchBtn = hdrDesign?.showSearch !== false;
+  const showThemeBtn = hdrDesign?.showThemeToggle !== false && settings.templateDesign?.darkMode?.allowVisitorToggle !== false;
+
   return (
     <>
       <header
@@ -88,9 +94,9 @@ export function PublicHeader({
             onSelectInEditor();
           }
         }}
-        className={`bg-white dark:bg-[#03162D] border-b border-[#E2E8F0] dark:border-[#103057] sticky top-0 z-30 transition-colors ${
-          isSelected ? 'ring-2 ring-[#0667FD] ring-inset' : ''
-        }`}
+        className={`bg-white dark:bg-[#03162D] border-b border-[#E2E8F0] dark:border-[#103057] ${
+          stickyHeader ? 'sticky top-0 z-30' : 'relative z-30'
+        } transition-colors ${isSelected ? 'ring-2 ring-[#0667FD] ring-inset' : ''}`}
       >
         <div className="max-w-[1380px] mx-auto px-2.5 sm:px-6 lg:px-8 h-[60px] flex items-center justify-between gap-1.5 sm:gap-4">
           <Link
@@ -105,9 +111,11 @@ export function PublicHeader({
               <div className="font-display font-extrabold text-[14px] min-[375px]:text-[15.5px] sm:text-[17px] tracking-tight text-[#071A3A] dark:text-white whitespace-nowrap truncate">
                 {settings.siteName}
               </div>
-              <div className="text-[9px] min-[375px]:text-[9.5px] sm:text-[10.5px] italic text-[#0667FD] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap truncate max-w-[140px] min-[375px]:max-w-[180px] sm:max-w-none">
-                &ldquo;{settings.tagline}&rdquo;
-              </div>
+              {showTagline && (
+                <div className="text-[9px] min-[375px]:text-[9.5px] sm:text-[10.5px] italic text-[#0667FD] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap truncate max-w-[140px] min-[375px]:max-w-[180px] sm:max-w-none">
+                  &ldquo;{settings.tagline}&rdquo;
+                </div>
+              )}
             </div>
           </Link>
 
@@ -165,36 +173,39 @@ export function PublicHeader({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
-            <button
-              type="button"
-              aria-label="Search site"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSearchOpen((v) => !v);
-                setThemeMenuOpen(false);
-              }}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#F1F5F9] dark:bg-[#0A2547] hover:bg-[#E2E8F0] dark:hover:bg-[#123663] text-[#334155] dark:text-slate-200 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD]"
-            >
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
-
-            <div className="relative">
+            {showSearchBtn && (
               <button
                 type="button"
-                aria-label="Toggle color theme"
+                aria-label="Search site"
                 onClick={(e) => {
                   e.stopPropagation();
-                  toggleLightDark();
+                  setSearchOpen((v) => !v);
+                  setThemeMenuOpen(false);
                 }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setThemeMenuOpen((v) => !v);
-                }}
-                title="Switch Light / Dark (right-click for options)"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0F172A] dark:bg-[#1E3A5F] text-white hover:opacity-90 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD]"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#F1F5F9] dark:bg-[#0A2547] hover:bg-[#E2E8F0] dark:hover:bg-[#123663] text-[#334155] dark:text-slate-200 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD]"
               >
-                {resolved === 'dark' ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
+            )}
+
+            {showThemeBtn && (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Toggle color theme"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleLightDark();
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setThemeMenuOpen((v) => !v);
+                  }}
+                  title="Switch Light / Dark (right-click for options)"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0F172A] dark:bg-[#1E3A5F] text-white hover:opacity-90 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD]"
+                >
+                  {resolved === 'dark' ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+                </button>
 
               {themeMenuOpen && (
                 <div
@@ -226,7 +237,8 @@ export function PublicHeader({
                   ))}
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
             <button
               type="button"

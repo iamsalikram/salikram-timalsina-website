@@ -60,10 +60,24 @@ type HomeManagerTab =
   | 'Content Settings'
   | 'Design & Styling'
   | 'Responsive Settings'
+  | 'Homepage Ads'
   | 'Homepage SEO'
   | 'Revision History'
   | 'Page Settings'
   | 'Templates & Import';
+
+const HOME_TAB_SLUGS: Record<string, HomeManagerTab> = {
+  visual: 'Visual Editor',
+  sections: 'Section Manager',
+  content: 'Content Settings',
+  design: 'Design & Styling',
+  responsive: 'Responsive Settings',
+  ads: 'Homepage Ads',
+  seo: 'Homepage SEO',
+  history: 'Revision History',
+  settings: 'Page Settings',
+  templates: 'Templates & Import',
+};
 
 export function HomeManagerView({
   initialDraft,
@@ -78,6 +92,8 @@ export function HomeManagerView({
   adSlots,
   mediaAssets = [],
   client,
+  activeTabSlug,
+  onTabSlugChange,
   onNavigateModule,
   onRefreshAll,
   homepageViews,
@@ -99,6 +115,8 @@ export function HomeManagerView({
   adSlots: AdSlotRecord[];
   mediaAssets?: MediaAssetRecord[];
   client?: ReturnType<typeof createAdminClient>;
+  activeTabSlug?: string;
+  onTabSlugChange?: (slug: string) => void;
   onNavigateModule?: (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean }) => void;
   onRefreshAll?: () => Promise<void>;
   homepageViews?: number;
@@ -112,7 +130,19 @@ export function HomeManagerView({
   const [draft, setDraft] = useState<HomeLayoutDocument>(initialDraft);
   const [historyStack, setHistoryStack] = useState<HomeLayoutDocument[]>([]);
   const [redoStack, setRedoStack] = useState<HomeLayoutDocument[]>([]);
-  const [activeTab, setActiveTab] = useState<HomeManagerTab>('Visual Editor');
+  const [activeTab, setActiveTabState] = useState<HomeManagerTab>(
+    (activeTabSlug && HOME_TAB_SLUGS[activeTabSlug]) || 'Visual Editor'
+  );
+  const setActiveTab = (next: HomeManagerTab) => {
+    setActiveTabState(next);
+    const slug = Object.entries(HOME_TAB_SLUGS).find(([, label]) => label === next)?.[0];
+    if (slug) onTabSlugChange?.(slug);
+  };
+  useEffect(() => {
+    if (activeTabSlug && HOME_TAB_SLUGS[activeTabSlug]) {
+      setActiveTabState(HOME_TAB_SLUGS[activeTabSlug]);
+    }
+  }, [activeTabSlug]);
   const [selectedId, setSelectedId] = useState<string>('blk-hero');
   const [inspectorTab, setInspectorTab] = useState<'Content' | 'Layout' | 'Style' | 'Advanced'>('Content');
   const [lockLevel, setLockLevel] = useState<'content' | 'design' | 'advanced'>('content');
@@ -353,6 +383,7 @@ export function HomeManagerView({
     'Content Settings',
     'Design & Styling',
     'Responsive Settings',
+    'Homepage Ads',
     'Homepage SEO',
     'Revision History',
     'Page Settings',
@@ -1567,6 +1598,58 @@ export function HomeManagerView({
           </div>
         </div>
       )}
+      {/* TAB: HOMEPAGE ADS */}
+      {activeTab === 'Homepage Ads' && (
+        <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">Homepage Advertisement Sections</h2>
+              <p className="text-xs text-slate-500">Toggle Homepage ad blocks here or configure creatives & AdSense slots inside Advertisement Manager.</p>
+            </div>
+            {onNavigateModule && (
+              <button
+                type="button"
+                onClick={() => onNavigateModule('ads', { fromHomeManager: true })}
+                className="px-3 py-1.5 rounded-lg bg-[#155EEF] text-white text-xs font-semibold"
+              >
+                Open Advertisement Manager →
+              </button>
+            )}
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {draft.blocks
+              .filter((b) => b.type === 'ad_header' || b.type === 'ad_content' || b.type === 'ad_footer')
+              .map((blk) => (
+                <div key={blk.id} className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2 text-xs">
+                  <div className="font-bold">{blk.label}</div>
+                  <div className="text-[11px] text-slate-500">Block Order #{blk.order} · {blk.visible ? 'Visible on Homepage' : 'Hidden'}</div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => updateBlock(blk.id, { visible: !blk.visible })}
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${
+                        blk.visible ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {blk.visible ? 'Visible' : 'Hidden'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(blk.id);
+                        setActiveTab('Visual Editor');
+                      }}
+                      className="text-[#155EEF] font-semibold hover:underline"
+                    >
+                      Inspect in Visual Editor
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
       {/* TAB 9: TEMPLATES & IMPORT */}
       {activeTab === 'Templates & Import' && (
         <HomeTemplatesImportTab

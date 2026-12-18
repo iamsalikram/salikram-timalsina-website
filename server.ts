@@ -28,12 +28,16 @@ import type {
 import crypto from 'node:crypto';
 import {
   computeRetryAfterSeconds,
+  evaluateMaintenanceForPath,
   evaluateMaintenanceState,
   extendMaintenanceEndTime,
   getDefaultMaintenanceConfig,
   kathmanduDateTimeToIso,
   validateScheduleWindow,
 } from './src/shared/maintenance';
+import { buildAdsTxt, mergeAdvertisementSettings } from './src/shared/adsLogic';
+import { computeReadingStats, sanitizeRichArticleHtml } from './src/shared/htmlSanitizer';
+import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './src/server/phase2AdminHandlers';
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
 import {
@@ -249,8 +253,10 @@ async function startServer() {
       const settings = await repo.getSiteSettings();
       const previewHome = ALLOW_PREVIEW_ADMIN && req.query.previewHome === '1';
       const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || null;
+      const reqPath = typeof req.query.path === 'string' ? req.query.path : '/';
+      const pathMaint = evaluateMaintenanceForPath(settings, reqPath);
 
-      if (settings.maintenanceMode && !previewHome) {
+      if (pathMaint.activeForPath && !previewHome) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         return res.json({
           previewEnabled: ALLOW_PREVIEW_ADMIN,
@@ -268,11 +274,13 @@ async function startServer() {
           albums: [],
           documents: [],
           adSlots: [],
+          adItems: [],
+          categories: [],
           pages: [],
         });
       }
 
-      const [homeLayout, announcements, articles, videos, albums, documents, adSlots, pages] = await Promise.all([
+      const [homeLayout, announcements, articles, videos, albums, documents, adSlots, adItems, categories, pages] = await Promise.all([
         repo.getPublishedHomeLayout(),
         repo.listAnnouncements(true),
         repo.listArticles({ status: 'published' }),
@@ -280,6 +288,8 @@ async function startServer() {
         repo.listGalleryAlbums(false),
         repo.listDocuments(false),
         repo.listAdSlots(),
+        repo.listAdItems(),
+        repo.listCategories(),
         repo.listPages(false),
       ]);
 
@@ -293,6 +303,8 @@ async function startServer() {
         settings: {
           ...settings,
           integrations: undefined,
+          templateDraft: undefined,
+          templateHistory: undefined,
           maintenance: settings.maintenance
             ? {
                 ...settings.maintenance,
@@ -306,6 +318,8 @@ async function startServer() {
         albums,
         documents,
         adSlots: adSlots.filter((a) => a.enabled),
+        adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
+        categories: categories.filter((c) => c.enabled),
         pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
       });
     } catch (err) {
@@ -314,9 +328,9 @@ async function startServer() {
   });
 
   // Server-side Maintenance Mode HTTP 503 gate for public content & interactive APIs
-  const enforcePublicMaintenanceApi = async (req: Request, res: Response, next: NextFunction) => {
+  const enforcePublicMaintenanceApi = async (_req: Request, res: Response, next: NextFunction) => {
     const settings = await repo.getSiteSettings();
-    if (!settings.maintenanceMode) return next();
+    if (!settings.maintenanceMode || settings.maintenance?.scope === 'partial') return next();
     const retryAfter = String(computeRetryAfterSeconds(settings.maintenance?.endsAtIso));
     res.setHeader('Retry-After', retryAfter);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -487,8 +501,9 @@ async function startServer() {
   });
 
   app.post('/api/public/ad-event', async (req, res) => {
-    const { slotKey, eventType, path: reqPath } = (req.body || {}) as {
+    const { slotKey, adId, eventType, path: reqPath } = (req.body || {}) as {
       slotKey?: string;
+      adId?: string;
       eventType?: 'impression' | 'click';
       path?: string;
     };
@@ -497,6 +512,9 @@ async function startServer() {
     }
     const ua = String(req.headers['user-agent'] || '');
     await repo.recordAdEvent(slotKey, eventType as 'impression' | 'click', reqPath || '/', parseDeviceFromUa(ua));
+    if (adId) {
+      await repo.recordAdItemEvent(adId, eventType as 'impression' | 'click').catch(() => {});
+    }
     res.json({ ok: true });
   });
 
@@ -673,6 +691,15 @@ async function startServer() {
     res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /__preview\nDisallow: /api/admin\nSitemap: https://${settings.domain}/sitemap.xml\n`);
   });
 
+  app.get('/ads.txt', async (_req, res) => {
+    const settings = await repo.getSiteSettings();
+    const adsTxt = buildAdsTxt(mergeAdvertisementSettings(settings.adsConfig));
+    if (!adsTxt.configured) {
+      return res.status(404).type('text/plain').send('# ads.txt not configured\n');
+    }
+    return res.type('text/plain').send(`${adsTxt.content}\n`);
+  });
+
   // ============== AUTH ENDPOINTS ==============
   app.get('/api/auth/status', async (req: AuthedRequest, res) => {
     const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
@@ -795,10 +822,12 @@ async function startServer() {
     const p = req.path;
     const m = req.method;
     let needed = 'dashboard.read';
-    if (m === 'GET' || m === 'HEAD') {
-      needed = p.startsWith('/audit') || p.startsWith('/users') ? 'settings.write' : 'dashboard.read';
+    if (p.startsWith('/preferences') || p.startsWith('/profile')) {
+      needed = 'dashboard.read';
+    } else if (m === 'GET' || m === 'HEAD') {
+      needed = p.startsWith('/audit') || p.startsWith('/users') || p.startsWith('/security') ? 'settings.write' : 'dashboard.read';
     } else if (p.startsWith('/home')) needed = 'home.write';
-    else if (p.startsWith('/articles')) needed = 'articles.write';
+    else if (p.startsWith('/articles') || p.startsWith('/categories') || p.startsWith('/tags')) needed = 'articles.write';
     else if (p.startsWith('/pages')) needed = 'pages.write';
     else if (p.startsWith('/videos')) needed = 'videos.write';
     else if (p.startsWith('/gallery')) needed = 'gallery.write';
@@ -809,6 +838,7 @@ async function startServer() {
     else if (p.startsWith('/newsletter')) needed = 'newsletter.write';
     else if (p.startsWith('/announcements')) needed = 'announcements.write';
     else if (p.startsWith('/ads')) needed = 'ads.write';
+    else if (p.startsWith('/template')) needed = 'appearance.write';
     else if (p.startsWith('/maintenance')) needed = 'maintenance.write';
     else if (p.startsWith('/redirects')) needed = 'seo.write';
     else if (p.startsWith('/backup')) needed = 'backup.write';
@@ -821,105 +851,57 @@ async function startServer() {
     return next();
   });
 
-  app.get('/api/admin/overview', async (req: AuthedRequest, res) => {
-    const [articles, pages, videos, albums, docs, comments, messages, logs, ads, media, backups, settings, announcements, analyticsData] =
-      await Promise.all([
-        repo.listArticles(),
-        repo.listPages(true),
-        repo.listVideos(true),
-        repo.listGalleryAlbums(true),
-        repo.listDocuments(true),
-        repo.listComments(),
-        repo.listMessages(),
-        repo.listAuditLogs(15),
-        repo.listAdSlots(),
-        repo.listMedia(),
-        repo.listBackups(),
-        repo.getSiteSettings(),
-        repo.listAnnouncements(false),
-        repo.getAnalyticsSummary(),
-      ]);
+  app.get('/api/admin/overview', async (_req: AuthedRequest, res) => {
+    res.json(await buildEnhancedOverviewPayload(repo, false));
+  });
 
-    const photoCount = albums.reduce((sum, al) => sum + (al.photoCount || 0), 0);
-    const storageBytes = media.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
-    const calendarEvents = [
-      ...articles
-        .filter((a) => a.status === 'scheduled' && a.scheduledAt)
-        .map((a) => ({
-          id: `cal-art-${a.id}`,
-          title: 'Scheduled Article',
-          subtitle: a.title,
-          dateIso: a.scheduledAt!,
-          kind: 'article' as const,
-        })),
-      ...announcements
-        .filter((an) => an.active && an.startsAt)
-        .map((an) => ({
-          id: `cal-ann-${an.id}`,
-          title: 'Announcement',
-          subtitle: an.text,
-          dateIso: an.startsAt!,
-          kind: 'announcement' as const,
-        })),
-      ...(settings.maintenance?.startsAtIso && settings.maintenance.enabled
-        ? [
-            {
-              id: 'cal-maint-1',
-              title: 'Maintenance Window',
-              subtitle: settings.maintenance.heading,
-              dateIso: settings.maintenance.startsAtIso,
-              kind: 'maintenance' as const,
-            },
-          ]
-        : []),
-    ];
-
-    if (req.isDemoPreview) {
-      return res.json({
-        ...DEMO_ADMIN_OVERVIEW,
-        storageBytes,
-        mediaCount: media.length,
-        latestBackupAt: backups[0]?.createdAt || '2026-12-15T22:00:00+05:45',
-        lastUpdatedAt: new Date().toISOString(),
-        pendingUpdatesCount: comments.filter((c) => c.status === 'pending').length + messages.filter((m) => m.status === 'unread').length,
-        calendarEvents,
-        recentArticles: articles.slice(0, 4),
-        recentComments: comments,
-        recentMessages: messages,
-        auditLogs: logs,
-        adSlots: ads,
-      });
-    }
-
-    return res.json({
-      isDemoMode: false,
-      kpis: {
-        totalArticles: articles.length,
-        publishedArticles: articles.filter((a) => a.status === 'published').length,
-        draftArticles: articles.filter((a) => a.status === 'draft').length,
-        scheduledArticles: articles.filter((a) => a.status === 'scheduled').length,
-        totalPages: pages.length,
-        totalVideos: videos.length,
-        galleryPhotos: photoCount,
-        documents: docs.length,
+  // Phase 2 Admin Endpoints Middleware (revisions, categories, tags, template editor, ads manager, preferences, profile, security)
+  app.use('/api/admin', async (req: AuthedRequest, res, next) => {
+    const actorUser: UserRecord = req.adminSession
+      ? {
+          id: req.adminSession.userId,
+          email: req.adminSession.email,
+          name: req.adminSession.name,
+          role: req.adminSession.role as UserRecord['role'],
+          permissions: ['*'],
+          mfaEnabled: true,
+          status: 'active',
+          lastLoginAt: null,
+          createdAt: '',
+        }
+      : {
+          id: 'preview',
+          email: 'iamsalikram2057@gmail.com',
+          name: 'Salikram Timalsina',
+          role: 'owner',
+          permissions: ['*'],
+          mfaEnabled: true,
+          status: 'active',
+          lastLoginAt: null,
+          createdAt: '',
+        };
+    const fullPath = `/api/admin${req.path === '/' ? '' : req.path}`;
+    const fullUrl = new URL(req.originalUrl, `http://${req.headers.host || 'localhost:3000'}`);
+    const result = await handlePhase2AdminRoute({
+      repo,
+      user: actorUser,
+      method: req.method,
+      pathname: fullPath,
+      url: fullUrl,
+      readJson: async <T>() => (req.body || {}) as T,
+      envFlags: {
+        cfAccessConfigured: Boolean(process.env.CF_ACCESS_AUDIENCE?.trim()),
+        cfAccessTeamDomain: config.cfAccessTeamDomain,
+        turnstileConfigured: Boolean(process.env.TURNSTILE_SITE_KEY?.trim() && process.env.TURNSTILE_SECRET_KEY?.trim()),
+        emailConfigured: Boolean(process.env.EMAIL_PROVIDER_API_KEY?.trim()),
+        r2Configured: false,
+        runtime: IS_PROD ? 'node-production' : 'local-dev-preview',
       },
-      analytics: analyticsData.analytics,
-      earnings: analyticsData.earnings,
-      storageBytes,
-      mediaCount: media.length,
-      latestBackupAt: backups[0]?.createdAt || null,
-      lastUpdatedAt: new Date().toISOString(),
-      pendingUpdatesCount:
-        comments.filter((c) => c.status === 'pending').length +
-        messages.filter((m) => m.status === 'unread').length +
-        articles.filter((a) => a.status === 'scheduled').length,
-      calendarEvents,
-      recentArticles: articles.slice(0, 6),
-      recentComments: comments,
-      recentMessages: messages,
-      auditLogs: logs,
-      adSlots: ads,
     });
+    if (result) {
+      return res.status(result.status).json(result.body);
+    }
+    return next();
   });
 
   // Home Manager API
@@ -1218,16 +1200,39 @@ async function startServer() {
     if (!body.title?.trim() || !body.slug?.trim()) {
       return res.status(400).json({ error: 'Title and slug are required.' });
     }
+    const cleanBodyHtml = sanitizeRichArticleHtml(body.bodyHtml || '');
+    const stats = computeReadingStats(cleanBodyHtml, body.meta?.manualReadingTime);
+    const safeStatus: ArticleRecord['status'] = body.status || 'draft';
+    const workflowState = body.workflowState === 'pending_review' && safeStatus === 'draft' ? 'pending_review' : null;
     const cleanArticle: ArticleRecord = {
       ...body,
       id: body.id || `art-${Date.now()}`,
-      slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
-      bodyHtml: sanitizeHtml(body.bodyHtml || ''),
+      slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9\u0900-\u097f-]+/g, '-').replace(/^-+|-+$/g, '') || `article-${Date.now()}`,
+      bodyHtml: cleanBodyHtml,
+      readingTime: stats.readingTimeLabel,
+      status: safeStatus,
+      workflowState,
       coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
       createdAt: body.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     const saved = await repo.upsertArticle(cleanArticle);
+    await repo.saveArticleRevision({
+      id: `rev-${Date.now()}`,
+      articleId: saved.id,
+      revisionNumber: 0,
+      kind: saved.status === 'published' ? 'published' : 'manual',
+      title: saved.title,
+      subtitle: saved.subtitle,
+      slug: saved.slug,
+      excerpt: saved.excerpt,
+      bodyHtml: saved.bodyHtml,
+      meta: saved.meta,
+      editorEmail: req.adminSession?.email || 'admin',
+      editorName: req.adminSession?.name || 'Salikram Timalsina',
+      note: saved.status === 'published' ? 'Published article snapshot' : 'Saved article snapshot',
+      createdAt: new Date().toISOString(),
+    }).catch(() => {});
     await repo.appendAuditLog({
       id: `aud-${Date.now()}`,
       actorEmail: req.adminSession?.email || 'admin',
@@ -2025,7 +2030,8 @@ async function startServer() {
     const isPreviewBypass = ALLOW_PREVIEW_ADMIN && (req.query.previewSite === '1' || req.query.previewHome === '1');
     if (isPreviewBypass) return routeStatus;
     const settings = await repo.getSiteSettings();
-    if (!settings.maintenanceMode) return routeStatus;
+    const pathMaint = evaluateMaintenanceForPath(settings, req.path || '/');
+    if (!pathMaint.activeForPath) return routeStatus;
     const retryAfter = String(computeRetryAfterSeconds(settings.maintenance?.endsAtIso));
     res.setHeader('Retry-After', retryAfter);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
