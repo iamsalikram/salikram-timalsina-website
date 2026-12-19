@@ -23,6 +23,8 @@ import {
 } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
 import { HomePageRenderer } from '../components/HomeSections';
+import { NotificationCenterModal } from '../components/admin/NotificationCenter';
+import type { AdminNotificationRecord } from '../../shared/communication';
 import { useRouter } from '../router';
 import { AdminDashboardView } from './AdminDashboard';
 import { AdminModuleContent } from './AdminModules';
@@ -96,6 +98,9 @@ export function AdminContainer({
   const [returnedFromHomeManager, setReturnedFromHomeManager] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [authSitePreview, setAuthSitePreview] = useState<PublicBootstrapData | null>(null);
+  const [notifCenterOpen, setNotifCenterOpen] = useState(false);
+  const [persistedNotifications, setPersistedNotifications] = useState<AdminNotificationRecord[]>([]);
+  const [persistedUnreadCount, setPersistedUnreadCount] = useState<number>(0);
 
   const resolvedRoute = useMemo((): { module: AdminModuleKey; defaultTab?: string } => {
     if (initialModule) return { module: initialModule };
@@ -256,6 +261,34 @@ export function AdminContainer({
   useEffect(() => {
     loadOverviewAndHome().catch(() => {});
   }, [loadOverviewAndHome]);
+
+  const loadPersistedNotifications = useCallback(async () => {
+    if (!isAuthorized) return;
+    try {
+      const res = await client.fetchNotifications();
+      setPersistedNotifications(res.items || []);
+      setPersistedUnreadCount(res.unreadCount || 0);
+    } catch {
+      // Keep previous notification state on transient error
+    }
+  }, [client, isAuthorized]);
+
+  useEffect(() => {
+    if (!isAuthorized) return;
+    loadPersistedNotifications();
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadPersistedNotifications();
+    }, 45000);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) loadPersistedNotifications();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isAuthorized, loadPersistedNotifications]);
 
   // Keep admin maintenance status synced automatically when active or scheduled
   useEffect(() => {
@@ -577,6 +610,17 @@ export function AdminContainer({
       isDemoPreview={previewDemo}
       adminSearch={client.adminSearch}
       notifCounts={notifCounts}
+      persistedNotifications={persistedNotifications}
+      persistedUnreadCount={persistedUnreadCount}
+      onOpenNotificationCenter={() => setNotifCenterOpen(true)}
+      onMarkNotificationRead={async (id) => {
+        await client.markNotificationRead(id, true).catch(() => {});
+        loadPersistedNotifications();
+      }}
+      onMarkAllNotificationsRead={async () => {
+        await client.markAllNotificationsRead().catch(() => {});
+        loadPersistedNotifications();
+      }}
       sidebarCollapsed={preferences.sidebarCollapsed}
       expandedGroups={preferences.expandedGroups}
       onToggleCollapse={() =>
@@ -793,6 +837,7 @@ export function AdminContainer({
         <AdminModuleContent
           moduleKey={activeModule}
           activeTab={activeTab}
+          onTabChange={handleTabChange}
           client={client}
           overview={overview}
           startCreatingArticle={startCreatingArticle}
@@ -801,10 +846,22 @@ export function AdminContainer({
           fromHomeManager={returnedFromHomeManager}
           onDataChanged={async () => {
             await loadOverviewAndHome();
+            await loadPersistedNotifications();
             onPublicDataChanged();
           }}
         />
       )}
+
+      <NotificationCenterModal
+        open={notifCenterOpen}
+        onClose={() => setNotifCenterOpen(false)}
+        client={client}
+        onNavigate={(mod, opts) => selectModule(mod, opts)}
+        onCountChanged={(unread) => {
+          setPersistedUnreadCount(unread);
+          loadPersistedNotifications();
+        }}
+      />
 
       {authSitePreview && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">

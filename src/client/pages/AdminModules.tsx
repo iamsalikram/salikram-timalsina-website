@@ -85,6 +85,19 @@ import { FileTypeBadge } from '../components/BrandMark';
 import { MaintenanceManagerCard } from '../components/MaintenanceManagerCard';
 import { ActivityLogsModule, ProfileModule, SecurityModule } from './SecurityActivityProfileModules';
 
+const LazyMessagesEmailPage = React.lazy(() =>
+  import('./MessagesEmailPage').then((m) => ({ default: m.MessagesEmailPage }))
+);
+const LazyAnnouncementsCenterPage = React.lazy(() =>
+  import('./AnnouncementsCenterPage').then((m) => ({ default: m.AnnouncementsCenterPage }))
+);
+const LazyNewsletterCenterPage = React.lazy(() =>
+  import('./NewsletterCenterPage').then((m) => ({ default: m.NewsletterCenterPage }))
+);
+const LazyEmailIntegrationsSection = React.lazy(() =>
+  import('./EmailIntegrationsSection').then((m) => ({ default: m.EmailIntegrationsSection }))
+);
+
 export type AdminApiClient = ReturnType<typeof createAdminClient>;
 
 function Card({
@@ -3633,6 +3646,7 @@ function BackupModule({ client, onChanged }: { client: AdminApiClient; onChanged
 export function AdminModuleContent({
   moduleKey,
   activeTab,
+  onTabChange,
   client,
   overview,
   startCreatingArticle,
@@ -3643,6 +3657,7 @@ export function AdminModuleContent({
 }: {
   moduleKey: AdminModuleKey;
   activeTab?: string;
+  onTabChange?: (tab: string) => void;
   client: AdminApiClient;
   overview: AdminOverviewData;
   startCreatingArticle: boolean;
@@ -3652,6 +3667,9 @@ export function AdminModuleContent({
   onDataChanged?: () => Promise<void> | void;
 }) {
   const modStr = moduleKey as string;
+  const phase3Fallback = (
+    <div className="p-8 text-center text-xs text-slate-500">Loading communication workspace...</div>
+  );
   const renderModule = () => {
     if (modStr === 'articles') {
       return (
@@ -3670,11 +3688,43 @@ export function AdminModuleContent({
     if (modStr === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
     if (modStr === 'comments') return <CommentsModule client={client} activeTab={activeTab} />;
     if (modStr === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
-    if (modStr === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'announcements') {
+      return (
+        <Suspense fallback={phase3Fallback}>
+          <LazyAnnouncementsCenterPage
+            client={client}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            onChanged={onDataChanged}
+          />
+        </Suspense>
+      );
+    }
     if (modStr === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
     if (modStr === 'seo') return <SeoModule client={client} />;
-    if (modStr === 'messages') return <MessagesModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
-    if (modStr === 'newsletter') return <NewsletterModule client={client} />;
+    if (modStr === 'messages') {
+      return (
+        <Suspense fallback={phase3Fallback}>
+          <LazyMessagesEmailPage
+            client={client}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+            onChanged={onDataChanged}
+          />
+        </Suspense>
+      );
+    }
+    if (modStr === 'newsletter') {
+      return (
+        <Suspense fallback={phase3Fallback}>
+          <LazyNewsletterCenterPage
+            client={client}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+          />
+        </Suspense>
+      );
+    }
     if (modStr === 'users') return <UsersAuditModule client={client} />;
     if (modStr === 'security') return <SecurityModule client={client} />;
     if (modStr === 'activity-logs') return <ActivityLogsModule client={client} />;
@@ -4210,34 +4260,39 @@ export function AdminModuleContent({
 
         if (moduleKey === 'integrations') {
           return (
-            <Card title="Provider Integrations" subtitle="Database, object storage, Auth, and optional AI/Ad providers">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {settings.integrations.map((intg) => (
-                  <div key={intg.id} className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold">{intg.name}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          intg.status === 'connected'
-                            ? 'bg-emerald-50 text-emerald-700'
+            <div className="space-y-4">
+              <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading email & automation status...</div>}>
+                <LazyEmailIntegrationsSection client={client} />
+              </Suspense>
+              <Card title="Provider Integrations" subtitle="Database, object storage, Auth, and optional AI/Ad providers">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {settings.integrations.map((intg) => (
+                    <div key={intg.id} className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">{intg.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            intg.status === 'connected'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : intg.status === 'configured'
+                              ? 'bg-sky-50 text-sky-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {intg.status === 'connected'
+                            ? 'Connected'
                             : intg.status === 'configured'
-                            ? 'bg-sky-50 text-sky-700'
-                            : 'bg-amber-50 text-amber-700'
-                        }`}
-                      >
-                        {intg.status === 'connected'
-                          ? 'Connected'
-                          : intg.status === 'configured'
-                          ? 'Configured (Unverified)'
-                          : 'Not Configured'}
-                      </span>
+                            ? 'Configured (Unverified)'
+                            : 'Not Configured'}
+                        </span>
+                      </div>
+                      <div className="text-slate-500">{intg.description}</div>
+                      <div className="text-[11px] font-mono text-slate-400">{intg.provider} · {intg.maskedId}</div>
                     </div>
-                    <div className="text-slate-500">{intg.description}</div>
-                    <div className="text-[11px] font-mono text-slate-400">{intg.provider} · {intg.maskedId}</div>
-                  </div>
-                ))}
-              </div>
-            </Card>
+                  ))}
+                </div>
+              </Card>
+            </div>
           );
         }
 

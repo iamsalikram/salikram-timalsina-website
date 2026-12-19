@@ -11,6 +11,11 @@ export interface ServerConfig {
   cfAccessTeamDomain: string;
   contactRecipientEmail: string;
   automatedSenderEmail: string;
+  officialEmailFrom: string;
+  adminNotificationEmail: string;
+  emailReplyTo: string;
+  emailProvider: string;
+  emailSendingMode: string;
 }
 
 export function getServerConfig(): ServerConfig {
@@ -34,5 +39,10 @@ export function getServerConfig(): ServerConfig {
     cfAccessTeamDomain: process.env.CF_ACCESS_TEAM_DOMAIN?.trim() || 'iamsalikram.cloudflareaccess.com',
     contactRecipientEmail: process.env.CONTACT_RECIPIENT_EMAIL?.trim() || 'info@salikramtimalsina.com.np',
     automatedSenderEmail: process.env.AUTOMATED_EMAIL_FROM?.trim() || 'website@salikramtimalsina.com.np',
+    officialEmailFrom: process.env.OFFICIAL_EMAIL_FROM?.trim() || 'info@salikramtimalsina.com.np',
+    adminNotificationEmail: process.env.ADMIN_NOTIFICATION_EMAIL?.trim() || '',
+    emailReplyTo: process.env.EMAIL_REPLY_TO?.trim() || 'info@salikramtimalsina.com.np',
+    emailProvider: process.env.EMAIL_PROVIDER?.trim() || (isProd ? 'disabled' : 'development_preview'),
+    emailSendingMode: process.env.EMAIL_SENDING_MODE?.trim() || (isProd ? 'disabled' : 'development_preview'),
   };
 }

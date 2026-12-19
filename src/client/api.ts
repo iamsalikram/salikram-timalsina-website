@@ -192,6 +192,7 @@ export async function submitContact(payload: {
   subject: string;
   category: string;
   message: string;
+  idempotencyKey?: string;
   turnstileToken?: string;
 }) {
   const res = await fetch('/api/public/contact', {
@@ -201,7 +202,14 @@ export async function submitContact(payload: {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to send message');
-  return data;
+  return data as {
+    ok: boolean;
+    message: string;
+    referenceNumber?: string;
+    adminNotificationStatus?: string;
+    autoReplyStatus?: string;
+    duplicate?: boolean;
+  };
 }
 
 export async function subscribeNewsletter(payload: {
@@ -217,11 +225,22 @@ export async function subscribeNewsletter(payload: {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to subscribe');
-  return data as { status: 'created' | 'duplicate'; message: string };
+  return data as { status: 'created' | 'duplicate' | 'pending'; message: string };
 }
 
-export async function unsubscribeNewsletter(input: string | { email: string; token?: string }) {
-  const payload = typeof input === 'string' ? { email: input } : input;
+export async function confirmNewsletter(token: string) {
+  const res = await fetch('/api/public/newsletter/confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to confirm subscription');
+  return data as { ok: boolean; confirmed: boolean; message: string };
+}
+
+export async function unsubscribeNewsletter(input: string | { email?: string; token?: string }) {
+  const payload = typeof input === 'string' ? { token: input } : input;
   const res = await fetch('/api/public/newsletter/unsubscribe', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -633,5 +652,159 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         totalUsers: number;
         recentSecurityEvents: AuditLogRecord[];
       }>('/api/admin/security'),
+
+    // Phase 3: Communication Centre, Email Outbox, Templates, Notifications, Automations & Ticker
+    fetchCommBundle: () =>
+      req<{
+        settings: import('../shared/communication').CommunicationSettings;
+        providerStatus: import('../shared/communication').EmailProviderStatusInfo;
+        messages: import('../shared/types').MessageRecord[];
+        outbox: import('../shared/communication').EmailOutboxRecord[];
+        templates: import('../shared/communication').EmailTemplateRecord[];
+        rules: import('../shared/communication').AutomationRuleRecord[];
+        folderCounts: Record<string, number>;
+      }>('/api/admin/comm/bundle'),
+    fetchMessageThread: (id: string) =>
+      req<{ message: import('../shared/types').MessageRecord; thread: import('../shared/communication').EmailOutboxRecord[] }>(
+        `/api/admin/messages/${encodeURIComponent(id)}`
+      ),
+    composeEmail: (payload: {
+      action: 'draft' | 'schedule' | 'send';
+      draftId?: string;
+      fromEmail?: string;
+      toEmail: string;
+      ccEmails?: string;
+      bccEmails?: string;
+      subject: string;
+      htmlBody: string;
+      textBody?: string;
+      scheduledAt?: string | null;
+      confirmSend?: boolean;
+    }) =>
+      req<{ ok: boolean; error?: string; outbox?: import('../shared/communication').EmailOutboxRecord; isPreview?: boolean }>(
+        '/api/admin/messages/compose',
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    replyToMessage: (
+      id: string,
+      payload: {
+        action: 'draft' | 'schedule' | 'send';
+        subject?: string;
+        htmlBody: string;
+        textBody?: string;
+        fromEmail?: string;
+        scheduledAt?: string | null;
+        confirmSend?: boolean;
+      }
+    ) =>
+      req<{ ok: boolean; error?: string; outbox?: import('../shared/communication').EmailOutboxRecord; isPreview?: boolean }>(
+        `/api/admin/messages/${encodeURIComponent(id)}/reply`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      ),
+    saveMessageNote: (id: string, note: string) =>
+      req<import('../shared/types').MessageRecord>(`/api/admin/messages/${encodeURIComponent(id)}/note`, {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      }),
+    bulkUpdateMessages: (ids: string[], action: 'read' | 'unread' | 'star' | 'archive' | 'spam' | 'trash' | 'restore' | 'delete') =>
+      req<{ ok: boolean; count: number }>('/api/admin/messages/bulk', {
+        method: 'PATCH',
+        body: JSON.stringify({ ids, action }),
+      }),
+    deleteMessageRecord: (id: string) =>
+      req<{ ok: boolean }>(`/api/admin/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    fetchEmailStatus: () =>
+      req<{ status: import('../shared/communication').EmailProviderStatusInfo; settings: import('../shared/communication').CommunicationSettings }>(
+        '/api/admin/email/status'
+      ),
+    saveEmailSettings: (patch: Partial<import('../shared/communication').CommunicationSettings>) =>
+      req<{ ok: boolean; settings: import('../shared/communication').CommunicationSettings; status: import('../shared/communication').EmailProviderStatusInfo }>(
+        '/api/admin/email/settings',
+        { method: 'PUT', body: JSON.stringify(patch) }
+      ),
+    processEmailOutbox: () =>
+      req<{ processed: number; accepted: number; failed: number; blocked: number }>('/api/admin/email/outbox/process', {
+        method: 'POST',
+        body: '{}',
+      }),
+    retryEmailOutbox: (id: string) =>
+      req<import('../shared/communication').EmailOutboxRecord>(`/api/admin/email/outbox/${encodeURIComponent(id)}/retry`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    cancelEmailOutbox: (id: string) =>
+      req<import('../shared/communication').EmailOutboxRecord>(`/api/admin/email/outbox/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    saveEmailTemplate: (key: string, tpl: Partial<import('../shared/communication').EmailTemplateRecord>) =>
+      req<import('../shared/communication').EmailTemplateRecord>(`/api/admin/email/templates/${encodeURIComponent(key)}`, {
+        method: 'PUT',
+        body: JSON.stringify(tpl),
+      }),
+    resetEmailTemplate: (key: string) =>
+      req<import('../shared/communication').EmailTemplateRecord>(`/api/admin/email/templates/${encodeURIComponent(key)}/reset`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    sendTestEmail: (templateKey: string, confirm: boolean) =>
+      req<{ ok: boolean; error?: string; isPreview?: boolean; outbox?: import('../shared/communication').EmailOutboxRecord }>(
+        '/api/admin/email/test',
+        { method: 'POST', body: JSON.stringify({ templateKey, confirm }) }
+      ),
+    fetchNotifications: (opts?: { category?: string; unread?: boolean; search?: string }) => {
+      const qs = new URLSearchParams();
+      if (opts?.category) qs.set('category', opts.category);
+      if (opts?.unread) qs.set('unread', '1');
+      if (opts?.search) qs.set('search', opts.search);
+      return req<{ items: import('../shared/communication').AdminNotificationRecord[]; unreadCount: number }>(
+        `/api/admin/notifications${qs.toString() ? `?${qs.toString()}` : ''}`
+      );
+    },
+    markNotificationRead: (id: string, read = true) =>
+      req<{ ok: boolean }>(`/api/admin/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'POST',
+        body: JSON.stringify({ read }),
+      }),
+    markAllNotificationsRead: () =>
+      req<{ ok: boolean; markedRead: number }>('/api/admin/notifications/read-all', { method: 'POST', body: '{}' }),
+    bulkNotifications: (ids: string[], action: 'read' | 'unread' | 'archive' | 'unarchive' | 'delete') =>
+      req<{ ok: boolean; count: number }>('/api/admin/notifications/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ ids, action }),
+      }),
+    deleteNotification: (id: string) =>
+      req<{ ok: boolean }>(`/api/admin/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    fetchAutomations: () =>
+      req<{
+        rules: import('../shared/communication').AutomationRuleRecord[];
+        history: import('../shared/communication').AutomationExecutionRecord[];
+      }>('/api/admin/automations'),
+    updateAutomationRule: (id: string, patch: { enabled?: boolean; delayMinutes?: number }) =>
+      req<import('../shared/communication').AutomationRuleRecord>(`/api/admin/automations/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    reorderAnnouncements: (orderedIds: string[]) =>
+      req<{ ok: boolean }>('/api/admin/announcements/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds }),
+      }),
+    saveTickerAndPopupConfig: (payload: {
+      tickerConfig?: Partial<import('../shared/communication').TickerSettings>;
+      popupConfig?: Partial<import('../shared/communication').PopupAnnouncementConfig>;
+      showTicker?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        tickerConfig: import('../shared/communication').TickerSettings;
+        popupConfig: import('../shared/communication').PopupAnnouncementConfig;
+      }>('/api/admin/announcements/ticker-config', { method: 'PUT', body: JSON.stringify(payload) }),
+    listSubscribersExtended: () => req<import('../shared/types').SubscriberRecord[]>('/api/admin/newsletter/subscribers-extended'),
+    resendSubscriberConfirmation: (id: string) =>
+      req<{ ok: boolean; note: string }>(`/api/admin/newsletter/subscribers/${encodeURIComponent(id)}/resend-confirm`, {
+        method: 'POST',
+        body: '{}',
+      }),
   };
 }

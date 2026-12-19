@@ -57,6 +57,7 @@ import {
   submitComment,
   submitContact,
   subscribeNewsletter,
+  confirmNewsletter,
   unsubscribeNewsletter,
   type PublicBootstrapData,
 } from '../api';
@@ -65,6 +66,7 @@ import { useTheme } from '../theme';
 import { FileTypeBadge, SocialIcon } from '../components/BrandMark';
 import { AdSlotBand } from '../components/HomeSections';
 import { PublicAdSlot } from '../components/PublicAdSlot';
+import { PublicNoticeBannerSlot, PublicPopupAnnouncement } from '../components/PublicNotices';
 import { LatestUpdatesStrip, PublicFooter, PublicHeader } from '../components/PublicShell';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 
@@ -75,12 +77,20 @@ function PublicPageLayout({
   data: PublicBootstrapData;
   children: React.ReactNode;
 }) {
+  const { pathname } = useRouter();
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#02162E] text-[#0F172A] dark:text-white transition-colors">
+      <PublicNoticeBannerSlot announcements={data.announcements} placement="banner_above_header" currentPath={pathname} />
       <PublicHeader settings={data.settings} />
-      {data.settings.showTicker && <LatestUpdatesStrip announcements={data.announcements} />}
+      <PublicNoticeBannerSlot announcements={data.announcements} placement="banner_below_header" currentPath={pathname} />
+      {data.settings.showTicker && (
+        <LatestUpdatesStrip announcements={data.announcements} tickerConfig={data.settings.tickerConfig} />
+      )}
+      <PublicNoticeBannerSlot announcements={data.announcements} placement="banner_below_ticker" currentPath={pathname} />
       <main className="flex-1 w-full max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 py-6">{children}</main>
+      <PublicNoticeBannerSlot announcements={data.announcements} placement="banner_above_footer" currentPath={pathname} />
       <PublicFooter settings={data.settings} previewEnabled={data.previewEnabled} />
+      <PublicPopupAnnouncement config={data.settings.popupConfig} />
     </div>
   );
 }
@@ -2063,15 +2073,38 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
   const [category, setCategory] = useState('General Inquiry');
   const [message, setMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
-  const [status, setStatus] = useState<{ ok?: boolean; msg?: string; loading?: boolean }>({});
+  const [status, setStatus] = useState<{
+    ok?: boolean;
+    msg?: string;
+    loading?: boolean;
+    referenceNumber?: string;
+    autoReplyStatus?: string;
+  }>({});
   const [openFaq, setOpenFaq] = useState<string | null>(data.settings.contactFaqs[0]?.id || null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatus({ loading: true });
     try {
-      const res = await submitContact({ name, email, subject, category, message, turnstileToken: turnstileToken || undefined });
-      setStatus({ ok: true, msg: res.message });
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const res = await submitContact({
+        name,
+        email,
+        subject,
+        category,
+        message,
+        idempotencyKey,
+        turnstileToken: turnstileToken || undefined,
+      });
+      setStatus({
+        ok: true,
+        msg: res.message,
+        referenceNumber: res.referenceNumber,
+        autoReplyStatus: res.autoReplyStatus,
+      });
       setName('');
       setEmail('');
       setSubject('');
@@ -2183,9 +2216,18 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             {status.msg && (
-              <p className={`text-xs font-medium ${status.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}`}>
-                {status.msg}
-              </p>
+              <div
+                className={`p-3 rounded-lg text-xs font-medium space-y-1 ${
+                  status.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
+                    : 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60'
+                }`}
+              >
+                <p>{status.msg}</p>
+                {status.referenceNumber && (
+                  <p className="font-mono text-[11px]">Reference ID: {status.referenceNumber}</p>
+                )}
+              </div>
             )}
           </form>
 
@@ -2572,19 +2614,87 @@ export function NotFoundPage({ data }: { data: PublicBootstrapData }) {
   );
 }
 
-/* ================= 17. NEWSLETTER UNSUBSCRIBE PAGE ================= */
-export function NewsletterUnsubscribePage({ data }: { data: PublicBootstrapData }) {
+/* ================= 17. NEWSLETTER CONFIRM & UNSUBSCRIBE PAGES ================= */
+export function NewsletterConfirmPage({ data }: { data: PublicBootstrapData }) {
   const { query } = useRouter();
-  const [email, setEmail] = useState(query.get('email') || '');
-  const [token] = useState(query.get('token') || '');
+  const [token, setToken] = useState(query.get('token') || '');
   const [state, setState] = useState<{ type: 'idle' | 'loading' | 'done' | 'error'; msg?: string }>({ type: 'idle' });
 
   useEffect(() => {
-    const qEmail = query.get('email');
     const qToken = query.get('token');
-    if (qEmail && qToken && state.type === 'idle') {
+    if (qToken && state.type === 'idle') {
       setState({ type: 'loading' });
-      unsubscribeNewsletter({ email: qEmail, token: qToken })
+      confirmNewsletter(qToken)
+        .then((res) => setState({ type: 'done', msg: res.message }))
+        .catch((err) => setState({ type: 'error', msg: (err as Error).message }));
+    }
+  }, [query, state.type]);
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token.trim()) return;
+    setState({ type: 'loading' });
+    try {
+      const res = await confirmNewsletter(token.trim());
+      setState({ type: 'done', msg: res.message });
+    } catch (err) {
+      setState({ type: 'error', msg: (err as Error).message });
+    }
+  };
+
+  return (
+    <PublicPageLayout data={data}>
+      <div className="max-w-lg mx-auto bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 sm:p-8 space-y-4">
+        <h1 className="font-display font-extrabold text-2xl">Confirm Newsletter Subscription</h1>
+        <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">
+          Confirm your subscription to receive official updates from {data.settings.siteName}.
+        </p>
+
+        {state.type !== 'done' && (
+          <form onSubmit={handleConfirm} className="space-y-3">
+            <input
+              type="text"
+              required
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Confirmation token from email"
+              className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-sm font-mono"
+            />
+            <button
+              type="submit"
+              disabled={state.type === 'loading'}
+              className="px-5 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-xs font-semibold"
+            >
+              {state.type === 'loading' ? 'Confirming...' : 'Confirm Subscription'}
+            </button>
+          </form>
+        )}
+
+        {state.msg && (
+          <p className={`text-xs font-medium ${state.type === 'error' ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {state.msg}
+          </p>
+        )}
+
+        <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0667FD] hover:underline">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Return to Homepage</span>
+        </Link>
+      </div>
+    </PublicPageLayout>
+  );
+}
+
+export function NewsletterUnsubscribePage({ data }: { data: PublicBootstrapData }) {
+  const { query } = useRouter();
+  const [token, setToken] = useState(query.get('token') || '');
+  const [state, setState] = useState<{ type: 'idle' | 'loading' | 'done' | 'error'; msg?: string }>({ type: 'idle' });
+
+  useEffect(() => {
+    const qToken = query.get('token');
+    if (qToken && state.type === 'idle') {
+      setState({ type: 'loading' });
+      unsubscribeNewsletter({ token: qToken })
         .then((res) => setState({ type: 'done', msg: res.message }))
         .catch((err) => setState({ type: 'error', msg: (err as Error).message }));
     }
@@ -2592,10 +2702,10 @@ export function NewsletterUnsubscribePage({ data }: { data: PublicBootstrapData 
 
   const handleUnsubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    if (!token.trim()) return;
     setState({ type: 'loading' });
     try {
-      const res = await unsubscribeNewsletter({ email: email.trim(), token: token || undefined });
+      const res = await unsubscribeNewsletter({ token: token.trim() });
       setState({ type: 'done', msg: res.message });
     } catch (err) {
       setState({ type: 'error', msg: (err as Error).message });
@@ -2607,26 +2717,28 @@ export function NewsletterUnsubscribePage({ data }: { data: PublicBootstrapData 
       <div className="max-w-lg mx-auto bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 sm:p-8 space-y-4">
         <h1 className="font-display font-extrabold text-2xl">Newsletter Preferences</h1>
         <p className="text-xs text-[#64748B] dark:text-slate-300 leading-relaxed">
-          Enter your subscribed email address below to unsubscribe from future newsletter emails from {data.settings.siteName}.
+          For your privacy, unsubscribing requires the personal unsubscribe link or token sent in newsletter emails from {data.settings.siteName}.
         </p>
 
-        <form onSubmit={handleUnsubscribe} className="space-y-3">
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-sm"
-          />
-          <button
-            type="submit"
-            disabled={state.type === 'loading'}
-            className="px-5 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-xs font-semibold"
-          >
-            {state.type === 'loading' ? 'Updating...' : 'Unsubscribe Email'}
-          </button>
-        </form>
+        {state.type !== 'done' && (
+          <form onSubmit={handleUnsubscribe} className="space-y-3">
+            <input
+              type="text"
+              required
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Unsubscribe token from email"
+              className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-sm font-mono"
+            />
+            <button
+              type="submit"
+              disabled={state.type === 'loading'}
+              className="px-5 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-xs font-semibold"
+            >
+              {state.type === 'loading' ? 'Updating...' : 'Unsubscribe'}
+            </button>
+          </form>
+        )}
 
         {state.msg && (
           <p className={`text-xs font-medium ${state.type === 'error' ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>

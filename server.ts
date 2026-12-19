@@ -38,6 +38,13 @@ import {
 import { buildAdsTxt, mergeAdvertisementSettings } from './src/shared/adsLogic';
 import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } from './src/shared/htmlSanitizer';
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './src/server/phase2AdminHandlers';
+import { handlePhase3AdminRoute } from './src/server/phase3AdminHandlers';
+import {
+  generateSecureToken,
+  handlePublicContactSubmission,
+} from './src/server/communicationService';
+import { CommunicationRepository, createSqliteSqlDb } from './src/server/db/communicationRepo';
+import { mergeCommunicationSettings } from './src/shared/communication';
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
 import {
@@ -556,46 +563,35 @@ async function startServer() {
 
   app.post('/api/public/contact', async (req, res) => {
     const ip = getClientIp(req);
-    if (!checkRateLimit(`contact:${ip}`, 6, 60_000)) {
-      return res.status(429).json({ error: 'Too many contact requests. Please wait a minute.' });
-    }
-    const { name, email, subject, category, message, turnstileToken } = req.body as Record<string, string>;
+    const body = (req.body || {}) as Record<string, unknown>;
     const turnstile = await verifyTurnstileToken({
       siteKey: process.env.TURNSTILE_SITE_KEY,
       secretKey: process.env.TURNSTILE_SECRET_KEY,
-      token: turnstileToken,
+      token: String(body.turnstileToken || ''),
       remoteIp: ip,
       expectedAction: 'contact',
       allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
     });
     if (!turnstile.ok) return res.status(turnstile.status || 403).json({ error: turnstile.error });
 
-    if (!name?.trim() || !email?.includes('@') || !subject?.trim() || !message?.trim()) {
-      return res.status(400).json({ error: 'Please complete all required fields with a valid email.' });
-    }
-
-    const emailConfigured = Boolean(process.env.EMAIL_PROVIDER_API_KEY?.trim());
-    const record = await repo.createMessage({
-      id: `msg-${Date.now()}`,
-      senderName: name.trim().slice(0, 100),
-      senderEmail: email.trim().slice(0, 160),
-      subject: subject.trim().slice(0, 180),
-      category: (category || 'General Inquiry').trim().slice(0, 60),
-      body: message.trim().slice(0, 4000),
-      status: 'unread',
-      deliveryStatus: emailConfigured ? 'queued_for_delivery' : 'stored_pending_email_provider',
-      createdAt: 'Just now',
+    const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
+    const result = await handlePublicContactSubmission({
+      commRepo,
+      repo,
+      env: {
+        isProduction: IS_PROD,
+        EMAIL_PROVIDER: config.emailProvider,
+        EMAIL_SENDING_MODE: config.emailSendingMode,
+        CONTACT_RECIPIENT_EMAIL: config.contactRecipientEmail,
+        AUTOMATED_EMAIL_FROM: config.automatedSenderEmail,
+        OFFICIAL_EMAIL_FROM: config.officialEmailFrom,
+        ADMIN_NOTIFICATION_EMAIL: config.adminNotificationEmail,
+        EMAIL_REPLY_TO: config.emailReplyTo,
+      },
+      clientIpKey: ip,
+      body,
     });
-
-    res.status(201).json({
-      id: record.id,
-      deliveryStatus: record.deliveryStatus,
-      recipient: config.contactRecipientEmail,
-      automatedSender: config.automatedSenderEmail,
-      message: emailConfigured
-        ? `Your message has been saved for ${config.contactRecipientEmail} and queued via ${config.automatedSenderEmail}.`
-        : `Your message has been saved in the inbox for ${config.contactRecipientEmail}. Outbound email delivery (${config.automatedSenderEmail}) is Not Configured.`,
-    });
+    res.status(result.status).json(result.body);
   });
 
   app.post('/api/public/newsletter', async (req, res) => {
@@ -617,25 +613,71 @@ async function startServer() {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    const result = await repo.subscribeNewsletter(email, name?.trim(), groupName || 'General');
+    const settings = await repo.getSiteSettings();
+    const comm = mergeCommunicationSettings(settings.communication);
+    const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
+    const result = await commRepo.subscribeDoubleOptIn({
+      email,
+      name: name?.trim(),
+      groupName: groupName || 'General',
+      source: 'website_form',
+      requireDoubleOptIn: comm.newsletterDoubleOptIn,
+      confirmationToken: generateSecureToken(24),
+      unsubscribeToken: generateSecureToken(24),
+    });
     if (result.status === 'duplicate') {
       return res.json({ status: 'duplicate', message: 'You are already subscribed to updates.' });
     }
-    res.status(201).json({ status: 'created', message: 'Thank you for subscribing! Your consent has been recorded.' });
+    await commRepo.createAdminNotification({
+      category: 'newsletter_subscriber',
+      severity: 'info',
+      title: 'New newsletter subscriber',
+      message: `${result.subscriber.email} (${result.subscriber.status})`,
+      entityType: 'subscriber',
+      entityId: result.subscriber.id,
+      targetModule: 'newsletter',
+      targetTab: result.subscriber.status === 'pending' ? 'pending' : 'active',
+      dedupeKey: `nl-sub-${result.subscriber.id}-${result.status}`,
+    });
+    res.status(201).json({
+      status: 'created',
+      subscriptionStatus: result.subscriber.status,
+      message:
+        result.subscriber.status === 'pending'
+          ? 'Thank you! Your subscription request has been recorded as pending confirmation.'
+          : 'Thank you for subscribing! Your consent has been recorded.',
+    });
+  });
+
+  app.post('/api/public/newsletter/confirm', async (req, res) => {
+    const token = String((req.body as { token?: string })?.token || '').trim();
+    if (!token || token.length < 12) {
+      return res.status(400).json({ error: 'A valid confirmation token is required.' });
+    }
+    const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
+    const confirmed = await commRepo.confirmSubscriberByToken(token);
+    if (!confirmed) {
+      return res.status(404).json({ error: 'Invalid or expired confirmation link.' });
+    }
+    res.json({ ok: true, status: confirmed.status, message: 'Your newsletter subscription is now confirmed!' });
   });
 
   app.post('/api/public/newsletter/unsubscribe', async (req, res) => {
-    const email = String((req.body as { email?: string })?.email || '').trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    const token = String((req.body as { token?: string })?.token || '').trim();
+    if (!token || token.length < 12) {
+      return res.status(400).json({
+        error: 'For your privacy, unsubscribing requires the personal unsubscribe token link from your email.',
+      });
     }
-    const unsubscribed = await repo.unsubscribeNewsletter(email);
+    const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
+    const unsub = await commRepo.unsubscribeByToken(token);
+    if (!unsub) {
+      return res.status(404).json({ error: 'Invalid unsubscribe token or subscription not found.' });
+    }
     res.json({
       ok: true,
-      unsubscribed,
-      message: unsubscribed
-        ? 'You have been unsubscribed from future newsletter updates.'
-        : 'No active subscription matched that email address.',
+      unsubscribed: true,
+      message: 'You have been unsubscribed from future newsletter updates.',
     });
   });
 
@@ -899,6 +941,36 @@ async function startServer() {
     });
     if (result) {
       return res.status(result.status).json(result.body);
+    }
+
+    const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
+    const phase3 = await handlePhase3AdminRoute({
+      pathname: fullPath,
+      method: req.method,
+      searchParams: fullUrl.searchParams,
+      repo,
+      commRepo,
+      env: {
+        isProduction: IS_PROD,
+        EMAIL_PROVIDER: config.emailProvider,
+        EMAIL_SENDING_MODE: config.emailSendingMode,
+        CONTACT_RECIPIENT_EMAIL: config.contactRecipientEmail,
+        AUTOMATED_EMAIL_FROM: config.automatedSenderEmail,
+        OFFICIAL_EMAIL_FROM: config.officialEmailFrom,
+        ADMIN_NOTIFICATION_EMAIL: config.adminNotificationEmail,
+        EMAIL_REPLY_TO: config.emailReplyTo,
+      },
+      user: actorUser,
+      readJson: async <T>() => (req.body || {}) as T,
+    });
+    if (phase3) {
+      if (phase3.headers) {
+        for (const [k, v] of Object.entries(phase3.headers)) res.setHeader(k, v);
+      }
+      if (phase3.headers?.['Content-Type']?.includes('text/csv')) {
+        return res.status(phase3.status).send(String(phase3.body || ''));
+      }
+      return res.status(phase3.status).json(phase3.body);
     }
     return next();
   });

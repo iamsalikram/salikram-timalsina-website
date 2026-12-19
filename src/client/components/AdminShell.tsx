@@ -36,9 +36,11 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminModuleKey } from '../../shared/types';
+import { formatKathmanduTimestamp, type AdminNotificationRecord } from '../../shared/communication';
 import { useTheme } from '../theme';
 import { STLogoMark } from './BrandMark';
 import { getPublicSiteUrl } from '../api';
+import { NotificationCategoryIcon } from './admin/NotificationCenter';
 
 export type { AdminModuleKey };
 
@@ -104,7 +106,7 @@ export const ADMIN_NAV_GROUPS: Array<{
     id: 'audience',
     title: 'Audience',
     items: [
-      { key: 'messages', label: 'Messages', icon: Mail, badgeKey: 'unreadMessages' },
+      { key: 'messages', label: 'Messages & Email', icon: Mail, badgeKey: 'unreadMessages' },
       { key: 'newsletter', label: 'Newsletter', icon: Send },
     ],
   },
@@ -166,6 +168,11 @@ export function AdminShell({
   isDemoPreview,
   adminSearch,
   notifCounts,
+  persistedNotifications,
+  persistedUnreadCount,
+  onOpenNotificationCenter,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
   sidebarCollapsed,
   expandedGroups,
   onToggleCollapse,
@@ -182,6 +189,11 @@ export function AdminShell({
   isDemoPreview: boolean;
   adminSearch?: (q: string) => Promise<Array<{ id: string; type: string; title: string; module: string; subtitle?: string }>>;
   notifCounts?: { pendingComments: number; unreadMessages: number; scheduledArticles: number; pendingReviewArticles?: number };
+  persistedNotifications?: AdminNotificationRecord[];
+  persistedUnreadCount?: number;
+  onOpenNotificationCenter?: () => void;
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
   sidebarCollapsed: boolean;
   expandedGroups: string[];
   onToggleCollapse: () => void;
@@ -213,7 +225,8 @@ export function AdminShell({
   const unreadMessages = notifCounts?.unreadMessages ?? 0;
   const scheduledArticles = notifCounts?.scheduledArticles ?? 0;
   const pendingReviewArticles = notifCounts?.pendingReviewArticles ?? 0;
-  const totalNotifications = pendingComments + unreadMessages + pendingReviewArticles;
+  const actionQueueCount = pendingComments + unreadMessages + pendingReviewArticles;
+  const totalNotifications = typeof persistedUnreadCount === 'number' ? persistedUnreadCount : actionQueueCount;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -644,57 +657,114 @@ export function AdminShell({
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 top-12 w-76 rounded-xl bg-white dark:bg-[#041F3E] border border-[#E4E7EC] dark:border-[#123661] shadow-xl p-3 z-50 text-xs space-y-1.5">
-                <div className="flex items-center justify-between font-bold pb-1 border-b border-[#E4E7EC] dark:border-[#123661]">
-                  <span>Action Queue ({totalNotifications})</span>
-                  <button type="button" onClick={() => setNotifOpen(false)} aria-label="Close notifications">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              <div className="absolute right-0 top-12 w-80 sm:w-96 rounded-xl bg-white dark:bg-[#041F3E] border border-[#E4E7EC] dark:border-[#123661] shadow-xl p-3 z-50 text-xs space-y-2">
+                <div className="flex items-center justify-between font-bold pb-1.5 border-b border-[#E4E7EC] dark:border-[#123661]">
+                  <span>Notifications ({totalNotifications} unread)</span>
+                  <div className="flex items-center gap-2">
+                    {onMarkAllNotificationsRead && totalNotifications > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkAllNotificationsRead()}
+                        className="text-[11px] font-semibold text-[#155EEF] hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setNotifOpen(false)} aria-label="Close notifications">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectModule('articles', { tab: 'pending_review' });
-                    setNotifOpen(false);
-                  }}
-                  className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
-                >
-                  <span>Articles pending review</span>
-                  <span className="font-bold tabular-nums">{pendingReviewArticles}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectModule('comments');
-                    setNotifOpen(false);
-                  }}
-                  className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
-                >
-                  <span>Comments awaiting moderation</span>
-                  <span className="font-bold tabular-nums">{pendingComments}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectModule('messages');
-                    setNotifOpen(false);
-                  }}
-                  className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
-                >
-                  <span>Unread contact messages</span>
-                  <span className="font-bold tabular-nums">{unreadMessages}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectModule('articles', { tab: 'scheduled' });
-                    setNotifOpen(false);
-                  }}
-                  className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
-                >
-                  <span>Scheduled articles queued</span>
-                  <span className="font-bold tabular-nums">{scheduledArticles}</span>
-                </button>
+
+                {persistedNotifications && persistedNotifications.length > 0 ? (
+                  <div className="max-h-72 overflow-y-auto divide-y divide-[#E4E7EC] dark:divide-[#123661]">
+                    {persistedNotifications.slice(0, 6).map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          if (!n.readAt) onMarkNotificationRead?.(n.id);
+                          const mod = (n.targetModule as AdminModuleKey) || 'overview';
+                          onSelectModule(mod, n.targetTab ? { tab: n.targetTab } : undefined);
+                          setNotifOpen(false);
+                        }}
+                        className={`w-full text-left py-2 px-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex items-start gap-2.5 ${
+                          !n.readAt ? 'bg-blue-50/40 dark:bg-[#07264D]/50' : ''
+                        }`}
+                      >
+                        <div className="mt-0.5"><NotificationCategoryIcon category={n.category} /></div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="font-semibold text-[#101828] dark:text-white truncate">{n.title}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-300 line-clamp-2">{n.message}</div>
+                          <div className="text-[10px] text-slate-400">{formatKathmanduTimestamp(n.createdAt)}</div>
+                        </div>
+                        {!n.readAt && <span className="w-2 h-2 rounded-full bg-[#155EEF] mt-1.5 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule('articles', { tab: 'pending_review' });
+                        setNotifOpen(false);
+                      }}
+                      className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
+                    >
+                      <span>Articles pending review</span>
+                      <span className="font-bold tabular-nums">{pendingReviewArticles}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule('comments');
+                        setNotifOpen(false);
+                      }}
+                      className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
+                    >
+                      <span>Comments awaiting moderation</span>
+                      <span className="font-bold tabular-nums">{pendingComments}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule('messages');
+                        setNotifOpen(false);
+                      }}
+                      className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
+                    >
+                      <span>Unread contact messages</span>
+                      <span className="font-bold tabular-nums">{unreadMessages}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectModule('articles', { tab: 'scheduled' });
+                        setNotifOpen(false);
+                      }}
+                      className="w-full text-left p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0A2547] flex justify-between"
+                    >
+                      <span>Scheduled articles queued</span>
+                      <span className="font-bold tabular-nums">{scheduledArticles}</span>
+                    </button>
+                  </div>
+                )}
+
+                {onOpenNotificationCenter && (
+                  <div className="pt-1.5 border-t border-[#E4E7EC] dark:border-[#123661]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        onOpenNotificationCenter();
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-[#F1F5F9] dark:bg-[#0A2547] hover:bg-[#E2E8F0] dark:hover:bg-[#123661] text-[#155EEF] dark:text-sky-300 font-semibold text-center"
+                    >
+                      View All Notifications
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

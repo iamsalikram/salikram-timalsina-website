@@ -70,6 +70,7 @@ export function Link({
   ariaLabel,
   target,
   rel,
+  tabIndex,
 }: {
   href: string;
   children: React.ReactNode;
@@ -79,6 +80,7 @@ export function Link({
   ariaLabel?: string;
   target?: string;
   rel?: string;
+  tabIndex?: number;
 }) {
   const { navigate } = useRouter();
   const isExternal = href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:');
@@ -92,6 +94,7 @@ export function Link({
         target={target || '_blank'}
         rel={rel || 'noopener noreferrer'}
         aria-label={ariaLabel}
+        tabIndex={tabIndex}
         onClick={onClick}
       >
         {children}
@@ -107,6 +110,7 @@ export function Link({
       target={target}
       rel={rel}
       aria-label={ariaLabel}
+      tabIndex={tabIndex}
       onClick={(e) => {
         if (onClick) onClick(e);
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || target === '_blank') return;

@@ -27,6 +27,10 @@ MEDIA_DOMAIN = "media.salikramtimalsina.com.np"
 CF_ACCESS_TEAM_DOMAIN = "iamsalikram.cloudflareaccess.com"
 CONTACT_RECIPIENT_EMAIL = "info@salikramtimalsina.com.np"
 AUTOMATED_EMAIL_FROM = "website@salikramtimalsina.com.np"
+OFFICIAL_EMAIL_FROM = "info@salikramtimalsina.com.np"
+EMAIL_REPLY_TO = "info@salikramtimalsina.com.np"
+EMAIL_PROVIDER = "disabled"
+EMAIL_SENDING_MODE = "disabled"
 TIMEZONE = "Asia/Kathmandu"
 ENABLE_PREVIEW_ADMIN = "false"
 
@@ -39,6 +43,9 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "salikram-cms-media"
+
+[[send_email]]
+name = "EMAIL"
 
 [triggers]
 crons = ["*/5 * * * *"]

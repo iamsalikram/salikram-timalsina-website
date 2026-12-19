@@ -20,6 +20,7 @@ import {
   GalleryAlbumPage,
   GalleryListPage,
   LegalPage,
+  NewsletterConfirmPage,
   NewsletterUnsubscribePage,
   SearchPage,
   SitemapPage,
@@ -403,6 +404,8 @@ function AppRoutes() {
     pageView = <LegalPage data={publicData} slug="terms-of-service" />;
   } else if (clean === '/sitemap') {
     pageView = <SitemapPage data={publicData} />;
+  } else if (clean === '/newsletter/confirm') {
+    pageView = <NewsletterConfirmPage data={publicData} />;
   } else if (clean === '/newsletter/unsubscribe') {
     pageView = <NewsletterUnsubscribePage data={publicData} />;
   } else if (segs.length === 1) {

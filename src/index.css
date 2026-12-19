@@ -30,10 +30,48 @@
   }
 }
 
-/* Marquee / ticker smooth pause on hover */
-@keyframes ticker-scroll {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
+/* Seamless infinite latest updates ticker */
+@keyframes ticker-scroll-rtl {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes ticker-scroll-ltr {
+  0% { transform: translate3d(-50%, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.ticker-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-name: ticker-scroll-rtl;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-duration: var(--ticker-duration, 36s);
+}
+
+.ticker-track.ticker-ltr {
+  animation-name: ticker-scroll-ltr;
+}
+
+.ticker-viewport:hover .ticker-track,
+.ticker-viewport:focus-within .ticker-track,
+.ticker-track.ticker-paused {
+  animation-play-state: paused;
+}
+
+@media (max-width: 640px) {
+  .ticker-track {
+    animation-duration: var(--ticker-duration-mobile, var(--ticker-duration, 26s));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 .tabular-nums {

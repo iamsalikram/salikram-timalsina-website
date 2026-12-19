@@ -36,29 +36,44 @@ Local development runs with zero required secrets (`src/server/config.ts`). Prod
 | `ADMIN_SESSION_SECRET` | Worker / Node secret | HMAC secret (`>= 16` chars) if local password fallback is enabled in Node mode |
 | `ADMIN_PASSCODE` | Worker / Node secret | Optional passcode override when not using Cloudflare Access SSO |
 | `CONTACT_RECIPIENT_EMAIL` | `wrangler.toml` `[vars]` | Public inquiry inbox (`info@salikramtimalsina.com.np`) |
-| `AUTOMATED_EMAIL_FROM` | `wrangler.toml` `[vars]` | Outbound website sender (`website@salikramtimalsina.com.np`) |
+| `OFFICIAL_EMAIL_FROM` | `wrangler.toml` `[vars]` | Official correspondence sender (`info@salikramtimalsina.com.np`) |
+| `AUTOMATED_EMAIL_FROM` | `wrangler.toml` `[vars]` | Outbound automated website sender (`website@salikramtimalsina.com.np`) |
+| `EMAIL_REPLY_TO` | `wrangler.toml` `[vars]` | Default Reply-To header (`info@salikramtimalsina.com.np`) |
+| `EMAIL_PROVIDER` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"cloudflare_email"`, or `"external_transactional"` |
+| `EMAIL_SENDING_MODE` | `wrangler.toml` `[vars]` | `"disabled"`, `"verified_admin_only"`, `"transactional_enabled"`, or `"external_provider_enabled"` |
+| `ADMIN_NOTIFICATION_EMAIL` | Worker secret (optional) | Verified admin notification destination (never exposed in public responses) |
 | `EMAIL_PROVIDER_API_KEY` | Worker / Node secret | Optional outbound transactional/newsletter email provider API key |
+| `NEWSLETTER_PROVIDER_API_KEY` | Worker / Node secret | Optional approved bulk newsletter provider API key |
 | `ENABLE_PREVIEW_ADMIN` | `wrangler.toml` `[vars]` | Always `"false"` in production |
 
 ---
 
 ## Deploying to Cloudflare Workers
 
-Once Cloudflare bindings & Access are configured (`CLOUDFLARE_SETUP.md`):
+Once Cloudflare bindings & Access are configured (`CLOUDFLARE_SETUP.md`, `EMAIL_SETUP.md`, `NOTIFICATIONS_SETUP.md`):
 
 ```bash
 # 1. Build frontend & verify asset exclusion
 npm run build
 
-# 2. Apply remote D1 migrations
+# 2. Apply remote D1 migrations (includes 0006_phase3_communication.sql)
 npx wrangler d1 migrations apply salikram-cms-db --remote
 
 # 3. Deploy Worker + Static Assets
 npx wrangler deploy
 ```
 
+## Phase 3 Email & Communication Bindings
+
+- `wrangler.toml` includes `[[send_email]] name = "EMAIL"`. Existing D1 (`DB`), R2 (`MEDIA_BUCKET`), static assets (`ASSETS`), custom domains, and Cron Triggers (`*/5 * * * *`) are preserved unchanged.
+- The scheduled Cron Trigger also runs a bounded email outbox processor (max 5 due messages per invocation) wrapped in a safe `try/catch` so existing scheduled publishing is unaffected.
+- See **`EMAIL_SETUP.md`** for Cloudflare Email Routing preservation, `send_email` Free Plan limits, optional external transactional/bulk providers, and manual inbound Email Worker setup.
+- See **`NOTIFICATIONS_SETUP.md`** for persistent admin notifications, moving ticker configuration, banners, popup announcements, and automation rules.
+
 ## Production Security Behavior
 
 - `/__preview/admin` and `x-preview-demo` are compiled out of production client builds (`import.meta.env.DEV`) and rejected (`404` / `401`) on both Cloudflare Workers and `NODE_ENV=production` Express servers.
 - First-run `/api/auth/bootstrap` is disabled (`403`) in production.
+- `development_preview` email mode is blocked in production and never fakes sent emails.
+- Newsletter unsubscribing strictly requires a valid per-subscriber token.
 - Maintenance Mode serves HTTP `503 Service Unavailable`, `Retry-After`, and `Cache-Control: no-store, no-cache, must-revalidate` on public HTML and `/api/public/*` while leaving `/admin`, `/api/admin/*`, and `/api/public/maintenance-status` accessible.

@@ -75,6 +75,7 @@ import type {
   TagRecord,
 } from '../../shared/types';
 import { getServerConfig } from '../config';
+import { ensurePhase3SqliteSchema } from './communicationRepo';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
@@ -93,6 +94,11 @@ export class SqliteCmsRepository implements CmsRepository {
     this.db = new DatabaseSync(dbFilePath);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.initSchemaAndSeed();
+    ensurePhase3SqliteSchema(this.db);
+  }
+
+  getRawDb(): DatabaseSync {
+    return this.db;
   }
 
   private initSchemaAndSeed() {

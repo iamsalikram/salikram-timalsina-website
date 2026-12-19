@@ -23,6 +23,15 @@ import {
 import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
 import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './phase2AdminHandlers';
+import { handlePhase3AdminRoute } from './phase3AdminHandlers';
+import {
+  generateSecureToken,
+  handlePublicContactSubmission,
+  runContentPublishedAutomation,
+} from './communicationService';
+import { CommunicationRepository, createD1SqlDb } from './db/communicationRepo';
+import { mergeCommunicationSettings } from '../shared/communication';
+import type { CloudflareEmailBindingLike } from './emailProviders';
 import type {
   AdSlotRecord,
   AnnouncementRecord,
@@ -116,6 +125,15 @@ export interface WorkerEnv {
   TURNSTILE_SECRET_KEY?: string;
   CONTACT_RECIPIENT_EMAIL?: string;
   AUTOMATED_EMAIL_FROM?: string;
+  OFFICIAL_EMAIL_FROM?: string;
+  ADMIN_NOTIFICATION_EMAIL?: string;
+  EMAIL_REPLY_TO?: string;
+  EMAIL_PROVIDER?: string;
+  EMAIL_SENDING_MODE?: string;
+  EMAIL?: CloudflareEmailBindingLike;
+  EXTERNAL_EMAIL_API_KEY?: string;
+  EXTERNAL_EMAIL_ENDPOINT?: string;
+  NEWSLETTER_PROVIDER_API_KEY?: string;
   ALLOW_PREVIEW_HOSTS?: string;
   ENABLE_PREVIEW_ADMIN?: string;
 }
@@ -240,7 +258,9 @@ function checkPermissionForPath(user: UserRecord, method: string, pathname: stri
   if (pathname.startsWith('/api/admin/documents')) return hasPermission(user, 'documents.write');
   if (pathname.startsWith('/api/admin/upload') || pathname.startsWith('/api/admin/media')) return hasPermission(user, 'media.write');
   if (pathname.startsWith('/api/admin/comments')) return hasPermission(user, 'comments.moderate');
-  if (pathname.startsWith('/api/admin/messages')) return hasPermission(user, 'messages.write');
+  if (pathname.startsWith('/api/admin/messages') || pathname.startsWith('/api/admin/comm') || pathname.startsWith('/api/admin/email')) return hasPermission(user, 'messages.write');
+  if (pathname.startsWith('/api/admin/notifications')) return hasPermission(user, 'dashboard.read');
+  if (pathname.startsWith('/api/admin/automations')) return hasPermission(user, 'settings.write');
   if (pathname.startsWith('/api/admin/newsletter')) return hasPermission(user, 'newsletter.write');
   if (pathname.startsWith('/api/admin/announcements')) return hasPermission(user, 'announcements.write');
   if (pathname.startsWith('/api/admin/ads')) return hasPermission(user, 'ads.write');
@@ -271,6 +291,7 @@ async function checkPublicRouteExists(repo: CmsRepository, pathname: string): Pr
     '/privacy-policy',
     '/terms-of-service',
     '/sitemap',
+    '/newsletter/confirm',
     '/newsletter/unsubscribe',
   ]);
   if (staticRoutes.has(clean)) return { status: 200 };
@@ -824,11 +845,11 @@ export async function handleWorkerRequest(
   }
 
   if (pathname === '/api/public/contact' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as Record<string, string>;
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const turnstile = await verifyTurnstileToken({
       siteKey: env.TURNSTILE_SITE_KEY,
       secretKey: env.TURNSTILE_SECRET_KEY,
-      token: body.turnstileToken,
+      token: String(body.turnstileToken || ''),
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
       expectedAction: 'contact',
@@ -836,31 +857,16 @@ export async function handleWorkerRequest(
     });
     if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
-    const { name, email, subject, category, message } = body;
-    if (!name?.trim() || !email?.includes('@') || !subject?.trim() || !message?.trim()) {
-      return jsonRes({ error: 'Please complete all required fields with a valid email.' }, 400);
-    }
-    const record = await repo.createMessage({
-      id: `msg-${Date.now()}`,
-      senderName: name.trim().slice(0, 100),
-      senderEmail: email.trim().slice(0, 160),
-      subject: subject.trim().slice(0, 180),
-      category: (category || 'General Inquiry').trim().slice(0, 60),
-      body: message.trim().slice(0, 4000),
-      status: 'unread',
-      deliveryStatus: 'stored_pending_email_routing',
-      createdAt: 'Just now',
+    const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
+    const clientIpKey = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const result = await handlePublicContactSubmission({
+      commRepo,
+      repo,
+      env: { ...env, isProduction: !allowPreviewHosts },
+      clientIpKey,
+      body,
     });
-    return jsonRes(
-      {
-        id: record.id,
-        deliveryStatus: record.deliveryStatus,
-        recipient: contactRecipient,
-        automatedSender,
-        message: `Your message has been saved for ${contactRecipient}.`,
-      },
-      201
-    );
+    return jsonRes(result.body, result.status);
   }
 
   if (pathname === '/api/public/newsletter' && request.method === 'POST') {
@@ -880,26 +886,78 @@ export async function handleWorkerRequest(
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return jsonRes({ error: 'Please enter a valid email address.' }, 400);
     }
-    const result = await repo.subscribeNewsletter(email, name?.trim(), groupName || 'General');
+    const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
+    const comm = mergeCommunicationSettings(settings.communication);
+    const result = await commRepo.subscribeDoubleOptIn({
+      email,
+      name: name?.trim(),
+      groupName: groupName || 'General',
+      source: 'website_form',
+      requireDoubleOptIn: comm.newsletterDoubleOptIn,
+      confirmationToken: generateSecureToken(24),
+      unsubscribeToken: generateSecureToken(24),
+    });
     if (result.status === 'duplicate') {
       return jsonRes({ status: 'duplicate', message: 'You are already subscribed to updates.' });
     }
-    return jsonRes({ status: 'created', message: 'Thank you for subscribing! Your consent has been recorded.' }, 201);
+    await commRepo.createAdminNotification({
+      category: 'newsletter_subscriber',
+      severity: 'info',
+      title: 'New newsletter subscriber',
+      message: `${result.subscriber.email} (${result.subscriber.status})`,
+      entityType: 'subscriber',
+      entityId: result.subscriber.id,
+      targetModule: 'newsletter',
+      targetTab: result.subscriber.status === 'pending' ? 'pending' : 'active',
+      dedupeKey: `nl-sub-${result.subscriber.id}-${result.status}`,
+    });
+    return jsonRes(
+      {
+        status: 'created',
+        subscriptionStatus: result.subscriber.status,
+        message:
+          result.subscriber.status === 'pending'
+            ? 'Thank you! Your subscription request has been recorded as pending confirmation.'
+            : 'Thank you for subscribing! Your consent has been recorded.',
+      },
+      201
+    );
+  }
+
+  if (pathname === '/api/public/newsletter/confirm' && request.method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    const token = String(body.token || '').trim();
+    if (!token || token.length < 12) {
+      return jsonRes({ error: 'A valid confirmation token is required.' }, 400);
+    }
+    const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
+    const confirmed = await commRepo.confirmSubscriberByToken(token);
+    if (!confirmed) {
+      return jsonRes({ error: 'Invalid or expired confirmation link.' }, 404);
+    }
+    return jsonRes({ ok: true, status: confirmed.status, message: 'Your newsletter subscription is now confirmed!' });
   }
 
   if (pathname === '/api/public/newsletter/unsubscribe' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as { email?: string };
-    const email = body.email?.trim() || '';
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return jsonRes({ error: 'Please provide a valid email address.' }, 400);
+    const body = (await request.json().catch(() => ({}))) as { token?: string };
+    const token = String(body.token || '').trim();
+    if (!token || token.length < 12) {
+      return jsonRes(
+        {
+          error: 'For your privacy, unsubscribing requires the personal unsubscribe token link from your email.',
+        },
+        400
+      );
     }
-    const updated = await repo.unsubscribeNewsletter(email);
+    const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
+    const unsub = await commRepo.unsubscribeByToken(token);
+    if (!unsub) {
+      return jsonRes({ error: 'Invalid unsubscribe token or subscription not found.' }, 404);
+    }
     return jsonRes({
       ok: true,
-      unsubscribed: updated,
-      message: updated
-        ? 'You have been unsubscribed from future newsletter updates.'
-        : 'No active subscription matched that email address.',
+      unsubscribed: true,
+      message: 'You have been unsubscribed from future newsletter updates.',
     });
   }
 
@@ -1035,6 +1093,28 @@ async function handleAdminApi(
   });
   if (phase2Res) {
     return send(phase2Res.body, phase2Res.status);
+  }
+
+  // Dispatch Phase 3 endpoints (Messages & Email Centre, Outbox, Templates, Notifications, Automations, Announcements/Ticker, Newsletter)
+  const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
+  const phase3Res = await handlePhase3AdminRoute({
+    pathname,
+    method,
+    searchParams: url.searchParams,
+    repo,
+    commRepo,
+    env: { ...env, isProduction: env.ALLOW_PREVIEW_HOSTS !== 'true' },
+    user,
+    readJson: async <T>() => (await request.json().catch(() => ({}))) as T,
+  });
+  if (phase3Res) {
+    if (phase3Res.headers?.['Content-Type']?.includes('text/csv')) {
+      return new Response(String(phase3Res.body || ''), {
+        status: phase3Res.status,
+        headers: { ...noCacheHeaders, ...phase3Res.headers },
+      });
+    }
+    return send(phase3Res.body, phase3Res.status);
   }
 
   if (pathname === '/api/admin/home' && method === 'GET') {
@@ -1423,6 +1503,17 @@ async function handleAdminApi(
       note: body.revisionNote || (saved.status === 'published' ? 'Published article snapshot' : 'Saved article snapshot'),
       createdAt: new Date().toISOString(),
     }).catch(() => {});
+    const currentSettings = await repo.getSiteSettings();
+    await runContentPublishedAutomation({
+      commRepo,
+      settings: currentSettings,
+      entityType: 'article',
+      entityId: saved.id,
+      title: saved.title,
+      slug: saved.slug,
+      category: saved.category,
+      status: saved.status,
+    }).catch(() => {});
     return send(saved);
   }
   if (pathname === '/api/admin/articles/bulk' && method === 'POST') {
@@ -1452,7 +1543,19 @@ async function handleAdminApi(
   if (pathname === '/api/admin/videos' && method === 'GET') return send(await repo.listVideos(true));
   if (pathname === '/api/admin/videos' && method === 'POST') {
     const v = (await request.json()) as VideoRecord;
-    return send(await repo.upsertVideo({ ...v, id: v.id || `vid-${Date.now()}`, sourceUrl: sanitizeUrl(v.sourceUrl), createdAt: v.createdAt || new Date().toISOString() }));
+    const saved = await repo.upsertVideo({ ...v, id: v.id || `vid-${Date.now()}`, sourceUrl: sanitizeUrl(v.sourceUrl), createdAt: v.createdAt || new Date().toISOString() });
+    const currentSettings = await repo.getSiteSettings();
+    await runContentPublishedAutomation({
+      commRepo,
+      settings: currentSettings,
+      entityType: 'video',
+      entityId: saved.id,
+      title: saved.title,
+      slug: saved.slug,
+      category: saved.category,
+      status: saved.status,
+    }).catch(() => {});
+    return send(saved);
   }
   if (pathname.startsWith('/api/admin/videos/') && method === 'DELETE') {
     await repo.deleteVideo(pathname.slice('/api/admin/videos/'.length));
@@ -1462,7 +1565,19 @@ async function handleAdminApi(
   if (pathname === '/api/admin/gallery' && method === 'GET') return send(await repo.listGalleryAlbums(true));
   if (pathname === '/api/admin/gallery' && method === 'POST') {
     const al = (await request.json()) as GalleryAlbumRecord;
-    return send(await repo.upsertGalleryAlbum({ ...al, id: al.id || `alb-${Date.now()}`, createdAt: al.createdAt || new Date().toISOString() }));
+    const saved = await repo.upsertGalleryAlbum({ ...al, id: al.id || `alb-${Date.now()}`, createdAt: al.createdAt || new Date().toISOString() });
+    const currentSettings = await repo.getSiteSettings();
+    await runContentPublishedAutomation({
+      commRepo,
+      settings: currentSettings,
+      entityType: 'gallery',
+      entityId: saved.id,
+      title: saved.title,
+      slug: saved.slug,
+      category: saved.category,
+      status: saved.status,
+    }).catch(() => {});
+    return send(saved);
   }
   if (pathname === '/api/admin/gallery/photos' && method === 'POST') {
     const ph = (await request.json()) as GalleryPhotoRecord;
@@ -1480,7 +1595,19 @@ async function handleAdminApi(
   if (pathname === '/api/admin/documents' && method === 'GET') return send(await repo.listDocuments(true));
   if (pathname === '/api/admin/documents' && method === 'POST') {
     const d = (await request.json()) as DocumentRecord;
-    return send(await repo.upsertDocument({ ...d, id: d.id || `doc-${Date.now()}`, createdAt: d.createdAt || new Date().toISOString() }));
+    const saved = await repo.upsertDocument({ ...d, id: d.id || `doc-${Date.now()}`, createdAt: d.createdAt || new Date().toISOString() });
+    const currentSettings = await repo.getSiteSettings();
+    await runContentPublishedAutomation({
+      commRepo,
+      settings: currentSettings,
+      entityType: 'document',
+      entityId: saved.id,
+      title: saved.title,
+      slug: saved.slug,
+      category: saved.category,
+      status: saved.status,
+    }).catch(() => {});
+    return send(saved);
   }
   if (pathname.startsWith('/api/admin/documents/') && method === 'DELETE') {
     await repo.deleteDocument(pathname.slice('/api/admin/documents/'.length));

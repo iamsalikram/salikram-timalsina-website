@@ -32,6 +32,7 @@ import { subscribeNewsletter, trackPublicAdEvent } from '../api';
 import { Link } from '../router';
 import { useTheme } from '../theme';
 import { FileTypeBadge } from './BrandMark';
+import { PublicNoticeBannerSlot, PublicPopupAnnouncement } from './PublicNotices';
 import { LatestUpdatesStrip, PublicFooter, PublicHeader } from './PublicShell';
 import { TurnstileWidget } from './TurnstileWidget';
 
@@ -1397,31 +1398,43 @@ export function HomePageRenderer({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#02162E] text-[#0F172A] dark:text-white transition-colors">
+      {!editorMode && (
+        <PublicNoticeBannerSlot announcements={announcements} placement="banner_above_header" currentPath="/" />
+      )}
       {topBlocks.map((blk) => {
         if (!isVisibleInViewport(blk)) return null;
         if (blk.type === 'header') {
           return (
-            <PublicHeader
-              key={blk.id}
-              settings={settings}
-              previewMode={editorMode}
-              viewportMode={editorMode ? viewportMode : undefined}
-              isSelected={selectedBlockId === blk.id}
-              onSelectInEditor={editorMode && onSelectBlock ? () => onSelectBlock(blk.id) : undefined}
-            />
+            <React.Fragment key={blk.id}>
+              <PublicHeader
+                settings={settings}
+                previewMode={editorMode}
+                viewportMode={editorMode ? viewportMode : undefined}
+                isSelected={selectedBlockId === blk.id}
+                onSelectInEditor={editorMode && onSelectBlock ? () => onSelectBlock(blk.id) : undefined}
+              />
+              {!editorMode && (
+                <PublicNoticeBannerSlot announcements={announcements} placement="banner_below_header" currentPath="/" />
+              )}
+            </React.Fragment>
           );
         }
         if (blk.type === 'ticker' && settings.showTicker) {
           return (
-            <LatestUpdatesStrip
-              key={blk.id}
-              announcements={announcements}
-              pillLabel={(blk.content?.pillLabel as string) || 'Latest Updates'}
-              separator={(blk.content?.separator as string) || '◆'}
-              previewMode={editorMode}
-              isSelected={selectedBlockId === blk.id}
-              onSelectInEditor={editorMode && onSelectBlock ? () => onSelectBlock(blk.id) : undefined}
-            />
+            <React.Fragment key={blk.id}>
+              <LatestUpdatesStrip
+                announcements={announcements}
+                tickerConfig={settings.tickerConfig}
+                pillLabel={(blk.content?.pillLabel as string) || settings.tickerConfig?.pillLabel || 'Latest Updates'}
+                separator={(blk.content?.separator as string) || settings.tickerConfig?.separator || '◆'}
+                previewMode={editorMode}
+                isSelected={selectedBlockId === blk.id}
+                onSelectInEditor={editorMode && onSelectBlock ? () => onSelectBlock(blk.id) : undefined}
+              />
+              {!editorMode && (
+                <PublicNoticeBannerSlot announcements={announcements} placement="banner_below_ticker" currentPath="/" />
+              )}
+            </React.Fragment>
           );
         }
         return null;
@@ -1475,6 +1488,9 @@ export function HomePageRenderer({
         })}
       </main>
 
+      {!editorMode && (
+        <PublicNoticeBannerSlot announcements={announcements} placement="banner_above_footer" currentPath="/" />
+      )}
       {bottomBlocks.map((blk) => {
         if (!isVisibleInViewport(blk)) return null;
         return (
@@ -1489,6 +1505,7 @@ export function HomePageRenderer({
           />
         );
       })}
+      {!editorMode && <PublicPopupAnnouncement config={settings.popupConfig} />}
 
       {lightboxPhoto && (
         <div
