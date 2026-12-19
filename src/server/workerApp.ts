@@ -21,7 +21,7 @@ import {
   verifyTurnstileToken,
 } from '../shared/securityHelpers';
 import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
-import { computeReadingStats, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
+import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './phase2AdminHandlers';
 import type {
   AdSlotRecord,
@@ -551,9 +551,8 @@ export async function handleWorkerRequest(
 
   if (pathname === '/api/public/bootstrap') {
     const turnstileSiteKey = env.TURNSTILE_SITE_KEY?.trim() || null;
-    const reqPath = url.searchParams.get('path') || '/';
-    const maintForBootstrap = evaluateMaintenanceForPath(settings, reqPath);
-    if (maintForBootstrap.activeForPath) {
+    const fullMaintActive = isMaint && settings.maintenance?.scope !== 'partial';
+    if (fullMaintActive) {
       return jsonRes(
         {
           previewEnabled: false,
@@ -1355,13 +1354,36 @@ async function handleAdminApi(
     );
   }
   if (pathname === '/api/admin/articles' && method === 'POST') {
-    const body = (await request.json()) as ArticleRecord;
+    const body = (await request.json()) as ArticleRecord & { confirmUnpublish?: boolean; revisionNote?: string };
     if (!body.title?.trim() || !body.slug?.trim()) return send({ error: 'Title and slug are required.' }, 400);
+    const allArticles = body.id ? await repo.listArticles() : [];
+    const existing = body.id ? allArticles.find((a) => a.id === body.id) : undefined;
+    const safeStatus: ArticleRecord['status'] = body.status || 'draft';
+
+    if (
+      existing?.status === 'published' &&
+      (safeStatus === 'draft' || safeStatus === 'scheduled') &&
+      !body.confirmUnpublish
+    ) {
+      return send(
+        {
+          error:
+            'Published articles cannot be downgraded directly to draft or scheduled without unpublishing. Save a working draft or confirm Unpublish instead.',
+        },
+        409
+      );
+    }
+
     const cleanBodyHtml = sanitizeRichArticleHtml(body.bodyHtml || '');
     const stats = computeReadingStats(cleanBodyHtml, body.meta?.manualReadingTime);
-    const safeStatus: ArticleRecord['status'] = body.status || 'draft';
     const workflowState = body.workflowState === 'pending_review' && safeStatus === 'draft' ? 'pending_review' : null;
-    const saved = await repo.upsertArticle({
+    const cleanedMeta = { ...(body.meta || {}) };
+    if (safeStatus === 'published' || body.confirmUnpublish) {
+      delete cleanedMeta.workingDraftRevisionId;
+      delete cleanedMeta.workingDraftFields;
+    }
+
+    const articleToSave: ArticleRecord = {
       ...body,
       id: body.id || `art-${Date.now()}`,
       slug: body.slug.trim().toLowerCase().replace(/[^a-z0-9\u0900-\u097f-]+/g, '-').replace(/^-+|-+$/g, '') || `article-${Date.now()}`,
@@ -1369,10 +1391,22 @@ async function handleAdminApi(
       readingTime: stats.readingTimeLabel,
       status: safeStatus,
       workflowState,
+      meta: cleanedMeta,
+      publishedAt:
+        safeStatus === 'published'
+          ? body.publishedAt || existing?.publishedAt || new Date().toISOString()
+          : (body.publishedAt ?? existing?.publishedAt ?? null),
       coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
-      createdAt: body.createdAt || new Date().toISOString(),
+      createdAt: body.createdAt || existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    delete (articleToSave as unknown as Record<string, unknown>).confirmUnpublish;
+    delete (articleToSave as unknown as Record<string, unknown>).revisionNote;
+
+    const saved = await repo.upsertArticle(articleToSave);
+    if (saved.status === 'published' || body.confirmUnpublish) {
+      await repo.deleteWorkingDraftRevision(saved.id).catch(() => {});
+    }
     await repo.saveArticleRevision({
       id: `rev-${Date.now()}`,
       articleId: saved.id,
@@ -1386,7 +1420,7 @@ async function handleAdminApi(
       meta: saved.meta,
       editorEmail: user.email,
       editorName: user.name,
-      note: saved.status === 'published' ? 'Published article snapshot' : 'Saved article snapshot',
+      note: body.revisionNote || (saved.status === 'published' ? 'Published article snapshot' : 'Saved article snapshot'),
       createdAt: new Date().toISOString(),
     }).catch(() => {});
     return send(saved);
@@ -1407,7 +1441,8 @@ async function handleAdminApi(
     const body = (await request.json()) as PageRecord;
     const cleanSlug = body.slug.trim().toLowerCase().replace(/^\/+/, '').replace(/[^a-z0-9-/]+/g, '-');
     if (!body.id && isReservedSystemPath(cleanSlug)) return send({ error: `Slug "${cleanSlug}" is a reserved system route.` }, 400);
-    return send(await repo.upsertPage({ ...body, id: body.id || `pg-${Date.now()}`, slug: cleanSlug }));
+    const cleanContent = sanitizePageContent(body.content);
+    return send(await repo.upsertPage({ ...body, id: body.id || `pg-${Date.now()}`, slug: cleanSlug, content: cleanContent }));
   }
   if (pathname.startsWith('/api/admin/pages/') && method === 'DELETE') {
     await repo.deletePage(pathname.slice('/api/admin/pages/'.length));
@@ -1556,7 +1591,7 @@ async function handleAdminApi(
       await repo.upsertNewsletterCampaign({
         ...c,
         id: c.id || `camp-${Date.now()}`,
-        bodyHtml: sanitizeHtml(c.bodyHtml || ''),
+        bodyHtml: sanitizeRichArticleHtml(c.bodyHtml || ''),
         createdAt: c.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })

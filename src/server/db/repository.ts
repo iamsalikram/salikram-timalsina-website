@@ -196,6 +196,7 @@ export interface CmsRepository {
   listArticleRevisions(articleId: string, limit?: number): Promise<import('../../shared/types').ArticleRevisionRecord[]>;
   getArticleRevisionById(revisionId: string): Promise<import('../../shared/types').ArticleRevisionRecord | null>;
   saveArticleRevision(revision: import('../../shared/types').ArticleRevisionRecord): Promise<import('../../shared/types').ArticleRevisionRecord>;
+  deleteWorkingDraftRevision(articleId: string): Promise<void>;
 
   listCategories(): Promise<import('../../shared/types').CategoryRecord[]>;
   upsertCategory(category: import('../../shared/types').CategoryRecord): Promise<import('../../shared/types').CategoryRecord>;

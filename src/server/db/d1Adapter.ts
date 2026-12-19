@@ -2681,6 +2681,10 @@ export class D1CmsAdapter implements CmsRepository {
     return finalRev;
   }
 
+  async deleteWorkingDraftRevision(articleId: string): Promise<void> {
+    await this.db.prepare("DELETE FROM article_revisions WHERE article_id = ? AND kind = 'working_draft'").bind(articleId).run();
+  }
+
   async listCategories(): Promise<CategoryRecord[]> {
     try {
       const { results } = await this.db

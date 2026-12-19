@@ -63,6 +63,8 @@ export function AdminDashboardView({
   onApproveComment,
   onPreviewWebsite,
   onEndMaintenance,
+  loadWarnings = [],
+  onRefreshWorkspace,
 }: {
   overview: AdminOverviewData;
   integrations?: SiteSettings['integrations'];
@@ -77,6 +79,8 @@ export function AdminDashboardView({
   onApproveComment: (id: string) => void;
   onPreviewWebsite?: () => void;
   onEndMaintenance?: () => Promise<void> | void;
+  loadWarnings?: string[];
+  onRefreshWorkspace?: () => void;
 }) {
   const { navigate } = useRouter();
   const [localTab, setLocalTab] = useState<OverviewTabKey>('overview');
@@ -600,65 +604,190 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* TAB 2: CONTENT SUMMARY */}
+      {/* TAB 2: CONTENT INVENTORY & DIAGNOSTICS */}
       {currentTab === 'content-summary' && (
-        <CmsCard
-          title="Content Summary Breakdown"
-          subtitle="Accurate inventory counts across Total, Published, Draft, Scheduled, Pending Review, and Homepage eligibility"
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px]">
-              <thead>
-                <tr className="text-left text-[11px] font-semibold text-[#667085] dark:text-slate-400 border-b border-[#E4E7EC] dark:border-[#123661]">
-                  <th className="py-2 pr-3">Content Type</th>
-                  <th className="py-2 pr-3 text-right">Total</th>
-                  <th className="py-2 pr-3 text-right">Published / Active</th>
-                  <th className="py-2 pr-3 text-right">Draft / Pending</th>
-                  <th className="py-2 pr-3 text-right">Scheduled</th>
-                  <th className="py-2 pr-3 text-right">Pending Review</th>
-                  <th className="py-2 pr-3 text-right">Homepage Eligible</th>
-                  <th className="py-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F4F7] dark:divide-[#0D2E54]">
-                {(overview.contentSummary || []).map((row) => (
-                  <tr key={row.module} className="hover:bg-[#F9FAFB] dark:hover:bg-[#0A2547]/40">
-                    <td className="py-2.5 pr-3 font-semibold text-[#101828] dark:text-white">{row.module}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums font-bold">{row.total.toLocaleString()}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums text-[#027A48] dark:text-emerald-300 font-semibold">
-                      {row.published.toLocaleString()}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums">{row.draft.toLocaleString()}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums">{(row.scheduled ?? 0).toLocaleString()}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums">{(row.pendingReview ?? 0).toLocaleString()}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums">{(row.homepageEligible ?? row.published).toLocaleString()}</td>
-                    <td className="py-2.5 text-right">
+        <div className="space-y-3">
+          {loadWarnings.length > 0 && (
+            <div className="px-4 py-3 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-xs text-red-900 dark:text-red-200 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Data loading failure:</strong> Could not load {loadWarnings.join(', ')}. Counts are not masked as complete; retry to verify live records.
+              </span>
+              {onRefreshWorkspace && (
+                <button
+                  type="button"
+                  onClick={onRefreshWorkspace}
+                  className="px-3 py-1 rounded-lg bg-red-700 text-white font-semibold"
+                >
+                  Retry Load
+                </button>
+              )}
+            </div>
+          )}
+          <CmsCard
+            title="Content Inventory & Diagnostic Summary"
+            subtitle="Live counts across every module. Click any count to open the exact filtered workspace tab."
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="text-left text-[11px] font-semibold text-[#667085] dark:text-slate-400 border-b border-[#E4E7EC] dark:border-[#123661]">
+                    <th className="py-2 pr-3">Content Type</th>
+                    <th className="py-2 pr-2.5 text-right">Total</th>
+                    <th className="py-2 pr-2.5 text-right">Published / Active</th>
+                    <th className="py-2 pr-2.5 text-right">Draft / Pending</th>
+                    <th className="py-2 pr-2.5 text-right">Scheduled</th>
+                    <th className="py-2 pr-2.5 text-right">Pending Review</th>
+                    <th className="py-2 pr-2.5 text-right">Archived / Disabled</th>
+                    <th className="py-2 pr-2.5 text-right">Trash</th>
+                    <th className="py-2 pr-3 text-right">Homepage Eligible</th>
+                    <th className="py-2 pr-3">Diagnostic</th>
+                    <th className="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F2F4F7] dark:divide-[#0D2E54]">
+                  {(overview.contentSummary || []).map((row) => {
+                    const key = row.module.toLowerCase();
+                    const modKey: AdminModuleKey =
+                      row.moduleKey ||
+                      (key.includes('article')
+                        ? 'articles'
+                        : key.includes('page')
+                          ? 'pages'
+                          : key.includes('video')
+                            ? 'videos'
+                            : key.includes('gallery')
+                              ? 'gallery'
+                              : key.includes('document')
+                                ? 'documents'
+                                : key.includes('announcement')
+                                  ? 'announcements'
+                                  : key.includes('comment')
+                                    ? 'comments'
+                                    : key.includes('message')
+                                      ? 'messages'
+                                      : key.includes('subscriber')
+                                        ? 'newsletter'
+                                        : 'ads');
+
+                    const getTab = (col: 'total' | 'published' | 'draft' | 'scheduled' | 'pendingReview' | 'archivedDisabled' | 'trash'): string | undefined => {
+                      if (modKey === 'articles') {
+                        if (col === 'total') return 'all';
+                        if (col === 'published') return 'published';
+                        if (col === 'draft') return 'drafts';
+                        if (col === 'scheduled') return 'scheduled';
+                        if (col === 'pendingReview') return 'pending-review';
+                        if (col === 'archivedDisabled') return 'archived';
+                        if (col === 'trash') return 'trash';
+                      }
+                      if (modKey === 'ads') {
+                        if (col === 'total') return 'all';
+                        if (col === 'published') return 'active';
+                        if (col === 'draft' || col === 'archivedDisabled') return 'paused';
+                        if (col === 'scheduled') return 'scheduled';
+                      }
+                      if (modKey === 'comments') {
+                        if (col === 'total') return 'all';
+                        if (col === 'published') return 'approved';
+                        if (col === 'draft') return 'pending';
+                        if (col === 'trash') return 'spam';
+                      }
+                      if (modKey === 'messages') {
+                        if (col === 'total') return 'all';
+                        if (col === 'published') return 'replied';
+                        if (col === 'draft') return 'unread';
+                        if (col === 'archivedDisabled') return 'archived';
+                      }
+                      if (modKey === 'pages' || modKey === 'videos' || modKey === 'gallery' || modKey === 'documents') {
+                        if (col === 'total') return 'all';
+                        if (col === 'published') return 'published';
+                        if (col === 'draft') return 'draft';
+                        if (col === 'trash') return 'trashed';
+                      }
+                      return undefined;
+                    };
+
+                    const archDisabledCount = (row.archived ?? 0) + (row.disabled ?? 0);
+                    const diagColor =
+                      row.diagnosticStatus === 'ok'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                        : row.diagnosticStatus === 'empty'
+                          ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-[#0A2547] dark:text-slate-300 dark:border-[#163B66]'
+                          : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800';
+
+                    const diagText =
+                      row.diagnosticNote ||
+                      (row.total === 0
+                        ? 'No records available'
+                        : row.published === 0
+                          ? 'Available but unpublished'
+                          : 'Publicly live');
+
+                    const CellBtn = ({ val, tab, cls = '' }: { val: number; tab?: string; cls?: string }) => (
                       <button
                         type="button"
-                        onClick={() => {
-                          const key = row.module.toLowerCase();
-                          if (key.includes('article')) onNavigateModule('articles');
-                          else if (key.includes('page')) onNavigateModule('pages');
-                          else if (key.includes('video')) onNavigateModule('videos');
-                          else if (key.includes('gallery')) onNavigateModule('gallery');
-                          else if (key.includes('document')) onNavigateModule('documents');
-                          else if (key.includes('announcement')) onNavigateModule('announcements');
-                          else if (key.includes('comment')) onNavigateModule('comments');
-                          else if (key.includes('message')) onNavigateModule('messages');
-                          else if (key.includes('subscriber')) onNavigateModule('newsletter');
-                          else onNavigateModule('ads');
-                        }}
-                        className="text-[12px] font-semibold text-[#155EEF] hover:underline"
+                        onClick={() => onNavigateModule(modKey, tab ? { tab } : undefined)}
+                        title={`Open ${row.module}${tab ? ` (${tab})` : ''}`}
+                        className={`inline-block px-1.5 py-0.5 rounded hover:bg-[#EFF4FF] dark:hover:bg-[#0A2547] hover:text-[#155EEF] tabular-nums transition-colors ${cls}`}
                       >
-                        Manage →
+                        {val.toLocaleString()}
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CmsCard>
+                    );
+
+                    return (
+                      <tr key={row.module} className="hover:bg-[#F9FAFB] dark:hover:bg-[#0A2547]/40">
+                        <td className="py-2.5 pr-3 font-semibold text-[#101828] dark:text-white whitespace-nowrap">{row.module}</td>
+                        <td className="py-2.5 pr-2.5 text-right font-bold">
+                          <CellBtn val={row.total} tab={getTab('total')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right text-[#027A48] dark:text-emerald-300 font-semibold">
+                          <CellBtn val={row.published} tab={getTab('published')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right">
+                          <CellBtn val={row.draft} tab={getTab('draft')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right">
+                          <CellBtn val={row.scheduled ?? 0} tab={getTab('scheduled')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right">
+                          <CellBtn val={row.pendingReview ?? 0} tab={getTab('pendingReview')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right">
+                          <CellBtn val={archDisabledCount} tab={getTab('archivedDisabled')} />
+                        </td>
+                        <td className="py-2.5 pr-2.5 text-right">
+                          <CellBtn val={row.trashed ?? 0} tab={getTab('trash')} />
+                        </td>
+                        <td className="py-2.5 pr-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateModule((row.homepageEligible ?? 0) > 0 ? 'home-manager' : modKey, (row.homepageEligible ?? 0) > 0 ? undefined : { tab: getTab('published') })}
+                            className="inline-block px-1.5 py-0.5 rounded hover:bg-[#EFF4FF] dark:hover:bg-[#0A2547] hover:text-[#155EEF] tabular-nums"
+                          >
+                            {(row.homepageEligible ?? row.published).toLocaleString()}
+                          </button>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${diagColor}`}>
+                            {diagText}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateModule(modKey, getTab('total') ? { tab: getTab('total') } : undefined)}
+                            className="text-[12px] font-semibold text-[#155EEF] hover:underline"
+                          >
+                            Manage →
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </CmsCard>
+        </div>
       )}
 
       {/* TAB 3: PERFORMANCE */}

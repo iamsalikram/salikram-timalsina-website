@@ -19,6 +19,7 @@ import type {
   ArticleRecord,
   ArticleWorkflowStatus,
   CategoryRecord,
+  ContentStatus,
   SiteSettings,
   TagRecord,
 } from '../../shared/types';
@@ -106,7 +107,7 @@ export function ArticleManagerPage({
   const [creatingNew, setCreatingNew] = useState(false);
 
   // Quick Edit Drawer
-  const [quickEdit, setQuickEdit] = useState<ArticleRecord | null>(null);
+  const [quickEdit, setQuickEdit] = useState<(ArticleRecord & { _originalStatus?: ContentStatus; _confirmUnpublish?: boolean }) | null>(null);
 
   // Categories / Tags CRUD forms
   const [catForm, setCatForm] = useState<Partial<CategoryRecord>>({
@@ -842,7 +843,7 @@ export function ArticleManagerPage({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setQuickEdit({ ...art })}
+                            onClick={() => setQuickEdit({ ...art, _originalStatus: art.status, _confirmUnpublish: false })}
                             className="text-[#475467] dark:text-slate-300 hover:text-[#155EEF] font-semibold"
                           >
                             Quick Edit
@@ -960,7 +961,7 @@ export function ArticleManagerPage({
                             <button
                               type="button"
                               title="Quick Edit"
-                              onClick={() => setQuickEdit({ ...art })}
+                              onClick={() => setQuickEdit({ ...art, _originalStatus: art.status, _confirmUnpublish: false })}
                               className="p-1.5 rounded-lg border border-[#D0D5DD] dark:border-[#163B66] hover:border-[#155EEF]"
                             >
                               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1055,7 +1056,18 @@ export function ArticleManagerPage({
                 type="button"
                 onClick={async () => {
                   try {
-                    await client.saveArticle(quickEdit);
+                    const needsUnpublishConfirm =
+                      quickEdit._originalStatus === 'published' &&
+                      (quickEdit.status === 'draft' || quickEdit.status === 'scheduled');
+                    if (needsUnpublishConfirm && !quickEdit._confirmUnpublish) {
+                      setToast({
+                        type: 'err',
+                        text: 'Confirm the Unpublish checkbox before moving a published article back to Draft/Scheduled.',
+                      });
+                      return;
+                    }
+                    const { _originalStatus: _o, _confirmUnpublish: confirmUnpublish, ...clean } = quickEdit;
+                    await client.saveArticle({ ...clean, confirmUnpublish });
                     setQuickEdit(null);
                     setToast({ type: 'ok', text: 'Article metadata updated.' });
                     await loadAll();
@@ -1114,6 +1126,20 @@ export function ArticleManagerPage({
                 <option value="trashed">Trash</option>
               </select>
             </div>
+            {quickEdit._originalStatus === 'published' &&
+              (quickEdit.status === 'draft' || quickEdit.status === 'scheduled') && (
+                <label className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(quickEdit._confirmUnpublish)}
+                    onChange={(e) => setQuickEdit({ ...quickEdit, _confirmUnpublish: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Confirm unpublishing live article (removes it from the public website immediately).
+                  </span>
+                </label>
+              )}
             <div>
               <label className="block text-xs font-semibold mb-1">Category</label>
               <select

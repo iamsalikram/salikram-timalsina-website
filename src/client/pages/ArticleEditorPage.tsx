@@ -1,15 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Archive,
   ArrowLeft,
   CalendarClock,
   Check,
+  ChevronDown,
   Clock,
+  ExternalLink,
   Eye,
+  FileDiff,
   History,
   Image as ImageIcon,
   Layers,
   Monitor,
   Moon,
+  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -146,7 +152,12 @@ export function ArticleEditorPage({
   onSaved: (saved: ArticleRecord) => void;
   onCancel: () => void;
 }) {
-  const [form, setForm] = useState<ArticleRecord>(() => initialArticle ? { ...initialArticle } : createBlankArticle(settings));
+  const [liveBaseline, setLiveBaseline] = useState<ArticleRecord | null>(() =>
+    initialArticle ? { ...initialArticle } : null
+  );
+  const [form, setForm] = useState<ArticleRecord>(() =>
+    initialArticle ? { ...initialArticle } : createBlankArticle(settings)
+  );
   const [persistedInDb, setPersistedInDb] = useState<boolean>(!isNew);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -179,7 +190,7 @@ export function ArticleEditorPage({
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [ogPickerOpen, setOgPickerOpen] = useState(false);
 
-  // Modals: Revision History & Private Preview
+  // Modals: Revision History, Private Preview, Compare Live, Schedule, Confirmation Dialogs, More Actions
   const [historyOpen, setHistoryOpen] = useState(false);
   const [revisions, setRevisions] = useState<ArticleRevisionRecord[]>([]);
   const [loadingRevisions, setLoadingRevisions] = useState(false);
@@ -189,13 +200,38 @@ export function ArticleEditorPage({
   const [previewDark, setPreviewDark] = useState(false);
   const [previewShowAds, setPreviewShowAds] = useState(true);
   const [workingDraftActive, setWorkingDraftActive] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [scheduleDateInput, setScheduleDateInput] = useState<string>(() => {
+    const dt = initialArticle?.scheduledAt ? new Date(initialArticle.scheduledAt) : new Date(Date.now() + 3_600_000);
+    return dt.toISOString().slice(0, 16);
+  });
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<null | 'unpublish' | 'discard_working_draft' | 'archive' | 'trash'>(
+    null
+  );
 
   const [recoveryPrompt, setRecoveryPrompt] = useState<ArticleRecord | null>(null);
   const editorUndoRef = useRef<{ undo: () => void; redo: () => void } | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const recoveryKey = `cms_article_recovery_${form.id}`;
 
-  // Load working draft if published article has one, plus check localStorage recovery
+  const isLivePublished = persistedInDb && liveBaseline?.status === 'published';
+
+  // Close More Actions dropdown on outside click
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [moreMenuOpen]);
+
+  // Load isolated working draft if published article has one, plus check localStorage recovery
   useEffect(() => {
     try {
       const raw = localStorage.getItem(recoveryKey);
@@ -213,7 +249,33 @@ export function ArticleEditorPage({
       client
         .getArticlePreview(initialArticle.id, true)
         .then((res) => {
+          setLiveBaseline(res.article);
           if (res.workingDraft && res.workingDraft.kind === 'working_draft') {
+            const wd = res.workingDraft;
+            const fields = (wd.meta?.workingDraftFields || {}) as Partial<ArticleRecord>;
+            setForm((prev) => ({
+              ...prev,
+              ...res.article,
+              title: wd.title || res.article.title,
+              subtitle: wd.subtitle ?? res.article.subtitle,
+              slug: wd.slug || res.article.slug,
+              excerpt: wd.excerpt ?? res.article.excerpt,
+              bodyHtml: wd.bodyHtml || res.article.bodyHtml,
+              category: fields.category ?? res.article.category,
+              tags: Array.isArray(fields.tags) ? fields.tags : res.article.tags,
+              coverImage: fields.coverImage ?? res.article.coverImage,
+              coverCrop: fields.coverCrop ?? res.article.coverCrop,
+              authorName: fields.authorName ?? res.article.authorName,
+              quoteText: fields.quoteText ?? res.article.quoteText,
+              quoteAuthor: fields.quoteAuthor ?? res.article.quoteAuthor,
+              featured: fields.featured ?? res.article.featured,
+              commentsEnabled: fields.commentsEnabled ?? res.article.commentsEnabled,
+              seoTitle: fields.seoTitle ?? res.article.seoTitle,
+              seoDescription: fields.seoDescription ?? res.article.seoDescription,
+              scheduledAt: fields.scheduledAt ?? res.article.scheduledAt,
+              meta: { ...(res.article.meta || {}), ...(wd.meta || {}) },
+              status: res.article.status,
+            }));
             setWorkingDraftActive(true);
           }
         })
@@ -249,7 +311,7 @@ export function ArticleEditorPage({
     [form.bodyHtml, form.meta?.manualReadingTime]
   );
 
-  // Debounced autosave (to working_draft when published so live article stays untouched!)
+  // Debounced autosave (writes strictly to isolated working_draft when live article is published!)
   const autoSaveIntervalMs = Math.max(8, settings?.articleDefaults?.autoSaveIntervalSeconds || 12) * 1000;
   useEffect(() => {
     if (!dirty || !persistedInDb || !form.title.trim()) return;
@@ -262,11 +324,25 @@ export function ArticleEditorPage({
           slug: form.slug || slugifyTitle(form.title),
           excerpt: form.excerpt,
           bodyHtml: form.bodyHtml,
+          category: form.category,
+          tags: form.tags,
+          coverImage: form.coverImage,
+          coverCrop: form.coverCrop,
+          authorName: form.authorName,
+          quoteText: form.quoteText,
+          quoteAuthor: form.quoteAuthor,
+          featured: form.featured,
+          commentsEnabled: form.commentsEnabled,
+          seoTitle: form.seoTitle,
+          seoDescription: form.seoDescription,
+          scheduledAt: form.scheduledAt,
+          workflowState: form.workflowState,
           meta: form.meta,
         });
         if (res.livePreserved) setWorkingDraftActive(true);
+        setDirty(false);
         const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-        setAutosaveStatus(res.livePreserved ? `Working draft saved · ${nowStr}` : `Autosaved · ${nowStr}`);
+        setAutosaveStatus(res.livePreserved ? `Working draft autosaved · ${nowStr}` : `Autosaved · ${nowStr}`);
       } catch {
         setAutosaveStatus('Autosave failed (saved locally)');
       }
@@ -274,12 +350,75 @@ export function ArticleEditorPage({
     return () => clearTimeout(timer);
   }, [dirty, persistedInDb, form, autoSaveIntervalMs, client]);
 
-  const effectiveWorkflowStatus: ArticleWorkflowStatus =
-    form.workflowState === 'pending_review' ? 'pending_review' : form.status;
+  const effectiveWorkflowStatus: ArticleWorkflowStatus = isLivePublished
+    ? 'published'
+    : form.workflowState === 'pending_review'
+      ? 'pending_review'
+      : form.status;
 
-  const persistArticle = async (targetWorkflowStatus: ArticleWorkflowStatus, note?: string) => {
+  // Save Working Draft explicitly without disturbing live published article
+  const saveWorkingDraft = async (): Promise<void> => {
     if (!form.title.trim()) {
       setToast({ type: 'err', text: 'Please enter an article title before saving.' });
+      return;
+    }
+    if (!isLivePublished) {
+      await persistArticle('draft');
+      return;
+    }
+    setSaving(true);
+    setToast(null);
+    try {
+      const cleanHtml = sanitizeRichArticleHtml(form.bodyHtml || '<p></p>');
+      await client.autosaveArticle(form.id, {
+        manual: true,
+        title: form.title,
+        subtitle: form.subtitle,
+        slug: (form.slug || '').trim() || slugifyTitle(form.title),
+        excerpt: form.excerpt,
+        bodyHtml: cleanHtml,
+        category: form.category,
+        tags: form.tags,
+        coverImage: form.coverImage,
+        coverCrop: form.coverCrop,
+        authorName: form.authorName,
+        quoteText: form.quoteText,
+        quoteAuthor: form.quoteAuthor,
+        featured: form.featured,
+        commentsEnabled: form.commentsEnabled,
+        seoTitle: form.seoTitle,
+        seoDescription: form.seoDescription,
+        scheduledAt: form.scheduledAt,
+        meta: form.meta,
+      });
+      setWorkingDraftActive(true);
+      setDirty(false);
+      const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+      setAutosaveStatus(`Working draft saved · ${nowStr}`);
+      setToast({
+        type: 'ok',
+        text: 'Unpublished changes saved. Your live article remains unchanged.',
+      });
+    } catch (e) {
+      setToast({ type: 'err', text: (e as Error).message || 'Failed to save working draft.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const persistArticle = async (
+    targetWorkflowStatus: ArticleWorkflowStatus,
+    note?: string,
+    opts?: { confirmUnpublish?: boolean; scheduledAtOverride?: string }
+  ): Promise<void> => {
+    if (!form.title.trim()) {
+      setToast({ type: 'err', text: 'Please enter an article title before saving.' });
+      return;
+    }
+
+    // Never allow silent downgrade of a live published article without explicit confirmation
+    if (isLivePublished && (targetWorkflowStatus === 'draft' || targetWorkflowStatus === 'pending_review') && !opts?.confirmUnpublish) {
+      await saveWorkingDraft();
       return;
     }
 
@@ -287,9 +426,10 @@ export function ArticleEditorPage({
       targetWorkflowStatus === 'pending_review' ? 'draft' : targetWorkflowStatus;
     const finalWorkflow: ArticleRecord['workflowState'] =
       targetWorkflowStatus === 'pending_review' ? 'pending_review' : null;
+    const resolvedScheduledAt = opts?.scheduledAtOverride ?? form.scheduledAt;
 
-    if (finalStatus === 'scheduled' && !form.scheduledAt) {
-      setToast({ type: 'err', text: 'Please choose a scheduled publish date & time.' });
+    if (finalStatus === 'scheduled' && !resolvedScheduledAt) {
+      setScheduleModalOpen(true);
       return;
     }
 
@@ -299,35 +439,38 @@ export function ArticleEditorPage({
       const cleanHtml = sanitizeRichArticleHtml(form.bodyHtml || '<p></p>');
       const computedStats = computeReadingStats(cleanHtml, form.meta?.manualReadingTime);
       const finalSlug = (form.slug || '').trim() || slugifyTitle(form.title);
+      const cleanedMeta = { ...(form.meta || {}) };
+      if (finalStatus === 'published' || opts?.confirmUnpublish) {
+        delete cleanedMeta.workingDraftRevisionId;
+        delete cleanedMeta.workingDraftFields;
+      }
 
-      const payload: ArticleRecord = {
+      const payload: ArticleRecord & { confirmUnpublish?: boolean; revisionNote?: string } = {
         ...form,
         slug: finalSlug,
         bodyHtml: cleanHtml,
         readingTime: computedStats.readingTimeLabel,
         status: finalStatus,
         workflowState: finalWorkflow,
+        scheduledAt: resolvedScheduledAt,
+        meta: cleanedMeta,
         publishedAt:
           finalStatus === 'published'
-            ? form.publishedAt || new Date().toISOString()
-            : finalStatus === 'draft'
-              ? form.publishedAt
-              : form.publishedAt,
+            ? form.publishedAt || liveBaseline?.publishedAt || new Date().toISOString()
+            : form.publishedAt ?? liveBaseline?.publishedAt ?? null,
         updatedAt: new Date().toISOString(),
+        confirmUnpublish: opts?.confirmUnpublish,
+        revisionNote:
+          note ||
+          (finalStatus === 'published'
+            ? isLivePublished
+              ? 'Updated published live article'
+              : 'Published live article'
+            : `Saved as ${targetWorkflowStatus}`),
       };
 
       const saved = await client.saveArticle(payload);
-      await client.saveArticleRevision(saved.id, {
-        kind: finalStatus === 'published' ? 'published' : 'manual',
-        title: saved.title,
-        subtitle: saved.subtitle,
-        slug: saved.slug,
-        excerpt: saved.excerpt,
-        bodyHtml: saved.bodyHtml,
-        meta: saved.meta,
-        note: note || (finalStatus === 'published' ? 'Published / Updated article' : `Saved as ${targetWorkflowStatus}`),
-      });
-
+      setLiveBaseline(saved);
       setForm(saved);
       setPersistedInDb(true);
       setDirty(false);
@@ -342,13 +485,17 @@ export function ArticleEditorPage({
           ? 'Live version updated'
           : targetWorkflowStatus === 'pending_review'
             ? 'Submitted for editorial review'
-            : `Saved (${finalStatus})`
+            : targetWorkflowStatus === 'scheduled'
+              ? 'Scheduled for publication'
+              : `Saved (${finalStatus})`
       );
       setToast({
         type: 'ok',
         text:
           finalStatus === 'published'
-            ? 'Article published to live website.'
+            ? isLivePublished
+              ? 'Live published article updated.'
+              : 'Article published to live website.'
             : targetWorkflowStatus === 'pending_review'
               ? 'Article submitted to Pending Review.'
               : targetWorkflowStatus === 'scheduled'
@@ -360,6 +507,68 @@ export function ArticleEditorPage({
       setToast({ type: 'err', text: (e as Error).message || 'Failed to save article.' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const executeConfirmedAction = async () => {
+    const action = confirmAction;
+    setConfirmAction(null);
+    if (!action) return;
+
+    if (action === 'unpublish') {
+      setSaving(true);
+      try {
+        const res = await client.unpublishArticle(form.id, 'Unpublished from Article Editor');
+        setLiveBaseline(res.article);
+        setForm(res.article);
+        setWorkingDraftActive(false);
+        setDirty(false);
+        try {
+          localStorage.removeItem(`cms_article_recovery_${res.article.id}`);
+        } catch {
+          // ignore
+        }
+        setAutosaveStatus('Unpublished to Draft');
+        setToast({ type: 'ok', text: 'Article unpublished and moved to Drafts.' });
+        onSaved(res.article);
+      } catch (e) {
+        setToast({ type: 'err', text: (e as Error).message || 'Failed to unpublish article.' });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (action === 'discard_working_draft') {
+      setSaving(true);
+      try {
+        await client.discardArticleWorkingDraft(form.id);
+        if (liveBaseline) {
+          setForm({ ...liveBaseline });
+        }
+        setWorkingDraftActive(false);
+        setDirty(false);
+        try {
+          localStorage.removeItem(`cms_article_recovery_${form.id}`);
+        } catch {
+          // ignore
+        }
+        setAutosaveStatus('Live version restored in editor');
+        setToast({ type: 'ok', text: 'Working draft discarded. Live published article remains intact.' });
+      } catch (e) {
+        setToast({ type: 'err', text: (e as Error).message || 'Failed to discard working draft.' });
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (action === 'archive') {
+      await persistArticle('archived', 'Moved to Archive');
+      return;
+    }
+    if (action === 'trash') {
+      await persistArticle('trashed', 'Moved to Trash');
     }
   };
 
@@ -380,19 +589,36 @@ export function ArticleEditorPage({
   const handleRestoreRevision = async (rev: ArticleRevisionRecord, applyToLive = false) => {
     try {
       const res = await client.restoreArticleRevision(form.id, rev.id, applyToLive);
-      setForm((prev) => ({
-        ...prev,
-        title: res.revision.title || prev.title,
-        subtitle: res.revision.subtitle ?? prev.subtitle,
-        slug: res.revision.slug || prev.slug,
-        excerpt: res.revision.excerpt ?? prev.excerpt,
-        bodyHtml: res.revision.bodyHtml || prev.bodyHtml,
-        meta: res.revision.meta || prev.meta,
-      }));
+      if (applyToLive && res.article) {
+        setLiveBaseline(res.article);
+        setForm(res.article);
+        setWorkingDraftActive(false);
+        setDirty(false);
+        onSaved(res.article);
+      } else {
+        setForm((prev) => ({
+          ...prev,
+          title: res.revision.title || prev.title,
+          subtitle: res.revision.subtitle ?? prev.subtitle,
+          slug: res.revision.slug || prev.slug,
+          excerpt: res.revision.excerpt ?? prev.excerpt,
+          bodyHtml: res.revision.bodyHtml || prev.bodyHtml,
+          meta: res.revision.meta || prev.meta,
+          status: isLivePublished ? 'published' : prev.status,
+        }));
+        if (res.livePreserved || isLivePublished) {
+          setWorkingDraftActive(true);
+        }
+        setDirty(false);
+      }
       setHistoryOpen(false);
       setToast({
         type: 'ok',
-        text: applyToLive ? 'Revision restored and applied live.' : 'Revision loaded into editor canvas.',
+        text: applyToLive
+          ? 'Revision restored and applied live.'
+          : isLivePublished
+            ? 'Revision loaded into isolated working draft (live article unchanged).'
+            : 'Revision loaded into editor canvas.',
       });
     } catch (e) {
       setToast({ type: 'err', text: (e as Error).message || 'Restore failed.' });
@@ -485,47 +711,180 @@ export function ArticleEditorPage({
           <button
             type="button"
             onClick={() => setPreviewOpen(true)}
-            title="Private Preview"
+            title={isLivePublished ? 'Preview Changes' : 'Private Preview'}
             className={CMS_BTN_SECONDARY}
           >
             <Eye className="w-3.5 h-3.5" />
-            <span>Preview</span>
+            <span>{isLivePublished ? 'Preview Changes' : 'Preview'}</span>
           </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => persistArticle('draft')}
-            className={CMS_BTN_SECONDARY}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>Save Draft</span>
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => persistArticle('pending_review')}
-            className={CMS_BTN_SECONDARY}
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Submit Review</span>
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() =>
-              persistArticle(form.status === 'scheduled' && form.scheduledAt ? 'scheduled' : 'published')
-            }
-            className={CMS_BTN_PRIMARY}
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>
-              {form.status === 'published'
-                ? 'Update Published'
-                : form.status === 'scheduled'
-                  ? 'Save Schedule'
-                  : 'Publish'}
-            </span>
-          </button>
+
+          {isLivePublished ? (
+            <>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={saveWorkingDraft}
+                className={CMS_BTN_SECONDARY}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Working Draft</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => persistArticle('published', 'Updated live published article')}
+                className={CMS_BTN_PRIMARY}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Update Published</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  persistArticle(
+                    persistedInDb && effectiveWorkflowStatus === 'pending_review'
+                      ? 'pending_review'
+                      : persistedInDb && form.status === 'archived'
+                        ? 'archived'
+                        : 'draft'
+                  )
+                }
+                className={CMS_BTN_SECONDARY}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{persistedInDb ? 'Save Changes' : 'Save Draft'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setScheduleModalOpen(true)}
+                className={CMS_BTN_SECONDARY}
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>Schedule</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => persistArticle('published')}
+                className={CMS_BTN_PRIMARY}
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Publish</span>
+              </button>
+            </>
+          )}
+
+          {/* More Actions Dropdown */}
+          <div className="relative" ref={moreMenuRef}>
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              aria-label="More article actions"
+              className={CMS_BTN_SECONDARY}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+              <span className="hidden md:inline">More Actions</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            {moreMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] shadow-xl py-1.5 z-50 text-xs">
+                {isLivePublished ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setCompareOpen(true);
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#0A2547] flex items-center gap-2"
+                    >
+                      <FileDiff className="w-3.5 h-3.5 text-[#155EEF]" />
+                      <span>Compare with Live Version</span>
+                    </button>
+                    <a
+                      href={`/articles/${liveBaseline?.slug || form.slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#0A2547] flex items-center gap-2"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#027A48]" />
+                      <span>View Live Article</span>
+                    </a>
+                    <div className="my-1 border-t border-[#E4E7EC] dark:border-[#123661]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setConfirmAction('unpublish');
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center gap-2 font-semibold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Unpublish to Draft...</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setConfirmAction('archive');
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#0A2547] flex items-center gap-2"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>Archive Article...</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        persistArticle('pending_review');
+                      }}
+                      className="w-full px-3.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#0A2547] flex items-center gap-2"
+                    >
+                      <Send className="w-3.5 h-3.5 text-[#155EEF]" />
+                      <span>Submit for Review</span>
+                    </button>
+                    {persistedInDb && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setConfirmAction('archive');
+                        }}
+                        className="w-full px-3.5 py-2 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#0A2547] flex items-center gap-2"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Archive Article</span>
+                      </button>
+                    )}
+                  </>
+                )}
+                {persistedInDb && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setConfirmAction('trash');
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center gap-2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Move to Trash</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
@@ -539,11 +898,55 @@ export function ArticleEditorPage({
 
       {toast && <CmsToastBanner msg={toast} onClose={() => setToast(null)} />}
 
-      {workingDraftActive && form.status === 'published' && (
-        <div className="px-4 py-2.5 rounded-xl border border-[#155EEF]/30 bg-[#EFF4FF] dark:bg-[#0A2547] text-[12.5px] text-[#101828] dark:text-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            Isolated working draft active: autosave writes to draft revisions while keeping your live published article intact until you click <strong>Update Published</strong>.
-          </span>
+      {workingDraftActive && isLivePublished && (
+        <div
+          data-testid="working-draft-banner"
+          className="px-4 py-3 rounded-xl border border-[#155EEF]/35 bg-[#EFF4FF] dark:bg-[#0A2547] text-[12.5px] text-[#101828] dark:text-slate-100 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <div className="font-bold text-[#155EEF] dark:text-sky-300">
+              Unpublished changes saved. Your live article remains unchanged.
+            </div>
+            <div className="text-[11.5px] text-[#475467] dark:text-slate-300">
+              Readers continue seeing the published version at <code className="font-mono">/articles/{liveBaseline?.slug || form.slug}</code> until you click Publish Changes.
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className={CMS_BTN_SECONDARY}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview Changes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareOpen(true)}
+              className={CMS_BTN_SECONDARY}
+            >
+              <FileDiff className="w-3.5 h-3.5" />
+              <span>Compare with Live Version</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => persistArticle('published', 'Published working draft changes')}
+              className={CMS_BTN_PRIMARY}
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Publish Changes</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setConfirmAction('discard_working_draft')}
+              className={CMS_BTN_DANGER}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Discard Working Draft</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -657,27 +1060,36 @@ export function ArticleEditorPage({
             >
               <div>
                 <label className="block text-xs font-semibold mb-1">Workflow Status</label>
-                <select
-                  value={effectiveWorkflowStatus}
-                  onChange={(e) => {
-                    const val = e.target.value as ArticleWorkflowStatus;
-                    updateForm((p) => ({
-                      ...p,
-                      status: val === 'pending_review' ? 'draft' : val,
-                      workflowState: val === 'pending_review' ? 'pending_review' : null,
-                    }));
-                  }}
-                  className={CMS_INPUT_CLS}
-                >
-                  <option value="draft">Draft</option>
-                  <option value="pending_review">Pending Review</option>
-                  <option value="scheduled">Scheduled (Asia/Kathmandu)</option>
-                  <option value="published">Published</option>
-                  <option value="archived">Archived</option>
-                </select>
+                {isLivePublished ? (
+                  <div className="p-2.5 rounded-lg bg-[#ECFDF3] dark:bg-emerald-950/30 border border-[#ABEFC6] dark:border-emerald-800 space-y-1 text-xs">
+                    <div className="font-bold text-[#027A48] dark:text-emerald-300">Live Published</div>
+                    <p className="text-[11px] text-[#475467] dark:text-slate-300 leading-relaxed">
+                      Public status stays Published while you draft edits. Use <strong>More Actions → Unpublish</strong> if you want to take this article offline.
+                    </p>
+                  </div>
+                ) : (
+                  <select
+                    value={effectiveWorkflowStatus}
+                    onChange={(e) => {
+                      const val = e.target.value as ArticleWorkflowStatus;
+                      updateForm((p) => ({
+                        ...p,
+                        status: val === 'pending_review' ? 'draft' : val,
+                        workflowState: val === 'pending_review' ? 'pending_review' : null,
+                      }));
+                    }}
+                    className={CMS_INPUT_CLS}
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="pending_review">Pending Review</option>
+                    <option value="scheduled">Scheduled (Asia/Kathmandu)</option>
+                    <option value="published">Published</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                )}
               </div>
 
-              {form.status === 'scheduled' && (
+              {!isLivePublished && form.status === 'scheduled' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">Publish Date & Time (NPT / ISO)</label>
                   <input
@@ -1209,18 +1621,30 @@ export function ArticleEditorPage({
               onToggle={() => toggleSection('danger')}
             >
               <div className="flex flex-col gap-2">
+                {isLivePublished && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmAction('unpublish')}
+                    className={CMS_BTN_SECONDARY}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Unpublish to Draft</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => persistArticle('archived', 'Moved to Archive')}
+                  onClick={() => setConfirmAction('archive')}
                   className={CMS_BTN_SECONDARY}
                 >
+                  <Archive className="w-3.5 h-3.5" />
                   <span>Archive Article</span>
                 </button>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => persistArticle('trashed', 'Moved to Trash')}
+                  onClick={() => setConfirmAction('trash')}
                   className={CMS_BTN_DANGER}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1419,6 +1843,198 @@ export function ArticleEditorPage({
                   dangerouslySetInnerHTML={{ __html: previewProcessed.html }}
                 />
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Schedule Publication Modal */}
+      {scheduleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-[#155EEF]" />
+                <h3 className="font-display font-bold text-sm text-[#101828] dark:text-white">
+                  Schedule Publication (Asia/Kathmandu)
+                </h3>
+              </div>
+              <button type="button" onClick={() => setScheduleModalOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-[#0A2547]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <label className="block font-semibold">Publish Date & Time</label>
+              <input
+                type="datetime-local"
+                value={scheduleDateInput}
+                onChange={(e) => setScheduleDateInput(e.target.value)}
+                className={CMS_INPUT_CLS}
+              />
+              <p className="text-[11px] text-[#667085] dark:text-slate-400">
+                Scheduled articles remain private until the target time is reached and are automatically published by Cloudflare Workers Cron.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setScheduleModalOpen(false)} className={CMS_BTN_SECONDARY}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!scheduleDateInput || saving}
+                onClick={async () => {
+                  const iso = new Date(scheduleDateInput).toISOString();
+                  setScheduleModalOpen(false);
+                  updateForm((p) => ({ ...p, scheduledAt: iso }));
+                  await persistArticle('scheduled', `Scheduled for ${iso}`, { scheduledAtOverride: iso });
+                }}
+                className={CMS_BTN_PRIMARY}
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>Confirm Schedule</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compare Working Draft vs Live Published Version Modal */}
+      {compareOpen && liveBaseline && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70">
+          <div className="w-full max-w-5xl max-h-[88vh] rounded-2xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#E4E7EC] dark:border-[#123661] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileDiff className="w-4 h-4 text-[#155EEF]" />
+                <h3 className="font-display font-bold text-sm text-[#101828] dark:text-white">
+                  Compare Working Draft vs Live Published Version
+                </h3>
+              </div>
+              <button type="button" aria-label="Close comparison" onClick={() => setCompareOpen(false)} className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-[#0A2547] flex items-center justify-center">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="rounded-xl border border-[#ABEFC6] dark:border-emerald-800 bg-[#F6FEF9] dark:bg-emerald-950/20 p-4 space-y-3">
+                <div className="font-bold uppercase tracking-wider text-[11px] text-[#027A48] dark:text-emerald-300">
+                  Live Published Version (Currently Public)
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Title</div>
+                  <div className="font-display font-bold text-sm">{liveBaseline.title}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Slug & Category</div>
+                  <div className="font-mono text-[11.5px]">/{liveBaseline.slug} · {liveBaseline.category}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Excerpt</div>
+                  <p className="text-[#475467] dark:text-slate-300">{liveBaseline.excerpt || '—'}</p>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085] mb-1">Body Content</div>
+                  <div
+                    className="cms-article-prose text-xs max-h-80 overflow-y-auto p-3 rounded-lg bg-white dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]"
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(liveBaseline.bodyHtml || '') }}
+                  />
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#B2DDFF] dark:border-sky-800 bg-[#F5FAFF] dark:bg-[#03152D] p-4 space-y-3">
+                <div className="font-bold uppercase tracking-wider text-[11px] text-[#155EEF] dark:text-sky-300">
+                  Working Draft (Unpublished Edits)
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Title</div>
+                  <div className="font-display font-bold text-sm">{form.title}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Slug & Category</div>
+                  <div className="font-mono text-[11.5px]">/{form.slug} · {form.category}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085]">Excerpt</div>
+                  <p className="text-[#475467] dark:text-slate-300">{form.excerpt || '—'}</p>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#667085] mb-1">Body Content</div>
+                  <div
+                    className="cms-article-prose text-xs max-h-80 overflow-y-auto p-3 rounded-lg bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661]"
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(form.bodyHtml || '') }}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="px-4 py-3 border-t border-[#E4E7EC] dark:border-[#123661] flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCompareOpen(false);
+                  setConfirmAction('discard_working_draft');
+                }}
+                className={CMS_BTN_DANGER}
+              >
+                Discard Working Draft
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setCompareOpen(false);
+                  await persistArticle('published', 'Published working draft changes after live comparison');
+                }}
+                className={CMS_BTN_PRIMARY}
+              >
+                Publish Changes Live
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Dialog for Unpublish / Discard Working Draft / Archive / Trash */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-display font-bold text-sm text-[#101828] dark:text-white">
+                  {confirmAction === 'unpublish'
+                    ? 'Confirm Unpublish Article'
+                    : confirmAction === 'discard_working_draft'
+                      ? 'Discard Working Draft?'
+                      : confirmAction === 'archive'
+                        ? 'Archive This Article?'
+                        : 'Move Article to Trash?'}
+                </h3>
+                <p className="text-xs text-[#475467] dark:text-slate-300 leading-relaxed">
+                  {confirmAction === 'unpublish'
+                    ? 'Unpublishing immediately removes this article from the public website (/articles and homepage) and moves it back to Draft status. Your article content is preserved.'
+                    : confirmAction === 'discard_working_draft'
+                      ? 'All unpublished edits in this working draft will be permanently discarded. Your currently live published article will remain unchanged.'
+                      : confirmAction === 'archive'
+                        ? 'Archiving removes this article from public listings while keeping it stored in your Archived folder.'
+                        : 'Moving this article to Trash removes it from public listings. You can restore it later from the Trash tab.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setConfirmAction(null)} className={CMS_BTN_SECONDARY}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={executeConfirmedAction}
+                className={confirmAction === 'discard_working_draft' || confirmAction === 'trash' ? CMS_BTN_DANGER : CMS_BTN_PRIMARY}
+              >
+                {confirmAction === 'unpublish'
+                  ? 'Confirm Unpublish'
+                  : confirmAction === 'discard_working_draft'
+                    ? 'Discard Working Draft'
+                    : confirmAction === 'archive'
+                      ? 'Confirm Archive'
+                      : 'Move to Trash'}
+              </button>
             </div>
           </div>
         </div>

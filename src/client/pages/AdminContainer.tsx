@@ -90,6 +90,7 @@ export function AdminContainer({
     endpoint?: string;
     status?: number;
   } | null>(null);
+  const [partialLoadWarnings, setPartialLoadWarnings] = useState<string[]>([]);
   const [startCreatingArticle, setStartCreatingArticle] = useState(false);
   const [startCreatingAd, setStartCreatingAd] = useState(false);
   const [returnedFromHomeManager, setReturnedFromHomeManager] = useState(false);
@@ -215,13 +216,15 @@ export function AdminContainer({
         return;
       }
 
-      const announcements = announcementsRes.status === 'fulfilled' ? announcementsRes.value : [];
-      const articles = articlesRes.status === 'fulfilled' ? articlesRes.value : [];
-      const videos = videosRes.status === 'fulfilled' ? videosRes.value : [];
-      const albums = albumsRes.status === 'fulfilled' ? albumsRes.value : [];
-      const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : [];
-      const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : [];
-      const mediaAssets = mediaRes.status === 'fulfilled' ? mediaRes.value : [];
+      const warnings: string[] = [];
+      const announcements = announcementsRes.status === 'fulfilled' ? announcementsRes.value : (warnings.push('Announcements'), []);
+      const articles = articlesRes.status === 'fulfilled' ? articlesRes.value : (warnings.push('Articles'), []);
+      const videos = videosRes.status === 'fulfilled' ? videosRes.value : (warnings.push('Videos'), []);
+      const albums = albumsRes.status === 'fulfilled' ? albumsRes.value : (warnings.push('Gallery Albums'), []);
+      const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : (warnings.push('Documents'), []);
+      const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : (warnings.push('Ad Slots'), []);
+      const mediaAssets = mediaRes.status === 'fulfilled' ? mediaRes.value : (warnings.push('Media Assets'), []);
+      setPartialLoadWarnings(warnings);
 
       if (prefsRes.status === 'fulfilled' && prefsRes.value) {
         setPreferences({ ...getDefaultAdminUiPreferences(), ...prefsRes.value });
@@ -665,6 +668,8 @@ export function AdminContainer({
           settings={homeBundle?.settings}
           preferences={preferences}
           activeTab={activeTab || 'overview'}
+          loadWarnings={partialLoadWarnings}
+          onRefreshWorkspace={() => loadOverviewAndHome()}
           onTabChange={handleTabChange}
           onSavePreferences={savePreferences}
           onNavigateModule={(m, opts) => selectModule(m, opts)}
@@ -787,6 +792,7 @@ export function AdminContainer({
       ) : (
         <AdminModuleContent
           moduleKey={activeModule}
+          activeTab={activeTab}
           client={client}
           overview={overview}
           startCreatingArticle={startCreatingArticle}

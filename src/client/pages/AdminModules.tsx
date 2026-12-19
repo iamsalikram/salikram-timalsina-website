@@ -77,6 +77,7 @@ import type {
 } from '../../shared/types';
 import { DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
 import type { BackupConflictSummary } from '../../shared/cmsLogic';
+import { sanitizeRichArticleHtml } from '../../shared/htmlSanitizer';
 import { ALL_SIDEBAR_WIDGETS, SIDEBAR_TEMPLATE_LABELS, resolveSidebarTemplate } from '../../shared/homeLayout';
 import type { createAdminClient } from '../api';
 import type { AdminModuleKey } from '../components/AdminShell';
@@ -796,13 +797,30 @@ function ArticlesModule({
 }
 
 /* ================= 2. PAGES MODULE ================= */
-function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function PagesModule({
+  client,
+  activeTab,
+  onChanged,
+}: {
+  client: AdminApiClient;
+  activeTab?: string;
+  onChanged?: () => Promise<void> | void;
+}) {
   const [pages, setPages] = useState<PageRecord[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'trashed'>(() =>
+    ['published', 'draft', 'trashed'].includes(activeTab || '') ? (activeTab as 'published' | 'draft' | 'trashed') : 'all'
+  );
   const [editing, setEditing] = useState<PageRecord | null>(null);
   const [contentJson, setContentJson] = useState('');
-  const [editorMode, setEditorMode] = useState<'visual' | 'json'>('json');
+  const [editorMode, setEditorMode] = useState<'visual' | 'json'>('visual');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (['all', 'published', 'draft', 'trashed'].includes(activeTab || '')) {
+      setStatusFilter((activeTab || 'all') as 'all' | 'published' | 'draft' | 'trashed');
+    }
+  }, [activeTab]);
 
   const load = async () => setPages(await client.listPages());
   useEffect(() => {
@@ -812,7 +830,7 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
   const startEdit = (p: PageRecord) => {
     setEditing(p);
     setContentJson(JSON.stringify(p.content, null, 2));
-    setEditorMode(p.template === 'custom' || typeof p.content?.bodyHtml === 'string' ? 'visual' : 'json');
+    setEditorMode('visual');
   };
 
   const handleSave = async () => {
@@ -821,6 +839,7 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
       const parsed = JSON.parse(contentJson || '{}');
       const saved = await client.savePage({ ...editing, content: parsed });
       setEditing(saved);
+      setContentJson(JSON.stringify(saved.content, null, 2));
       await load();
       await onChanged?.();
       setMsg({ type: 'ok', text: `Saved page "/${saved.slug}".` });
@@ -837,12 +856,21 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
     }
   })();
 
+  const updateContentObj = (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => {
+    const next = updater(parsedEditingContent);
+    setContentJson(JSON.stringify(next, null, 2));
+  };
+
+  const filteredPages = pages.filter((p) => statusFilter === 'all' || p.status === statusFilter);
+
+  const tiptapFallback = <div className="p-6 text-center text-xs text-slate-500">Loading Visual Editor...</div>;
+
   return (
     <div className="space-y-3">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
       <Card
         title="Pages Manager"
-        subtitle="Manage core pages (About, Contact, Privacy, Terms) and create custom CMS routes with Visual Editor"
+        subtitle="Manage core pages (About, Contact, Privacy, Terms) and custom CMS routes with Visual Tiptap Editor"
         actions={
           <button
             type="button"
@@ -905,7 +933,7 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
               />
             </div>
             <div className="flex items-center justify-between gap-2 pt-1">
-              <label className="block text-[11px] font-semibold">Page Body Editor</label>
+              <label className="block text-[11px] font-semibold">Page Content Editor ({editing.template})</label>
               <div className="inline-flex rounded-lg border border-[#CBD5E1] dark:border-[#123661] overflow-hidden text-[11px]">
                 <button
                   type="button"
@@ -924,26 +952,189 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
               </div>
             </div>
 
-            {editorMode === 'visual' ? (
-              <Suspense fallback={<div className="p-6 text-center text-xs text-slate-500">Loading Visual Editor...</div>}>
-                <LazyTiptapPageEditor
-                  value={String(parsedEditingContent.bodyHtml || '<p></p>')}
-                  allowAdInsert={false}
-                  minHeightPx={320}
-                  client={client}
-                  onChange={(html) => {
-                    const nextObj = { ...parsedEditingContent, bodyHtml: html };
-                    setContentJson(JSON.stringify(nextObj, null, 2));
-                  }}
-                />
-              </Suspense>
-            ) : (
+            {editorMode === 'json' ? (
               <textarea
-                rows={10}
+                rows={12}
                 value={contentJson}
                 onChange={(e) => setContentJson(e.target.value)}
                 className={`${TEXTAREA_CLS} font-mono`}
               />
+            ) : editing.template === 'about' ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Hero Heading</label>
+                    <input
+                      value={String(parsedEditingContent.heading || 'About Me')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, heading: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Hero Subtitle</label>
+                    <input
+                      value={String(parsedEditingContent.subtitle || '')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, subtitle: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Portrait Image URL</label>
+                    <input
+                      value={String(parsedEditingContent.portraitImage || '/assets/extracted/about_portrait.png')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, portraitImage: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Introduction (Visual Editor)</label>
+                  <Suspense fallback={tiptapFallback}>
+                    <LazyTiptapPageEditor
+                      value={String(parsedEditingContent.intro || '<p></p>')}
+                      allowAdInsert={false}
+                      minHeightPx={180}
+                      client={client}
+                      onChange={(html) => updateContentObj((p) => ({ ...p, intro: html }))}
+                    />
+                  </Suspense>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Journey Section Title</label>
+                  <input
+                    value={String(parsedEditingContent.journeyTitle || 'My Journey')}
+                    onChange={(e) => updateContentObj((p) => ({ ...p, journeyTitle: e.target.value }))}
+                    className={`${INPUT_CLS} mb-2`}
+                  />
+                  <Suspense fallback={tiptapFallback}>
+                    <LazyTiptapPageEditor
+                      value={String(parsedEditingContent.journeyText || '<p></p>')}
+                      allowAdInsert={false}
+                      minHeightPx={200}
+                      client={client}
+                      onChange={(html) => updateContentObj((p) => ({ ...p, journeyText: html }))}
+                    />
+                  </Suspense>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Closing Section Title & Content</label>
+                  <input
+                    value={String(parsedEditingContent.closingTitle || 'Philosophy & Looking Ahead')}
+                    onChange={(e) => updateContentObj((p) => ({ ...p, closingTitle: e.target.value }))}
+                    className={`${INPUT_CLS} mb-2`}
+                  />
+                  <Suspense fallback={tiptapFallback}>
+                    <LazyTiptapPageEditor
+                      value={String(parsedEditingContent.closingText || '<p></p>')}
+                      allowAdInsert={false}
+                      minHeightPx={180}
+                      client={client}
+                      onChange={(html) => updateContentObj((p) => ({ ...p, closingText: html }))}
+                    />
+                  </Suspense>
+                </div>
+              </div>
+            ) : editing.template === 'privacy' || editing.template === 'terms' ? (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Last Updated Label</label>
+                  <input
+                    value={String(parsedEditingContent.lastUpdated || 'December 15, 2026')}
+                    onChange={(e) => updateContentObj((p) => ({ ...p, lastUpdated: e.target.value }))}
+                    className={INPUT_CLS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Opening Summary (Visual Editor)</label>
+                  <Suspense fallback={tiptapFallback}>
+                    <LazyTiptapPageEditor
+                      value={String(parsedEditingContent.intro || '<p></p>')}
+                      allowAdInsert={false}
+                      minHeightPx={160}
+                      client={client}
+                      onChange={(html) => updateContentObj((p) => ({ ...p, intro: html }))}
+                    />
+                  </Suspense>
+                </div>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold">Legal Document Sections</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const existingSecs = Array.isArray(parsedEditingContent.sections)
+                          ? (parsedEditingContent.sections as Array<{ id: string; title: string; body: string }>)
+                          : [];
+                        updateContentObj((p) => ({
+                          ...p,
+                          sections: [
+                            ...existingSecs,
+                            { id: `sec-${Date.now()}`, title: `${existingSecs.length + 1}. New Section`, body: '<p>Section text...</p>' },
+                          ],
+                        }));
+                      }}
+                      className={BTN_SECONDARY}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Section
+                    </button>
+                  </div>
+                  {(Array.isArray(parsedEditingContent.sections)
+                    ? (parsedEditingContent.sections as Array<{ id: string; title: string; body: string }>)
+                    : []
+                  ).map((sec, idx) => (
+                    <div key={sec.id || idx} className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={sec.title}
+                          onChange={(e) => {
+                            const list = [...(parsedEditingContent.sections as Array<{ id: string; title: string; body: string }>)];
+                            list[idx] = { ...list[idx], title: e.target.value };
+                            updateContentObj((p) => ({ ...p, sections: list }));
+                          }}
+                          placeholder="Section Heading"
+                          className={INPUT_CLS}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = (parsedEditingContent.sections as Array<{ id: string; title: string; body: string }>).filter((_, i) => i !== idx);
+                            updateContentObj((p) => ({ ...p, sections: list }));
+                          }}
+                          className="p-2 text-red-600"
+                          title="Remove Section"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <Suspense fallback={tiptapFallback}>
+                        <LazyTiptapPageEditor
+                          value={sec.body || '<p></p>'}
+                          allowAdInsert={false}
+                          minHeightPx={160}
+                          client={client}
+                          onChange={(html) => {
+                            const list = [...(parsedEditingContent.sections as Array<{ id: string; title: string; body: string }>)];
+                            list[idx] = { ...list[idx], body: html };
+                            updateContentObj((p) => ({ ...p, sections: list }));
+                          }}
+                        />
+                      </Suspense>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <Suspense fallback={tiptapFallback}>
+                <LazyTiptapPageEditor
+                  value={String(parsedEditingContent.bodyHtml || parsedEditingContent.intro || '<p></p>')}
+                  allowAdInsert={false}
+                  minHeightPx={320}
+                  client={client}
+                  onChange={(html) => {
+                    updateContentObj((p) => ({ ...p, bodyHtml: html }));
+                  }}
+                />
+              </Suspense>
             )}
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 text-xs">
@@ -965,46 +1156,62 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-[#F1F5F9] dark:divide-[#0F2F57]">
-            {pages.map((p) => (
-              <div key={p.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="font-semibold text-[#0F172A] dark:text-white">{p.title}</div>
-                  <div className="text-[11px] text-slate-400">
-                    /{p.slug} · Template: {p.template} · Status: {p.status}
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                    statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+            <div className="divide-y divide-[#F1F5F9] dark:divide-[#0F2F57]">
+              {filteredPages.map((p) => (
+                <div key={p.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-[#0F172A] dark:text-white">{p.title}</div>
+                    <div className="text-[11px] text-slate-400">
+                      /{p.slug} · Template: {p.template} · Status: {p.status}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => startEdit(p)} className={BTN_SECONDARY}>
+                      <Edit3 className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    {p.template === 'custom' &&
+                      (confirmDeleteId === p.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await client.deletePage(p.id);
+                              setConfirmDeleteId(null);
+                              await load();
+                              await onChanged?.();
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px]"
+                          >
+                            Confirm
+                          </button>
+                          <button type="button" onClick={() => setConfirmDeleteId(null)} className="text-[10px] px-1">
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => setConfirmDeleteId(p.id)} className="p-1.5 text-red-600" title="Delete page">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => startEdit(p)} className={BTN_SECONDARY}>
-                    <Edit3 className="w-3.5 h-3.5" /> Edit
-                  </button>
-                  {p.template === 'custom' &&
-                    (confirmDeleteId === p.id ? (
-                      <span className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await client.deletePage(p.id);
-                            setConfirmDeleteId(null);
-                            await load();
-                            await onChanged?.();
-                          }}
-                          className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px]"
-                        >
-                          Confirm
-                        </button>
-                        <button type="button" onClick={() => setConfirmDeleteId(null)} className="text-[10px] px-1">
-                          Cancel
-                        </button>
-                      </span>
-                    ) : (
-                      <button type="button" onClick={() => setConfirmDeleteId(p.id)} className="p-1.5 text-red-600" title="Delete page">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    ))}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </Card>
@@ -1013,11 +1220,20 @@ function PagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?
 }
 
 /* ================= 3. VIDEOS MODULE ================= */
-function VideosModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function VideosModule({ client, activeTab, onChanged }: { client: AdminApiClient; activeTab?: string; onChanged?: () => Promise<void> | void }) {
   const [videos, setVideos] = useState<VideoRecord[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'trashed'>(() =>
+    ['published', 'draft', 'trashed'].includes(activeTab || '') ? (activeTab as 'published' | 'draft' | 'trashed') : 'all'
+  );
   const [editing, setEditing] = useState<VideoRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (['all', 'published', 'draft', 'trashed'].includes(activeTab || '')) {
+      setStatusFilter((activeTab || 'all') as 'all' | 'published' | 'draft' | 'trashed');
+    }
+  }, [activeTab]);
 
   const load = async () => setVideos(await client.listVideos());
   useEffect(() => {
@@ -1118,8 +1334,25 @@ function VideosModule({ client, onChanged }: { client: AdminApiClient; onChanged
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {videos.map((v) => (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                    statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {videos
+                .filter((v) => statusFilter === 'all' || v.status === statusFilter)
+                .map((v) => (
               <div key={v.id} className="flex gap-3 p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] items-center">
                 <img src={v.thumbnailUrl} alt="" className="w-24 h-16 rounded-lg object-cover shrink-0" />
                 <div className="flex-1 min-w-0">
@@ -1153,7 +1386,8 @@ function VideosModule({ client, onChanged }: { client: AdminApiClient; onChanged
                   </button>
                 )}
               </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </Card>
@@ -1162,13 +1396,22 @@ function VideosModule({ client, onChanged }: { client: AdminApiClient; onChanged
 }
 
 /* ================= 4. GALLERY MODULE ================= */
-function GalleryModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function GalleryModule({ client, activeTab, onChanged }: { client: AdminApiClient; activeTab?: string; onChanged?: () => Promise<void> | void }) {
   const [albums, setAlbums] = useState<GalleryAlbumRecord[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'trashed'>(() =>
+    ['published', 'draft', 'trashed'].includes(activeTab || '') ? (activeTab as 'published' | 'draft' | 'trashed') : 'all'
+  );
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('');
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [newPhotoTitle, setNewPhotoTitle] = useState('');
   const [newPhotoUrl, setNewPhotoUrl] = useState('/assets/extracted/gallery_1.png');
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (['all', 'published', 'draft', 'trashed'].includes(activeTab || '')) {
+      setStatusFilter((activeTab || 'all') as 'all' | 'published' | 'draft' | 'trashed');
+    }
+  }, [activeTab]);
 
   const load = async () => {
     const list = await client.listGallery();
@@ -1179,7 +1422,8 @@ function GalleryModule({ client, onChanged }: { client: AdminApiClient; onChange
     load().catch(() => {});
   }, []);
 
-  const activeAlbum = albums.find((a) => a.id === selectedAlbumId);
+  const filteredAlbums = albums.filter((a) => statusFilter === 'all' || a.status === statusFilter);
+  const activeAlbum = filteredAlbums.find((a) => a.id === selectedAlbumId) || filteredAlbums[0];
 
   const handleCreateAlbum = async () => {
     if (!newAlbumTitle.trim()) return;
@@ -1239,9 +1483,23 @@ function GalleryModule({ client, onChanged }: { client: AdminApiClient; onChange
           </div>
         }
       >
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="space-y-2">
-            {albums.map((al) => (
+            {filteredAlbums.map((al) => (
               <div
                 key={al.id}
                 onClick={() => setSelectedAlbumId(al.id)}
@@ -1311,8 +1569,11 @@ function GalleryModule({ client, onChanged }: { client: AdminApiClient; onChange
 }
 
 /* ================= 5. DOCUMENTS MODULE ================= */
-function DocumentsModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function DocumentsModule({ client, activeTab, onChanged }: { client: AdminApiClient; activeTab?: string; onChanged?: () => Promise<void> | void }) {
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'trashed'>(() =>
+    ['published', 'draft', 'trashed'].includes(activeTab || '') ? (activeTab as 'published' | 'draft' | 'trashed') : 'all'
+  );
   const [title, setTitle] = useState('');
   const [fileType, setFileType] = useState<DocumentRecord['fileType']>('PDF');
   const [fileUrl, setFileUrl] = useState('/files/Life-Productivity-Guide.pdf');
@@ -1320,6 +1581,12 @@ function DocumentsModule({ client, onChanged }: { client: AdminApiClient; onChan
   const [fileSize, setFileSize] = useState('1.0 MB');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (['all', 'published', 'draft', 'trashed'].includes(activeTab || '')) {
+      setStatusFilter((activeTab || 'all') as 'all' | 'published' | 'draft' | 'trashed');
+    }
+  }, [activeTab]);
 
   const load = async () => setDocs(await client.listDocuments());
   useEffect(() => {
@@ -1396,8 +1663,25 @@ function DocumentsModule({ client, onChanged }: { client: AdminApiClient; onChan
           </button>
         </div>
 
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+
         <div className="space-y-2">
-          {docs.map((d) => (
+          {docs
+            .filter((d) => statusFilter === 'all' || d.status === statusFilter)
+            .map((d) => (
             <div key={d.id} className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-3">
                 <FileTypeBadge fileType={d.fileType} />
@@ -1621,11 +1905,19 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
 }
 
 /* ================= 7. COMMENTS MODULE ================= */
-function CommentsModule({ client }: { client: AdminApiClient }) {
+function CommentsModule({ client, activeTab }: { client: AdminApiClient; activeTab?: string }) {
   const [comments, setComments] = useState<CommentRecord[]>([]);
-  const [tab, setTab] = useState<'all' | 'pending' | 'approved' | 'spam'>('all');
+  const [tab, setTab] = useState<'all' | 'pending' | 'approved' | 'spam'>(() =>
+    ['pending', 'approved', 'spam'].includes(activeTab || '') ? (activeTab as 'pending' | 'approved' | 'spam') : 'all'
+  );
   const [replyId, setReplyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+
+  useEffect(() => {
+    if (['all', 'pending', 'approved', 'spam'].includes(activeTab || '')) {
+      setTab((activeTab || 'all') as 'all' | 'pending' | 'approved' | 'spam');
+    }
+  }, [activeTab]);
 
   const load = async () => setComments(await client.listComments());
   useEffect(() => {
@@ -2107,6 +2399,7 @@ function SettingsEditorWrapper({
 /* ================= 14. ANNOUNCEMENTS ================= */
 function AnnouncementsModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
   const [items, setItems] = useState<AnnouncementRecord[]>([]);
+  const [editingId, setEditingId] = useState<string>('');
   const [label, setLabel] = useState('Update');
   const [text, setText] = useState('');
   const [href, setHref] = useState('/articles');
@@ -2119,6 +2412,15 @@ function AnnouncementsModule({ client, onChanged }: { client: AdminApiClient; on
   useEffect(() => {
     load().catch(() => {});
   }, []);
+
+  const resetForm = () => {
+    setEditingId('');
+    setLabel('Update');
+    setText('');
+    setHref('/articles');
+    setStartsAt('');
+    setEndsAt('');
+  };
 
   return (
     <div className="space-y-3">
@@ -2135,29 +2437,34 @@ function AnnouncementsModule({ client, onChanged }: { client: AdminApiClient; on
               type="button"
               onClick={async () => {
                 if (!text.trim()) return;
+                const existing = items.find((x) => x.id === editingId);
                 await client.saveAnnouncement({
-                  id: '',
+                  id: editingId,
                   label,
                   text: text.trim(),
                   href,
-                  pinned: false,
-                  priority: items.length + 1,
-                  active: true,
+                  pinned: existing?.pinned ?? false,
+                  priority: existing?.priority ?? items.length + 1,
+                  active: existing?.active ?? true,
                   startsAt: startsAt.trim() || null,
                   endsAt: endsAt.trim() || null,
-                  createdAt: '',
+                  createdAt: existing?.createdAt || '',
                 });
-                setText('');
-                setStartsAt('');
-                setEndsAt('');
+                const wasEdit = Boolean(editingId);
+                resetForm();
                 await load();
                 await onChanged?.();
-                setMsg({ type: 'ok', text: 'Announcement added.' });
+                setMsg({ type: 'ok', text: wasEdit ? 'Announcement updated.' : 'Announcement added.' });
               }}
               className={`${BTN_PRIMARY} shrink-0 justify-center`}
             >
-              <Plus className="w-3.5 h-3.5" /> Add
+              {editingId ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />} {editingId ? 'Save' : 'Add'}
             </button>
+            {editingId && (
+              <button type="button" onClick={resetForm} className={`${BTN_SECONDARY} shrink-0`}>
+                Cancel
+              </button>
+            )}
           </div>
         </div>
         <div className="space-y-2">
@@ -2174,6 +2481,20 @@ function AnnouncementsModule({ client, onChanged }: { client: AdminApiClient; on
                 )}
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(a.id);
+                    setLabel(a.label);
+                    setText(a.text);
+                    setHref(a.href);
+                    setStartsAt(a.startsAt || '');
+                    setEndsAt(a.endsAt || '');
+                  }}
+                  className={BTN_SECONDARY}
+                >
+                  <Edit3 className="w-3 h-3" /> Edit
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
@@ -2518,14 +2839,23 @@ function SeoModule({ client }: { client: AdminApiClient }) {
 }
 
 /* ================= 17. MESSAGES & CONTACT FAQ MODULE ================= */
-function MessagesModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function MessagesModule({ client, activeTab, onChanged }: { client: AdminApiClient; activeTab?: string; onChanged?: () => Promise<void> | void }) {
   const [messages, setMessages] = useState<MessageRecord[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unread' | 'read' | 'replied' | 'archived'>(() =>
+    ['unread', 'read', 'replied', 'archived'].includes(activeTab || '') ? (activeTab as 'unread' | 'read' | 'replied' | 'archived') : 'all'
+  );
   const [selected, setSelected] = useState<MessageRecord | null>(null);
   const [replyBody, setReplyBody] = useState('');
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [faqQ, setFaqQ] = useState('');
   const [faqA, setFaqA] = useState('');
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (['all', 'unread', 'read', 'replied', 'archived'].includes(activeTab || '')) {
+      setStatusFilter((activeTab || 'all') as 'all' | 'unread' | 'read' | 'replied' | 'archived');
+    }
+  }, [activeTab]);
 
   const load = async () => {
     const [msgs, st] = await Promise.all([client.listMessages(), client.getSettings()]);
@@ -2547,10 +2877,31 @@ function MessagesModule({ client, onChanged }: { client: AdminApiClient; onChang
   return (
     <div className="space-y-4">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
-      <Card title="Contact & Messages Inbox" subtitle="Reader inquiries persisted from /contact with delivery & reply status">
+      <Card
+        title="Contact & Messages Inbox"
+        subtitle="Reader inquiries persisted from /contact with delivery & reply status"
+        actions={
+          <div className="flex flex-wrap gap-1">
+            {(['all', 'unread', 'read', 'replied', 'archived'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                  statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        }
+      >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="space-y-2">
-            {messages.map((m) => (
+            {messages
+              .filter((m) => statusFilter === 'all' || m.status === statusFilter)
+              .map((m) => (
               <button
                 key={m.id}
                 type="button"
@@ -2696,6 +3047,7 @@ function NewsletterModule({ client }: { client: AdminApiClient }) {
   const [subject, setSubject] = useState('Monthly Highlights from Salikram Timalsina');
   const [groupName, setGroupName] = useState('general');
   const [bodyHtml, setBodyHtml] = useState('<p>Hello readers,</p><p>Here are this month\'s new articles on consistent habits, travel photography, and downloadable guides.</p>');
+  const [composerMode, setComposerMode] = useState<'visual' | 'source'>('visual');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -2735,7 +3087,7 @@ function NewsletterModule({ client }: { client: AdminApiClient }) {
         id: editingId,
         subject: subject.trim(),
         groupName,
-        bodyHtml,
+        bodyHtml: sanitizeRichArticleHtml(bodyHtml),
         status,
         recipientCount: verifiedCount,
         sentAt: status === 'sent' ? new Date().toISOString() : null,
@@ -2816,7 +3168,7 @@ function NewsletterModule({ client }: { client: AdminApiClient }) {
 
       <Card
         title="Newsletter Campaigns & Composer"
-        subtitle="Persist newsletter campaigns (Outbound automated sender website@salikramtimalsina.com.np: Not Configured until Email Routing added)"
+        subtitle="Compose rich campaigns with the unified visual editor (Outbound automated sender website@salikramtimalsina.com.np)"
         actions={
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setPreviewOpen((v) => !v)} className={BTN_SECONDARY}>
@@ -2846,14 +3198,44 @@ function NewsletterModule({ client }: { client: AdminApiClient }) {
             </div>
           </div>
           <div>
-            <label className="block text-[11px] font-semibold mb-1">Campaign Body (HTML / Text)</label>
-            <textarea rows={4} value={bodyHtml} onChange={(e) => setBodyHtml(e.target.value)} className={`${TEXTAREA_CLS} font-mono`} />
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block text-[11px] font-semibold">Campaign Body</label>
+              <div className="inline-flex rounded-lg border border-[#CBD5E1] dark:border-[#123661] overflow-hidden text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setComposerMode('visual')}
+                  className={`px-2.5 py-1 font-semibold ${composerMode === 'visual' ? 'bg-[#155EEF] text-white' : ''}`}
+                >
+                  Visual Editor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComposerMode('source')}
+                  className={`px-2.5 py-1 font-semibold ${composerMode === 'source' ? 'bg-[#155EEF] text-white' : ''}`}
+                >
+                  HTML Source
+                </button>
+              </div>
+            </div>
+            {composerMode === 'visual' ? (
+              <Suspense fallback={<div className="p-6 text-center text-xs text-slate-500">Loading Visual Editor...</div>}>
+                <LazyTiptapPageEditor
+                  value={bodyHtml}
+                  allowAdInsert={false}
+                  minHeightPx={260}
+                  client={client}
+                  onChange={setBodyHtml}
+                />
+              </Suspense>
+            ) : (
+              <textarea rows={6} value={bodyHtml} onChange={(e) => setBodyHtml(e.target.value)} className={`${TEXTAREA_CLS} font-mono`} />
+            )}
           </div>
           {previewOpen && (
             <div className="p-4 rounded-xl border border-[#E2E8F0] dark:border-[#123661] bg-[#F8FAFC] dark:bg-[#03162D] space-y-2">
               <div className="text-[11px] text-slate-400">Recipients ({groupName}): {verifiedCount} verified subscribers</div>
               <div className="font-display font-bold text-sm">{subject}</div>
-              <div className="prose prose-sm max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+              <div className="cms-article-prose text-xs" dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(bodyHtml) }} />
               <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] text-[10.5px] text-slate-400">
                 Sent by Salikram Timalsina · Unsubscribe anytime at{' '}
                 <a href="/newsletter/unsubscribe" className="text-[#155EEF] underline">/newsletter/unsubscribe</a>
@@ -3250,6 +3632,7 @@ function BackupModule({ client, onChanged }: { client: AdminApiClient; onChanged
 /* ================= MAIN MODULE ROUTER ================= */
 export function AdminModuleContent({
   moduleKey,
+  activeTab,
   client,
   overview,
   startCreatingArticle,
@@ -3259,6 +3642,7 @@ export function AdminModuleContent({
   onDataChanged,
 }: {
   moduleKey: AdminModuleKey;
+  activeTab?: string;
   client: AdminApiClient;
   overview: AdminOverviewData;
   startCreatingArticle: boolean;
@@ -3279,17 +3663,17 @@ export function AdminModuleContent({
         />
       );
     }
-    if (modStr === 'pages') return <PagesModule client={client} onChanged={onDataChanged} />;
-    if (modStr === 'videos') return <VideosModule client={client} onChanged={onDataChanged} />;
-    if (modStr === 'gallery') return <GalleryModule client={client} onChanged={onDataChanged} />;
-    if (modStr === 'documents') return <DocumentsModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'pages') return <PagesModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
+    if (modStr === 'videos') return <VideosModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
+    if (modStr === 'gallery') return <GalleryModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
+    if (modStr === 'documents') return <DocumentsModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
     if (modStr === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
-    if (modStr === 'comments') return <CommentsModule client={client} />;
+    if (modStr === 'comments') return <CommentsModule client={client} activeTab={activeTab} />;
     if (modStr === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
     if (modStr === 'announcements') return <AnnouncementsModule client={client} onChanged={onDataChanged} />;
     if (modStr === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
     if (modStr === 'seo') return <SeoModule client={client} />;
-    if (modStr === 'messages') return <MessagesModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'messages') return <MessagesModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
     if (modStr === 'newsletter') return <NewsletterModule client={client} />;
     if (modStr === 'users') return <UsersAuditModule client={client} />;
     if (modStr === 'security') return <SecurityModule client={client} />;

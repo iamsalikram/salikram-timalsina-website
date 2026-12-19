@@ -342,6 +342,8 @@ export function TiptapArticleEditor({
     extensions: [
       StarterKit.configure({
         heading: { levels: [2, 3, 4] },
+        link: false,
+        underline: false,
       }),
       Underline,
       TextStyle,

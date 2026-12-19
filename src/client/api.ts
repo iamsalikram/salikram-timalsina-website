@@ -380,7 +380,8 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
       }),
 
     listArticles: () => req<ArticleRecord[]>('/api/admin/articles'),
-    saveArticle: (a: ArticleRecord) => req<ArticleRecord>('/api/admin/articles', { method: 'POST', body: JSON.stringify(a) }),
+    saveArticle: (a: ArticleRecord & { confirmUnpublish?: boolean; revisionNote?: string }) =>
+      req<ArticleRecord>('/api/admin/articles', { method: 'POST', body: JSON.stringify(a) }),
     bulkArticles: (ids: string[], action: 'published' | 'draft' | 'archived' | 'trashed' | 'delete') =>
       req<{ ok: boolean; affected: number }>('/api/admin/articles/bulk', { method: 'POST', body: JSON.stringify({ ids, action }) }),
     deleteArticle: (id: string) => req('/api/admin/articles/' + id, { method: 'DELETE' }),
@@ -508,13 +509,22 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    autosaveArticle: (articleId: string, payload: Partial<ArticleRecord>) =>
+    autosaveArticle: (articleId: string, payload: Partial<ArticleRecord> & { manual?: boolean }) =>
       req<{ ok: boolean; revision: ArticleRevisionRecord; livePreserved: boolean }>(
         `/api/admin/articles/${encodeURIComponent(articleId)}/autosave`,
         { method: 'POST', body: JSON.stringify(payload) }
       ),
+    discardArticleWorkingDraft: (articleId: string) =>
+      req<{ ok: boolean }>(`/api/admin/articles/${encodeURIComponent(articleId)}/working-draft`, {
+        method: 'DELETE',
+      }),
+    unpublishArticle: (articleId: string, note?: string) =>
+      req<{ ok: boolean; article: ArticleRecord }>(`/api/admin/articles/${encodeURIComponent(articleId)}/unpublish`, {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true, note }),
+      }),
     restoreArticleRevision: (articleId: string, revisionId: string, applyToLive = false) =>
-      req<{ ok: boolean; article?: ArticleRecord; revision: ArticleRevisionRecord }>(
+      req<{ ok: boolean; article?: ArticleRecord; revision: ArticleRevisionRecord; livePreserved?: boolean }>(
         `/api/admin/articles/${encodeURIComponent(articleId)}/restore-revision`,
         { method: 'POST', body: JSON.stringify({ revisionId, applyToLive }) }
       ),

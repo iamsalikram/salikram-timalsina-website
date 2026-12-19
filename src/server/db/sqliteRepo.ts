@@ -2650,6 +2650,10 @@ export class SqliteCmsRepository implements CmsRepository {
     return finalRev;
   }
 
+  async deleteWorkingDraftRevision(articleId: string): Promise<void> {
+    this.db.prepare("DELETE FROM article_revisions WHERE article_id = ? AND kind = 'working_draft'").run(articleId);
+  }
+
   async listCategories(): Promise<CategoryRecord[]> {
     const rows = this.db.prepare('SELECT * FROM categories ORDER BY sort_order ASC, name ASC').all() as Record<string, unknown>[];
     return rows.map((r) => ({

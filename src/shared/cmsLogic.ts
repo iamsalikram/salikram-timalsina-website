@@ -410,88 +410,195 @@ export function buildContentSummaryRows(input: {
   const artDraft = articles.filter((a) => a.status === 'draft' && a.workflowState !== 'pending_review');
   const artPending = articles.filter((a) => a.workflowState === 'pending_review');
   const artScheduled = articles.filter((a) => a.status === 'scheduled');
+  const artArchived = articles.filter((a) => a.status === 'archived');
   const artTrashed = articles.filter((a) => a.status === 'trashed');
 
   const homepageEligibleArticles = artPublished.filter((a) => a.meta?.showOnHomepage !== false);
   const homepageRenderedArticles = homepageEligibleArticles.slice(0, 6);
 
+  const diagnose = (
+    total: number,
+    published: number,
+    homepageEligible?: number,
+    kindLabel = 'records'
+  ): { status: import('./types').ContentSummaryRow['diagnosticStatus']; note: string } => {
+    if (total === 0) return { status: 'empty', note: 'No records available' };
+    if (published === 0) return { status: 'unpublished', note: 'Available but unpublished' };
+    if (typeof homepageEligible === 'number' && homepageEligible === 0 && published > 0) {
+      return { status: 'excluded_homepage', note: 'Excluded from homepage config' };
+    }
+    return { status: 'ok', note: `${published} publicly available ${kindLabel}` };
+  };
+
+  const artDiag = diagnose(articles.length, artPublished.length, homepageEligibleArticles.length, 'articles');
+  const pagesPub = pages.filter((p) => p.status === 'published').length;
+  const pageDiag = diagnose(pages.length, pagesPub, undefined, 'pages');
+  const vidPub = videos.filter((v) => v.status === 'published').length;
+  const vidDiag = diagnose(videos.length, vidPub, vidPub, 'videos');
+  const albPub = albums.filter((al) => al.status === 'published').length;
+  const albDiag = diagnose(albums.length, albPub, albPub, 'albums');
+  const docPub = documents.filter((d) => d.status === 'published').length;
+  const docDiag = diagnose(documents.length, docPub, docPub, 'documents');
+  const annActive = announcements.filter((an) => an.active).length;
+  const annDisabled = announcements.filter((an) => !an.active).length;
+  const annDiag =
+    announcements.length === 0
+      ? { status: 'empty' as const, note: 'No records available' }
+      : annActive === 0
+        ? { status: 'hidden' as const, note: 'Hidden via settings (inactive)' }
+        : { status: 'ok' as const, note: `${annActive} active ticker items` };
+  const cmtApproved = comments.filter((c) => c.status === 'approved').length;
+  const cmtDiag = diagnose(comments.length, cmtApproved, undefined, 'approved comments');
+  const msgReplied = messages.filter((m) => m.status === 'replied').length;
+  const msgUnread = messages.filter((m) => m.status === 'unread').length;
+  const msgArchived = messages.filter((m) => m.status === 'archived').length;
+  const msgDiag =
+    messages.length === 0
+      ? { status: 'empty' as const, note: 'No records available' }
+      : { status: 'ok' as const, note: `${msgUnread} unread · ${msgReplied} replied` };
+  const subVerified = subscribers.filter((s) => s.status === 'verified').length;
+  const subUnsub = subscribers.filter((s) => s.status === 'unsubscribed').length;
+  const subDiag =
+    subscribers.length === 0
+      ? { status: 'empty' as const, note: 'No records available' }
+      : subVerified === 0
+        ? { status: 'hidden' as const, note: 'No verified subscribers' }
+        : { status: 'ok' as const, note: `${subVerified} verified subscribers` };
+
+  const adTotal = adItems.length > 0 ? adItems.length : adSlots.length;
+  const adActive = adItems.length > 0 ? adItems.filter((ad) => ad.status === 'active').length : adSlots.filter((s) => s.enabled).length;
+  const adPausedOrDisabled =
+    adItems.length > 0 ? adItems.filter((ad) => ad.status === 'paused' || ad.status === 'expired').length : adSlots.filter((s) => !s.enabled).length;
+  const adScheduled = adItems.filter((ad) => ad.status === 'scheduled').length;
+  const adDiag =
+    adTotal === 0
+      ? { status: 'empty' as const, note: 'No records available' }
+      : adActive === 0
+        ? { status: 'hidden' as const, note: 'Paused or hidden via settings' }
+        : { status: 'ok' as const, note: `${adActive} active creatives/slots` };
+
   return [
     {
       module: 'Articles',
+      moduleKey: 'articles',
       total: articles.length,
       published: artPublished.length,
       draft: artDraft.length,
       scheduled: artScheduled.length,
       pendingReview: artPending.length,
+      archived: artArchived.length,
       trashed: artTrashed.length,
       homepageEligible: homepageEligibleArticles.length,
       homepageRendered: homepageRenderedArticles.length,
+      publiclyAvailable: artPublished.length,
+      diagnosticStatus: artDiag.status,
+      diagnosticNote: artDiag.note,
     },
     {
       module: 'Pages',
+      moduleKey: 'pages',
       total: pages.length,
-      published: pages.filter((p) => p.status === 'published').length,
+      published: pagesPub,
       draft: pages.filter((p) => p.status === 'draft').length,
       trashed: pages.filter((p) => p.status === 'trashed').length,
+      publiclyAvailable: pagesPub,
+      diagnosticStatus: pageDiag.status,
+      diagnosticNote: pageDiag.note,
     },
     {
       module: 'Videos',
+      moduleKey: 'videos',
       total: videos.length,
-      published: videos.filter((v) => v.status === 'published').length,
+      published: vidPub,
       draft: videos.filter((v) => v.status === 'draft').length,
       trashed: videos.filter((v) => v.status === 'trashed').length,
-      homepageEligible: videos.filter((v) => v.status === 'published').length,
-      homepageRendered: Math.min(4, videos.filter((v) => v.status === 'published').length),
+      homepageEligible: vidPub,
+      homepageRendered: Math.min(4, vidPub),
+      publiclyAvailable: vidPub,
+      diagnosticStatus: vidDiag.status,
+      diagnosticNote: vidDiag.note,
     },
     {
       module: 'Gallery Albums',
+      moduleKey: 'gallery',
       total: albums.length,
-      published: albums.filter((al) => al.status === 'published').length,
+      published: albPub,
       draft: albums.filter((al) => al.status === 'draft').length,
       trashed: albums.filter((al) => al.status === 'trashed').length,
-      homepageEligible: albums.filter((al) => al.status === 'published').length,
-      homepageRendered: Math.min(4, albums.filter((al) => al.status === 'published').length),
+      homepageEligible: albPub,
+      homepageRendered: Math.min(4, albPub),
+      publiclyAvailable: albPub,
+      diagnosticStatus: albDiag.status,
+      diagnosticNote: albDiag.note,
     },
     {
       module: 'Documents',
+      moduleKey: 'documents',
       total: documents.length,
-      published: documents.filter((d) => d.status === 'published').length,
+      published: docPub,
       draft: documents.filter((d) => d.status === 'draft').length,
       trashed: documents.filter((d) => d.status === 'trashed').length,
-      homepageEligible: documents.filter((d) => d.status === 'published').length,
-      homepageRendered: Math.min(4, documents.filter((d) => d.status === 'published').length),
+      homepageEligible: docPub,
+      homepageRendered: Math.min(4, docPub),
+      publiclyAvailable: docPub,
+      diagnosticStatus: docDiag.status,
+      diagnosticNote: docDiag.note,
     },
     {
       module: 'Announcements',
+      moduleKey: 'announcements',
       total: announcements.length,
-      published: announcements.filter((an) => an.active).length,
-      draft: announcements.filter((an) => !an.active).length,
+      published: annActive,
+      draft: 0,
+      disabled: annDisabled,
+      publiclyAvailable: annActive,
+      diagnosticStatus: annDiag.status,
+      diagnosticNote: annDiag.note,
     },
     {
       module: 'Comments',
+      moduleKey: 'comments',
       total: comments.length,
-      published: comments.filter((c) => c.status === 'approved').length,
+      published: cmtApproved,
       draft: comments.filter((c) => c.status === 'pending').length,
       trashed: comments.filter((c) => c.status === 'trashed' || c.status === 'spam').length,
+      publiclyAvailable: cmtApproved,
+      diagnosticStatus: cmtDiag.status,
+      diagnosticNote: cmtDiag.note,
     },
     {
       module: 'Messages',
+      moduleKey: 'messages',
       total: messages.length,
-      published: messages.filter((m) => m.status === 'replied').length,
-      draft: messages.filter((m) => m.status === 'unread').length,
+      published: msgReplied,
+      draft: msgUnread,
+      archived: msgArchived,
+      publiclyAvailable: 0,
+      diagnosticStatus: msgDiag.status,
+      diagnosticNote: msgDiag.note,
     },
     {
       module: 'Newsletter Subscribers',
+      moduleKey: 'newsletter',
       total: subscribers.length,
-      published: subscribers.filter((s) => s.status === 'verified').length,
+      published: subVerified,
       draft: subscribers.filter((s) => s.status === 'pending').length,
+      disabled: subUnsub,
+      publiclyAvailable: 0,
+      diagnosticStatus: subDiag.status,
+      diagnosticNote: subDiag.note,
     },
     {
       module: 'Advertisements',
-      total: adItems.length > 0 ? adItems.length : adSlots.length,
-      published: adItems.length > 0 ? adItems.filter((ad) => ad.status === 'active').length : adSlots.filter((s) => s.enabled).length,
-      draft: adItems.length > 0 ? adItems.filter((ad) => ad.status === 'paused').length : adSlots.filter((s) => !s.enabled).length,
-      scheduled: adItems.filter((ad) => ad.status === 'scheduled').length,
+      moduleKey: 'ads',
+      total: adTotal,
+      published: adActive,
+      draft: adItems.filter((ad) => ad.status === 'paused').length,
+      scheduled: adScheduled,
+      disabled: adPausedOrDisabled,
+      publiclyAvailable: adActive,
+      diagnosticStatus: adDiag.status,
+      diagnosticNote: adDiag.note,
     },
   ];
 }

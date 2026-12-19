@@ -516,3 +516,35 @@ export function buildArticleRenderSegments(
   flushHtml();
   return segments;
 }
+
+export function sanitizePageContent(content: Record<string, unknown> | undefined | null): Record<string, unknown> {
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return {};
+  const next: Record<string, unknown> = { ...content };
+  if (typeof next.bodyHtml === 'string') {
+    next.bodyHtml = sanitizeRichArticleHtml(next.bodyHtml);
+  }
+  if (typeof next.intro === 'string' && /<[a-z][\s\S]*>/i.test(next.intro)) {
+    next.intro = sanitizeRichArticleHtml(next.intro);
+  }
+  if (typeof next.journeyText === 'string' && /<[a-z][\s\S]*>/i.test(next.journeyText)) {
+    next.journeyText = sanitizeRichArticleHtml(next.journeyText);
+  }
+  if (typeof next.closingText === 'string' && /<[a-z][\s\S]*>/i.test(next.closingText)) {
+    next.closingText = sanitizeRichArticleHtml(next.closingText);
+  }
+  if (typeof next.portraitImage === 'string') {
+    next.portraitImage = sanitizeCmsUrl(next.portraitImage) || next.portraitImage;
+  }
+  if (Array.isArray(next.sections)) {
+    next.sections = next.sections.map((sec) => {
+      if (!sec || typeof sec !== 'object') return sec;
+      const obj = { ...(sec as Record<string, unknown>) };
+      if (typeof obj.body === 'string' && /<[a-z][\s\S]*>/i.test(obj.body)) {
+        obj.body = sanitizeRichArticleHtml(obj.body);
+      }
+      return obj;
+    });
+  }
+  return next;
+}
+

@@ -150,23 +150,26 @@ function LegacyAdSlotBand({
   tall = false,
   selected,
   onSelect,
+  settings,
 }: AdSlotBandProps) {
   const impressionSentRef = useRef<string | null>(null);
+  const masterOff = !onSelect && settings?.adsConfig?.masterEnabled === false;
   const canDisplay =
-    Boolean(onSelect) ||
-    Boolean(slot && slot.enabled && isAdWithinSchedule(slot) && ((slot.mode === 'custom' && slot.customImageUrl) || (slot.mode === 'adsense' && slot.adsenseSlotId) || demoMode)) ||
-    (!slot && demoMode);
+    !masterOff &&
+    (Boolean(onSelect) ||
+      Boolean(slot && slot.enabled && isAdWithinSchedule(slot) && ((slot.mode === 'custom' && slot.customImageUrl) || (slot.mode === 'adsense' && slot.adsenseSlotId) || demoMode)) ||
+      (!slot && demoMode));
 
   useEffect(() => {
-    if (onSelect || !slot || !slot.enabled || !isAdWithinSchedule(slot)) return;
+    if (masterOff || onSelect || !slot || !slot.enabled || !isAdWithinSchedule(slot)) return;
     if (slot.mode === 'disabled' && !demoMode) return;
     if (impressionSentRef.current === slot.slotKey) return;
     impressionSentRef.current = slot.slotKey;
     trackPublicAdEvent(slot.slotKey, 'impression', typeof window !== 'undefined' ? window.location.pathname : '/');
-  }, [slot, demoMode, onSelect]);
+  }, [masterOff, slot, demoMode, onSelect]);
 
   // In production collapse disabled, expired, or unfilled ads
-  if (!canDisplay) return null;
+  if (masterOff || !canDisplay) return null;
   if (slot && !slot.enabled && !demoMode && !onSelect) return null;
   if (!slot && !demoMode && !onSelect) return null;
   if (!isAdWithinSchedule(slot) && !onSelect) return null;

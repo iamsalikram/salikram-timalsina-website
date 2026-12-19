@@ -171,6 +171,7 @@ export interface ArticleMeta {
   relatedArticleIds?: string[];
   adSettings?: ArticleAdSettings;
   workingDraftRevisionId?: string | null;
+  workingDraftFields?: Record<string, unknown> | null;
   pendingReviewSubmittedAt?: string | null;
   pendingReviewSubmittedBy?: string | null;
   pendingScheduledApproval?: boolean;
@@ -950,14 +951,20 @@ export interface CalendarScheduleEvent {
 
 export interface ContentSummaryRow {
   module: string;
+  moduleKey?: AdminModuleKey;
   total: number;
   published: number;
   draft: number;
   scheduled?: number;
   pendingReview?: number;
+  archived?: number;
+  disabled?: number;
   trashed?: number;
   homepageEligible?: number;
   homepageRendered?: number;
+  publiclyAvailable?: number;
+  diagnosticStatus?: 'ok' | 'empty' | 'unpublished' | 'hidden' | 'excluded_homepage';
+  diagnosticNote?: string;
 }
 
 export interface AdminOverviewData {

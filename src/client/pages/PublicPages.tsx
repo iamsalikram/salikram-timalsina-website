@@ -35,6 +35,7 @@ import {
   buildArticleRenderSegments,
   computeReadingStats,
   extractHeadingsAndInjectIds,
+  sanitizeRichArticleHtml,
 } from '../../shared/htmlSanitizer';
 import type {
   ArticleRecord,
@@ -421,6 +422,10 @@ function DynamicSidebar({
             slot={data.adSlots.find((s) => s.slotKey === 'sidebar_ad')}
             demoMode={data.settings.demoAdPlaceholders}
             tall
+            settings={data.settings}
+            adSlots={data.adSlots}
+            adItems={data.adItems}
+            isPreviewOrAdmin={Boolean(data.previewEnabled)}
           />
         );
       }
@@ -634,10 +639,17 @@ export function AboutPage({ data }: { data: PublicBootstrapData }) {
             <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[#071A3A] dark:text-white">
               {(c.heading as string) || 'About Me'}
             </h1>
-            <p className="text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200">
-              {(c.intro as string) ||
-                'Welcome to my personal website. I am Salikram Timalsina—a creator, writer, and lifelong learner based in Nepal. Here I share thoughtful essays, practical productivity resources, educational videos, and Himalayan photography.'}
-            </p>
+            {typeof c.intro === 'string' && /<[a-z][\s\S]*>/i.test(c.intro) ? (
+              <div
+                className="cms-article-prose text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200"
+                dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.intro) }}
+              />
+            ) : (
+              <p className="text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200">
+                {(c.intro as string) ||
+                  'Welcome to my personal website. I am Salikram Timalsina—a creator, writer, and lifelong learner based in Nepal. Here I share thoughtful essays, practical productivity resources, educational videos, and Himalayan photography.'}
+              </p>
+            )}
             <div className="pt-2 flex flex-wrap gap-3">
               <Link
                 href="/articles"
@@ -660,10 +672,17 @@ export function AboutPage({ data }: { data: PublicBootstrapData }) {
           <h2 className="font-display font-bold text-xl text-[#071A3A] dark:text-white">
             {(c.journeyTitle as string) || 'My Journey'}
           </h2>
-          <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-            {(c.journeyText as string) ||
-              'My path started with a deep curiosity for how small daily habits shape extraordinary long-term outcomes. Over the years, combining structured self-study, technology, and visual storytelling has allowed me to build practical tools and share ideas that help students and professionals grow with clarity.'}
-          </p>
+          {typeof c.journeyText === 'string' && /<[a-z][\s\S]*>/i.test(c.journeyText) ? (
+            <div
+              className="cms-article-prose text-sm leading-relaxed text-[#475569] dark:text-slate-300"
+              dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.journeyText) }}
+            />
+          ) : (
+            <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">
+              {(c.journeyText as string) ||
+                'My path started with a deep curiosity for how small daily habits shape extraordinary long-term outcomes. Over the years, combining structured self-study, technology, and visual storytelling has allowed me to build practical tools and share ideas that help students and professionals grow with clarity.'}
+            </p>
+          )}
         </section>
 
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -688,10 +707,17 @@ export function AboutPage({ data }: { data: PublicBootstrapData }) {
           <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white">
             {(c.closingTitle as string) || 'Philosophy & Looking Ahead'}
           </h2>
-          <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
-            {(c.closingText as string) ||
-              'Every big milestone is built out of ordinary days done well. Whether you arrive here for a study template, a travel story, or an essay on focus, I hope you leave with one practical step you can apply today.'}
-          </p>
+          {typeof c.closingText === 'string' && /<[a-z][\s\S]*>/i.test(c.closingText) ? (
+            <div
+              className="cms-article-prose text-sm leading-relaxed text-[#334155] dark:text-slate-200"
+              dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.closingText) }}
+            />
+          ) : (
+            <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
+              {(c.closingText as string) ||
+                'Every big milestone is built out of ordinary days done well. Whether you arrive here for a study template, a travel story, or an essay on focus, I hope you leave with one practical step you can apply today.'}
+            </p>
+          )}
         </section>
       </div>
       </TemplateSidebarGrid>
@@ -2358,7 +2384,14 @@ export function LegalPage({ data, slug }: { data: PublicBootstrapData; slug: 'pr
             {page?.title || (slug === 'privacy-policy' ? 'Privacy Policy' : 'Terms of Service')}
           </h1>
           <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">Last updated: {c.lastUpdated || 'December 15, 2026'}</p>
-          <p className="text-sm text-[#334155] dark:text-slate-200 mt-3">{c.intro}</p>
+          {typeof c.intro === 'string' && /<[a-z][\s\S]*>/i.test(c.intro) ? (
+            <div
+              className="cms-article-prose text-sm text-[#334155] dark:text-slate-200 mt-3"
+              dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.intro) }}
+            />
+          ) : (
+            <p className="text-sm text-[#334155] dark:text-slate-200 mt-3">{c.intro}</p>
+          )}
         </div>
 
         {c.sections && c.sections.length > 0 && (
@@ -2380,7 +2413,14 @@ export function LegalPage({ data, slug }: { data: PublicBootstrapData; slug: 'pr
           {(c.sections || []).map((s) => (
             <section key={s.id} id={s.id} className="space-y-1.5 scroll-mt-20">
               <h2 className="font-display font-bold text-base">{s.title}</h2>
-              <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">{s.body}</p>
+              {typeof s.body === 'string' && /<[a-z][\s\S]*>/i.test(s.body) ? (
+                <div
+                  className="cms-article-prose text-sm leading-relaxed text-[#475569] dark:text-slate-300"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(s.body) }}
+                />
+              ) : (
+                <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">{s.body}</p>
+              )}
             </section>
           ))}
         </div>

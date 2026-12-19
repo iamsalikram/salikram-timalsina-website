@@ -231,12 +231,36 @@ export async function handlePhase2AdminRoute(params: {
   const artAutosaveMatch = pathname.match(/^\/api\/admin\/articles\/([^/]+)\/autosave$/);
   if (artAutosaveMatch && method === 'POST') {
     const articleId = decodeURIComponent(artAutosaveMatch[1]);
-    const body = await readJson<Partial<ArticleRecord>>();
+    const body = await readJson<Partial<ArticleRecord> & { manual?: boolean }>();
     const existingList = await repo.listArticles();
     const existing = existingList.find((a) => a.id === articleId);
     const cleanBody = sanitizeRichArticleHtml(String(body.bodyHtml ?? existing?.bodyHtml ?? ''));
 
-    // Save isolated working_draft revision first — NEVER overwrites live published bodyHtml!
+    const workingFields: Record<string, unknown> = {
+      category: body.category ?? existing?.category,
+      tags: Array.isArray(body.tags) ? body.tags : existing?.tags,
+      coverImage: body.coverImage
+        ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || '/assets/extracted/featured_article.png'
+        : existing?.coverImage,
+      coverCrop: body.coverCrop ?? existing?.coverCrop,
+      authorName: body.authorName ?? existing?.authorName,
+      quoteText: body.quoteText ?? existing?.quoteText,
+      quoteAuthor: body.quoteAuthor ?? existing?.quoteAuthor,
+      featured: body.featured ?? existing?.featured,
+      commentsEnabled: body.commentsEnabled ?? existing?.commentsEnabled,
+      seoTitle: body.seoTitle ?? existing?.seoTitle,
+      seoDescription: body.seoDescription ?? existing?.seoDescription,
+      scheduledAt: body.scheduledAt ?? existing?.scheduledAt,
+      workflowState: body.workflowState ?? existing?.workflowState,
+    };
+
+    const mergedMeta = {
+      ...(existing?.meta || {}),
+      ...(body.meta || {}),
+      workingDraftFields: workingFields,
+    };
+
+    // Save isolated working_draft revision first — NEVER overwrites live published article row!
     const rev = await repo.saveArticleRevision({
       id: `wrev-${Date.now()}`,
       articleId,
@@ -247,14 +271,19 @@ export async function handlePhase2AdminRoute(params: {
       slug: String(body.slug ?? existing?.slug ?? cleanSlug(String(body.title || 'draft'))),
       excerpt: String(body.excerpt ?? existing?.excerpt ?? ''),
       bodyHtml: cleanBody,
-      meta: body.meta ?? existing?.meta,
+      meta: mergedMeta,
       editorEmail: user.email,
       editorName: user.name,
-      note: existing?.status === 'published' ? 'Working draft for published article' : 'Draft autosave',
+      note:
+        existing?.status === 'published'
+          ? body.manual
+            ? 'Working draft saved (live article preserved)'
+            : 'Working draft autosave (live article preserved)'
+          : 'Draft autosave',
       createdAt: new Date().toISOString(),
     });
 
-    // If article does not yet exist OR is an unpublished draft (and not published/scheduled), keep record synced safely
+    // If article does not yet exist OR is an unpublished draft (never published/scheduled), keep record synced safely
     if (!existing || existing.status === 'draft') {
       const stats = computeReadingStats(cleanBody, body.meta?.manualReadingTime);
       const nextArticle: ArticleRecord = {
@@ -284,7 +313,17 @@ export async function handlePhase2AdminRoute(params: {
         bodyHtml: cleanBody,
         category: String(body.category ?? existing?.category ?? 'General'),
         tags: Array.isArray(body.tags) ? body.tags : existing?.tags || [],
-        coverImage: body.coverImage ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || '/assets/extracted/featured_article.png' : existing?.coverImage || '/assets/extracted/featured_article.png',
+        coverImage: body.coverImage
+          ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || '/assets/extracted/featured_article.png'
+          : existing?.coverImage || '/assets/extracted/featured_article.png',
+        coverCrop: body.coverCrop ?? existing?.coverCrop ?? 'center',
+        authorName: body.authorName ?? existing?.authorName ?? user.name ?? 'Salikram Timalsina',
+        quoteText: body.quoteText ?? existing?.quoteText,
+        quoteAuthor: body.quoteAuthor ?? existing?.quoteAuthor,
+        featured: body.featured ?? existing?.featured ?? false,
+        commentsEnabled: body.commentsEnabled ?? existing?.commentsEnabled ?? true,
+        seoTitle: body.seoTitle ?? existing?.seoTitle,
+        seoDescription: body.seoDescription ?? existing?.seoDescription,
         readingTime: stats.readingTimeLabel,
         meta: { ...(existing?.meta || {}), ...(body.meta || {}), workingDraftRevisionId: rev.id },
       };
@@ -292,6 +331,85 @@ export async function handlePhase2AdminRoute(params: {
     }
 
     return { status: 200, body: { ok: true, revision: rev, livePreserved: existing?.status === 'published' } };
+  }
+
+  const artWorkingDraftDeleteMatch = pathname.match(/^\/api\/admin\/articles\/([^/]+)\/working-draft$/);
+  if (artWorkingDraftDeleteMatch && method === 'DELETE') {
+    const articleId = decodeURIComponent(artWorkingDraftDeleteMatch[1]);
+    await repo.deleteWorkingDraftRevision(articleId);
+    const existing = (await repo.listArticles()).find((a) => a.id === articleId);
+    if (existing && (existing.meta?.workingDraftRevisionId || existing.meta?.workingDraftFields)) {
+      const cleanedMeta = { ...(existing.meta || {}) };
+      delete cleanedMeta.workingDraftRevisionId;
+      delete cleanedMeta.workingDraftFields;
+      await repo.upsertArticle({
+        ...existing,
+        meta: cleanedMeta,
+        updatedAt: existing.updatedAt,
+      });
+    }
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: user.email,
+      actorName: user.name,
+      action: 'article.discard_working_draft',
+      entityType: 'article',
+      entityId: articleId,
+      summary: `Discarded unpublished working draft for article "${existing?.title || articleId}"`,
+      iconType: 'article',
+      createdAt: 'Just now',
+    });
+    return { status: 200, body: { ok: true } };
+  }
+
+  const artUnpublishMatch = pathname.match(/^\/api\/admin\/articles\/([^/]+)\/unpublish$/);
+  if (artUnpublishMatch && method === 'POST') {
+    const articleId = decodeURIComponent(artUnpublishMatch[1]);
+    const body = await readJson<{ confirm?: boolean; note?: string }>();
+    if (!body.confirm) {
+      return { status: 400, body: { error: 'Explicit unpublish confirmation is required.' } };
+    }
+    const existing = (await repo.listArticles()).find((a) => a.id === articleId);
+    if (!existing) return { status: 404, body: { error: 'Article not found.' } };
+    const cleanedMeta = { ...(existing.meta || {}) };
+    delete cleanedMeta.workingDraftRevisionId;
+    delete cleanedMeta.workingDraftFields;
+    const updated = await repo.upsertArticle({
+      ...existing,
+      status: 'draft',
+      workflowState: null,
+      meta: cleanedMeta,
+      updatedAt: new Date().toISOString(),
+    });
+    await repo.deleteWorkingDraftRevision(articleId);
+    await repo.saveArticleRevision({
+      id: `rev-${Date.now()}`,
+      articleId: updated.id,
+      revisionNumber: 0,
+      kind: 'manual',
+      title: updated.title,
+      subtitle: updated.subtitle,
+      slug: updated.slug,
+      excerpt: updated.excerpt,
+      bodyHtml: updated.bodyHtml,
+      meta: updated.meta,
+      editorEmail: user.email,
+      editorName: user.name,
+      note: body.note || 'Unpublished live article to Draft',
+      createdAt: new Date().toISOString(),
+    }).catch(() => {});
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: user.email,
+      actorName: user.name,
+      action: 'article.unpublish',
+      entityType: 'article',
+      entityId: updated.id,
+      summary: `Unpublished article "${updated.title}" to Draft`,
+      iconType: 'article',
+      createdAt: 'Just now',
+    });
+    return { status: 200, body: { ok: true, article: updated } };
   }
 
   const artRestoreMatch = pathname.match(/^\/api\/admin\/articles\/([^/]+)\/restore-revision$/);
@@ -314,6 +432,7 @@ export async function handlePhase2AdminRoute(params: {
         excerpt: rev.excerpt,
         bodyHtml: rev.bodyHtml,
         meta: rev.meta ?? existing.meta,
+        updatedAt: new Date().toISOString(),
       });
       await repo.saveArticleRevision({
         ...rev,
@@ -325,9 +444,27 @@ export async function handlePhase2AdminRoute(params: {
         note: `Restored from revision #${rev.revisionNumber}`,
         createdAt: new Date().toISOString(),
       });
-      return { status: 200, body: { ok: true, article: updated, revision: rev } };
+      return { status: 200, body: { ok: true, article: updated, revision: rev, livePreserved: false } };
     }
-    return { status: 200, body: { ok: true, revision: rev } };
+
+    // Published article with !applyToLive: load into isolated working_draft without modifying live
+    const workingRev = await repo.saveArticleRevision({
+      id: `wrev-${Date.now()}`,
+      articleId,
+      revisionNumber: 0,
+      kind: 'working_draft',
+      title: rev.title,
+      subtitle: rev.subtitle,
+      slug: rev.slug,
+      excerpt: rev.excerpt,
+      bodyHtml: rev.bodyHtml,
+      meta: rev.meta ?? existing.meta,
+      editorEmail: user.email,
+      editorName: user.name,
+      note: `Working draft loaded from revision #${rev.revisionNumber}`,
+      createdAt: new Date().toISOString(),
+    });
+    return { status: 200, body: { ok: true, revision: workingRev, livePreserved: true } };
   }
 
   const artPreviewMatch = pathname.match(/^\/api\/admin\/articles\/([^/]+)\/preview$/);
@@ -336,7 +473,7 @@ export async function handlePhase2AdminRoute(params: {
     const all = await repo.listArticles();
     const existing = all.find((a) => a.id === articleId || a.slug === articleId);
     if (!existing) return { status: 404, body: { error: 'Article not found.' } };
-    const revisions = await repo.listArticleRevisions(existing.id, 10);
+    const revisions = await repo.listArticleRevisions(existing.id, 15);
     const working = revisions.find((r) => r.kind === 'working_draft');
     const previewBody = working && url.searchParams.get('useWorking') !== '0' ? working.bodyHtml : existing.bodyHtml;
     const { html: withIds, headings } = extractHeadingsAndInjectIds(previewBody);
