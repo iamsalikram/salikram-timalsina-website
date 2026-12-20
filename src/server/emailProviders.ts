@@ -353,10 +353,12 @@ export class ExternalTransactionalProvider implements EmailProvider {
   readonly supportsArbitraryRecipients = true;
   private apiKey?: string;
   private endpoint?: string;
+  private allowedSenders: string[];
 
-  constructor(opts: { apiKey?: string; endpoint?: string }) {
+  constructor(opts: { apiKey?: string; endpoint?: string; allowedSenders?: string[] }) {
     this.apiKey = opts.apiKey?.trim();
     this.endpoint = opts.endpoint?.trim();
+    this.allowedSenders = opts.allowedSenders || [OFFICIAL_EMAIL_IDENTITY.email, AUTOMATED_EMAIL_IDENTITY.email];
   }
 
   async send(payload: SendEmailPayload): Promise<SendEmailResult> {
@@ -371,8 +373,19 @@ export class ExternalTransactionalProvider implements EmailProvider {
         isPreview: false,
       };
     }
+    if (payload.isBulkNewsletter) {
+      return {
+        ok: false,
+        providerName: 'external_transactional',
+        status: 'blocked_by_config',
+        failureCode: 'BULK_NOT_SUPPORTED',
+        errorMessage: 'Bulk newsletter campaigns must use an approved bulk newsletter provider.',
+        retryEligible: false,
+        isPreview: false,
+      };
+    }
     const validTo = validateEmailAddress(payload.toEmail);
-    const validFrom = validateSenderIdentity(payload.fromEmail);
+    const validFrom = validateSenderIdentity(payload.fromEmail, this.allowedSenders);
     if (!validTo || !validFrom) {
       return {
         ok: false,
@@ -396,30 +409,77 @@ export class ExternalTransactionalProvider implements EmailProvider {
         isPreview: false,
       };
     }
+
+    const cleanFromName = sanitizeHeaderValue(payload.fromName || '', 80).replace(/["<>]/g, '').trim();
+    const fromField = cleanFromName ? `${cleanFromName} <${validFrom}>` : validFrom;
+    const validReplyTo = validateEmailAddress(payload.replyTo) || OFFICIAL_EMAIL_IDENTITY.email;
+    const validCc = (payload.ccEmails || []).map((e) => validateEmailAddress(e)).filter((e): e is string => Boolean(e));
+    const validBcc = (payload.bccEmails || []).map((e) => validateEmailAddress(e)).filter((e): e is string => Boolean(e));
+
+    const safeHeaders: Record<string, string> = {};
+    if (payload.headers) {
+      for (const [k, v] of Object.entries(payload.headers)) {
+        const safeKey = k.replace(/[^A-Za-z0-9-]/g, '');
+        if (
+          !safeKey ||
+          /^(from|to|cc|bcc|reply-to|subject|date|message-id|mime-version|content-type|authorization|idempotency-key)$/i.test(
+            safeKey
+          )
+        ) {
+          continue;
+        }
+        const safeVal = sanitizeHeaderValue(v, 300);
+        if (safeVal) safeHeaders[safeKey] = safeVal;
+      }
+    }
+
+    const requestBody: Record<string, unknown> = {
+      from: fromField,
+      to: [validTo],
+      reply_to: validReplyTo,
+      subject: sanitizeHeaderValue(payload.subject, 180),
+      html: payload.htmlBody,
+      text: payload.textBody,
+    };
+    if (validCc.length > 0) requestBody.cc = validCc;
+    if (validBcc.length > 0) requestBody.bcc = validBcc;
+    if (Object.keys(safeHeaders).length > 0) requestBody.headers = safeHeaders;
+
+    const stableOutboxId = sanitizeHeaderValue(payload.id, 120).replace(/\s+/g, '-') || 'email';
+    const idempotencyKey = `outbox-${stableOutboxId}`;
+
     try {
       const res = await fetch(this.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
+          'Idempotency-Key': idempotencyKey,
         },
-        body: JSON.stringify({
-          from: `${payload.fromName} <${validFrom}>`,
-          to: [validTo],
-          reply_to: payload.replyTo || OFFICIAL_EMAIL_IDENTITY.email,
-          subject: sanitizeHeaderValue(payload.subject, 180),
-          html: payload.htmlBody,
-          text: payload.textBody,
-        }),
+        body: JSON.stringify(requestBody),
       });
       if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          message?: string;
+          error?: string | { message?: string };
+          name?: string;
+        } | null;
+        const errMsgRaw =
+          (typeof errBody?.message === 'string' && errBody.message) ||
+          (typeof errBody?.error === 'string' && errBody.error) ||
+          (typeof errBody?.error === 'object' && errBody?.error?.message) ||
+          '';
+        const errTag = typeof errBody?.name === 'string' && errBody.name ? ` ${errBody.name}` : '';
+        const detail = sanitizeHeaderValue(errMsgRaw, 220);
         return {
           ok: false,
           providerName: 'external_transactional',
           status: 'failed',
           failureCode: `HTTP_${res.status}`,
-          errorMessage: `External provider rejected email (${res.status}).`,
-          retryEligible: res.status >= 500 || res.status === 429,
+          errorMessage: detail
+            ? `External provider rejected email (${res.status}${errTag}): ${detail}`
+            : `External provider rejected email (${res.status}${errTag}).`,
+          retryEligible: res.status >= 500 || res.status === 429 || res.status === 408,
           isPreview: false,
         };
       }
@@ -634,6 +694,12 @@ export function resolveEmailProvider(
     return new ExternalTransactionalProvider({
       apiKey: env.EXTERNAL_EMAIL_API_KEY || env.EMAIL_PROVIDER_API_KEY,
       endpoint: env.EXTERNAL_EMAIL_ENDPOINT,
+      allowedSenders: [
+        OFFICIAL_EMAIL_IDENTITY.email,
+        AUTOMATED_EMAIL_IDENTITY.email,
+        ...(env.OFFICIAL_EMAIL_FROM ? [env.OFFICIAL_EMAIL_FROM] : []),
+        ...(env.AUTOMATED_EMAIL_FROM ? [env.AUTOMATED_EMAIL_FROM] : []),
+      ],
     });
   }
 
