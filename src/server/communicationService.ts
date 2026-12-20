@@ -19,7 +19,7 @@ import {
   type EmailOutboxRecord,
 } from '../shared/communication';
 import { sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
-import type { MessageRecord, SiteSettings } from '../shared/types';
+import type { MessageRecord, SiteSettings, SubscriberRecord } from '../shared/types';
 import type { CommunicationRepository } from './db/communicationRepo';
 import type { CmsRepository } from './db/repository';
 import {
@@ -478,12 +478,39 @@ export async function sendOrDraftManualEmail(params: {
   const providerStatus = getEmailProviderStatus(params.env, comm);
 
   const isScheduled = params.action === 'schedule' && Boolean(params.scheduledAt);
+  const verifiedAllowlist = new Set<string>();
+  for (const d of comm.verifiedAdminOnlyDestinations || []) {
+    const valid = validateEmailAddress(d);
+    if (valid) verifiedAllowlist.add(valid);
+  }
+  const envAdmin = validateEmailAddress(params.env.ADMIN_NOTIFICATION_EMAIL);
+  if (envAdmin) verifiedAllowlist.add(envAdmin);
+
+  const restrictedToVerifiedOnly =
+    providerStatus.sendingMode === 'verified_admin_only' &&
+    !providerStatus.isDevelopmentPreview &&
+    !verifiedAllowlist.has(toValid);
+
+  const blockedReason =
+    providerStatus.sendingMode === 'disabled'
+      ? {
+          code: 'EMAIL_SENDING_DISABLED',
+          message: 'Outbound sending is disabled. Saved as draft fallback — use Copy Reply or Open Email App.',
+        }
+      : restrictedToVerifiedOnly
+        ? {
+            code: 'RECIPIENT_NOT_VERIFIED',
+            message:
+              'Email sending is restricted to verified administrator destinations only. Visitor replies require an external transactional email provider or upgraded Cloudflare Email Sending.',
+          }
+        : null;
+
   const status =
     params.action === 'draft'
       ? 'draft'
       : isScheduled
         ? 'queued'
-        : providerStatus.sendingMode === 'disabled'
+        : blockedReason
           ? 'blocked_by_config'
           : 'queued';
 
@@ -499,6 +526,9 @@ export async function sendOrDraftManualEmail(params: {
       htmlBody: safeHtml,
       textBody: plainText,
       status,
+      failureCode: status === 'blocked_by_config' ? blockedReason?.code || null : null,
+      errorMessage: status === 'blocked_by_config' ? blockedReason?.message || null : null,
+      retryEligible: false,
       scheduledAt: isScheduled ? params.scheduledAt || null : null,
       queuedAt: status === 'queued' ? nowIso : null,
       isPreview: providerStatus.isDevelopmentPreview,
@@ -525,11 +555,8 @@ export async function sendOrDraftManualEmail(params: {
       triggerEvent: params.triggerEvent || (params.messageId ? 'manual_reply' : 'manual_compose'),
       providerName: providerStatus.provider,
       status,
-      failureCode: status === 'blocked_by_config' ? 'EMAIL_SENDING_DISABLED' : null,
-      errorMessage:
-        status === 'blocked_by_config'
-          ? 'Outbound sending is disabled. Saved as draft fallback — use Copy Reply or Open Email App.'
-          : null,
+      failureCode: status === 'blocked_by_config' ? blockedReason?.code || 'EMAIL_SENDING_DISABLED' : null,
+      errorMessage: status === 'blocked_by_config' ? blockedReason?.message || null : null,
       retryEligible: false,
       attemptCount: 0,
       maxAttempts: 3,
@@ -799,3 +826,311 @@ export async function handleInboundEmailWorker(params: {
   }
   return { stored: true, forwarded, skippedLoop };
 }
+
+export const NEWSLETTER_DELIVERY_DISABLED_MESSAGE =
+  'Email delivery is not configured. Confirmation has not been sent.';
+
+export async function sendNewsletterConfirmationEmail(params: {
+  commRepo: CommunicationRepository;
+  env: EmailRuntimeEnv;
+  settings: SiteSettings;
+  subscriber: SubscriberRecord;
+  actorEmail?: string;
+  triggerEvent?: string;
+  customProvider?: EmailProvider;
+}): Promise<{
+  queued: boolean;
+  delivered: boolean;
+  isPreview: boolean;
+  emailStatus: string;
+  message: string;
+  outbox?: EmailOutboxRecord;
+}> {
+  const { commRepo, env, settings, subscriber, customProvider } = params;
+  if (subscriber.status !== 'pending') {
+    return {
+      queued: false,
+      delivered: false,
+      isPreview: false,
+      emailStatus: 'skipped_not_pending',
+      message: `Subscriber status is "${subscriber.status}". Confirmation emails are only sent for pending subscriptions.`,
+    };
+  }
+  const toEmail = validateEmailAddress(subscriber.email);
+  if (!toEmail || !subscriber.confirmationToken) {
+    return {
+      queued: false,
+      delivered: false,
+      isPreview: false,
+      emailStatus: 'invalid_subscriber',
+      message: 'Subscriber email or confirmation token is missing.',
+    };
+  }
+
+  const comm = mergeCommunicationSettings(settings.communication);
+  const providerStatus = getEmailProviderStatus(env, comm);
+  const domain = settings.domain || 'salikramtimalsina.com.np';
+  const websiteUrl = `https://${domain}`;
+  const confirmationUrl = `${websiteUrl}/newsletter/confirm?token=${encodeURIComponent(subscriber.confirmationToken)}`;
+  const unsubscribeUrl = subscriber.unsubscribeToken
+    ? `${websiteUrl}/newsletter/unsubscribe?token=${encodeURIComponent(subscriber.unsubscribeToken)}`
+    : `${websiteUrl}/newsletter/unsubscribe`;
+  const expiryHours = comm.newsletterConfirmationExpiryHours || 48;
+
+  const tpl =
+    (await commRepo.getEmailTemplate('newsletter_confirmation')) ||
+    DEFAULT_EMAIL_TEMPLATES.find((t) => t.key === 'newsletter_confirmation')!;
+  const rendered = renderEmailTemplate(
+    tpl,
+    {
+      subscriber_name: subscriber.name || 'Reader',
+      visitor_name: subscriber.name || 'Reader',
+      subscriber_email: toEmail,
+      confirmation_url: confirmationUrl,
+      confirm_url: confirmationUrl,
+      unsubscribe_url: unsubscribeUrl,
+      expiry_hours: String(expiryHours),
+      website_name: settings.siteName || 'Salikram Timalsina',
+      website_url: websiteUrl,
+      official_email: OFFICIAL_EMAIL_IDENTITY.email,
+    },
+    { allowMessageVariable: false, footerText: comm.autoReply.footerText, showHeader: comm.autoReply.brandHeaderEnabled }
+  );
+
+  const nowIso = new Date().toISOString();
+  const outboxId = `em-nlc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+  const disabledOrUnconfigured =
+    providerStatus.sendingMode === 'disabled' ||
+    (!providerStatus.isDevelopmentPreview && providerStatus.statusLabel === 'Not Configured');
+  const restrictedMode =
+    !disabledOrUnconfigured &&
+    !providerStatus.isDevelopmentPreview &&
+    !providerStatus.supportsArbitraryRecipients;
+
+  if (disabledOrUnconfigured || restrictedMode) {
+    const failureCode = disabledOrUnconfigured ? 'EMAIL_SENDING_DISABLED' : 'RECIPIENT_NOT_VERIFIED';
+    const message = disabledOrUnconfigured
+      ? NEWSLETTER_DELIVERY_DISABLED_MESSAGE
+      : 'Email delivery is restricted to verified administrator destinations only. Confirmation has not been sent.';
+    const enq = await commRepo.enqueueEmailOutbox({
+      id: outboxId,
+      relatedEntityType: 'newsletter_subscriber',
+      relatedEntityId: subscriber.id,
+      direction: 'outbound',
+      folder: 'sent',
+      senderEmail: AUTOMATED_EMAIL_IDENTITY.email,
+      senderName: AUTOMATED_EMAIL_IDENTITY.displayName,
+      toEmail,
+      replyTo: OFFICIAL_EMAIL_IDENTITY.email,
+      subject: rendered.subject,
+      htmlBody: rendered.htmlBody,
+      textBody: rendered.textBody,
+      templateKey: 'newsletter_confirmation',
+      triggerEvent: params.triggerEvent || 'newsletter_confirmation',
+      providerName: providerStatus.provider,
+      status: 'blocked_by_config',
+      failureCode,
+      errorMessage: message,
+      retryEligible: false,
+      attemptCount: 0,
+      maxAttempts: 3,
+      queuedAt: nowIso,
+      sentBy: params.actorEmail || 'system',
+      isPreview: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    return {
+      queued: false,
+      delivered: false,
+      isPreview: false,
+      emailStatus: 'blocked_by_config',
+      message,
+      outbox: enq.record,
+    };
+  }
+
+  const enq = await commRepo.enqueueEmailOutbox({
+    id: outboxId,
+    relatedEntityType: 'newsletter_subscriber',
+    relatedEntityId: subscriber.id,
+    direction: 'outbound',
+    folder: 'sent',
+    senderEmail: AUTOMATED_EMAIL_IDENTITY.email,
+    senderName: AUTOMATED_EMAIL_IDENTITY.displayName,
+    toEmail,
+    replyTo: OFFICIAL_EMAIL_IDENTITY.email,
+    subject: rendered.subject,
+    htmlBody: rendered.htmlBody,
+    textBody: rendered.textBody,
+    templateKey: 'newsletter_confirmation',
+    triggerEvent: params.triggerEvent || 'newsletter_confirmation',
+    providerName: providerStatus.provider,
+    status: 'queued',
+    retryEligible: false,
+    attemptCount: 0,
+    maxAttempts: 3,
+    queuedAt: nowIso,
+    sentBy: params.actorEmail || 'system',
+    isPreview: providerStatus.isDevelopmentPreview,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  await processEmailOutboxQueue({
+    commRepo,
+    env,
+    settings,
+    limit: 2,
+    nowIso,
+    customProvider,
+  });
+  const refreshed = (await commRepo.getEmailOutboxById(enq.record.id)) || enq.record;
+  const delivered = refreshed.status === 'accepted' || refreshed.status === 'delivered';
+  const isPreview = Boolean(refreshed.isPreview);
+
+  return {
+    queued: true,
+    delivered,
+    isPreview,
+    emailStatus: isPreview && delivered ? 'preview_only' : refreshed.status,
+    message: isPreview
+      ? 'Confirmation email captured in Development Preview (no real email sent).'
+      : delivered
+        ? 'Confirmation email has been sent. Please check your inbox to verify your subscription.'
+        : refreshed.errorMessage || NEWSLETTER_DELIVERY_DISABLED_MESSAGE,
+    outbox: refreshed,
+  };
+}
+
+export async function handlePublicNewsletterSubscription(params: {
+  commRepo: CommunicationRepository;
+  repo: CmsRepository;
+  env: EmailRuntimeEnv;
+  body: Record<string, unknown>;
+  customProvider?: EmailProvider;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { commRepo, repo, env, body, customProvider } = params;
+  const email = validateEmailAddress(String(body.email || ''));
+  if (!email) {
+    return { status: 400, body: { error: 'Please enter a valid email address.' } };
+  }
+  const name = sanitizeHeaderValue(String(body.name || ''), 100) || undefined;
+  const groupName = sanitizeHeaderValue(String(body.groupName || 'General'), 60) || 'General';
+
+  const settings = await repo.getSiteSettings();
+  const comm = mergeCommunicationSettings(settings.communication);
+  const expiryHours = comm.newsletterConfirmationExpiryHours || 48;
+  const expiresAtIso = new Date(Date.now() + expiryHours * 3_600_000).toISOString();
+
+  const result = await commRepo.subscribeDoubleOptIn({
+    email,
+    name,
+    groupName,
+    source: 'website_form',
+    requireDoubleOptIn: comm.newsletterDoubleOptIn,
+    confirmationToken: generateSecureToken(24),
+    unsubscribeToken: generateSecureToken(24),
+    confirmationExpiresAt: expiresAtIso,
+  });
+
+  if (result.status === 'duplicate') {
+    if (result.subscriber.status === 'pending' && comm.newsletterDoubleOptIn) {
+      // Allow rate-limited replacement confirmation email (max 1 per 5 minutes)
+      const rl = await commRepo.checkAndIncrementRateLimit(`nl_resend:${email}`, 1, 5);
+      if (!rl.allowed) {
+        return {
+          status: 200,
+          body: {
+            status: 'duplicate',
+            subscriptionStatus: 'pending',
+            message: 'A confirmation link was already requested recently. Please check your inbox or try again in a few minutes.',
+          },
+        };
+      }
+      const renewed = await commRepo.issueNewConfirmationToken(
+        result.subscriber.id,
+        generateSecureToken(24),
+        expiresAtIso,
+        generateSecureToken(24),
+        'replacement_request'
+      );
+      if (renewed) {
+        const dispatch = await sendNewsletterConfirmationEmail({
+          commRepo,
+          env,
+          settings,
+          subscriber: renewed,
+          triggerEvent: 'newsletter_confirmation_resend',
+          customProvider,
+        });
+        return {
+          status: 200,
+          body: {
+            status: 'pending_confirmation',
+            subscriptionStatus: 'pending',
+            emailStatus: dispatch.emailStatus,
+            confirmationSent: dispatch.delivered && !dispatch.isPreview,
+            message: dispatch.delivered
+              ? dispatch.isPreview
+                ? 'Your subscription is still pending confirmation (confirmation email captured in preview).'
+                : 'A fresh confirmation email has been sent. Please check your inbox.'
+              : 'Your subscription is saved as pending confirmation. Email delivery is currently unavailable, so a confirmation email could not be sent yet.',
+          },
+        };
+      }
+    }
+    return {
+      status: 200,
+      body: { status: 'duplicate', subscriptionStatus: result.subscriber.status, message: 'You are already subscribed to updates.' },
+    };
+  }
+
+  await commRepo.createAdminNotification({
+    category: 'newsletter_subscriber',
+    severity: 'info',
+    title: 'New newsletter subscriber',
+    message: `${result.subscriber.email} (${result.subscriber.status})`,
+    entityType: 'subscriber',
+    entityId: result.subscriber.id,
+    targetModule: 'newsletter',
+    targetTab: result.subscriber.status === 'pending' ? 'pending' : 'active',
+    dedupeKey: `nl-sub-${result.subscriber.id}-${result.status}`,
+  });
+
+  if (result.subscriber.status === 'pending' && comm.newsletterDoubleOptIn) {
+    const dispatch = await sendNewsletterConfirmationEmail({
+      commRepo,
+      env,
+      settings,
+      subscriber: result.subscriber,
+      triggerEvent: 'newsletter_confirmation',
+      customProvider,
+    });
+    return {
+      status: 201,
+      body: {
+        status: 'created',
+        subscriptionStatus: 'pending',
+        emailStatus: dispatch.emailStatus,
+        confirmationSent: dispatch.delivered && !dispatch.isPreview,
+        message: dispatch.delivered
+          ? dispatch.isPreview
+            ? 'Thank you! Your subscription is pending confirmation (confirmation email captured in preview).'
+            : 'Thank you! Please check your email and click the confirmation button to verify your subscription.'
+          : 'Thank you! Your subscription request has been saved as pending confirmation. Automated email delivery is not currently configured, so confirmation has not been sent yet.',
+      },
+    };
+  }
+
+  return {
+    status: 201,
+    body: {
+      status: 'created',
+      subscriptionStatus: result.subscriber.status,
+      message: 'Thank you for subscribing! Your consent has been recorded.',
+    },
+  };
+}
+

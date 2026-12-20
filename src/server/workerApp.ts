@@ -25,12 +25,12 @@ import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } fro
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './phase2AdminHandlers';
 import { handlePhase3AdminRoute } from './phase3AdminHandlers';
 import {
-  generateSecureToken,
   handlePublicContactSubmission,
+  handlePublicNewsletterSubscription,
   runContentPublishedAutomation,
 } from './communicationService';
 import { CommunicationRepository, createD1SqlDb } from './db/communicationRepo';
-import { mergeCommunicationSettings } from '../shared/communication';
+import { mergeCommunicationSettings, serializePublicSiteSettings } from '../shared/communication';
 import type { CloudflareEmailBindingLike } from './emailProviders';
 import type {
   AdSlotRecord,
@@ -132,6 +132,7 @@ export interface WorkerEnv {
   EMAIL_SENDING_MODE?: string;
   EMAIL?: CloudflareEmailBindingLike;
   EXTERNAL_EMAIL_API_KEY?: string;
+  EMAIL_PROVIDER_API_KEY?: string;
   EXTERNAL_EMAIL_ENDPOINT?: string;
   NEWSLETTER_PROVIDER_API_KEY?: string;
   ALLOW_PREVIEW_HOSTS?: string;
@@ -583,11 +584,7 @@ export async function handleWorkerRequest(
             ...DEFAULT_HOME_LAYOUT,
             blocks: [],
           },
-          settings: {
-            ...settings,
-            integrations: undefined,
-            maintenance: settings.maintenance ? { ...settings.maintenance, history: [] } : undefined,
-          },
+          settings: serializePublicSiteSettings(settings, { maintenanceMinimal: true }),
           announcements: [],
           articles: [],
           videos: [],
@@ -620,13 +617,7 @@ export async function handleWorkerRequest(
       serverNowIso: new Date().toISOString(),
       turnstileSiteKey,
       homeLayout,
-      settings: {
-        ...settings,
-        integrations: undefined,
-        templateDraft: undefined,
-        templateHistory: undefined,
-        maintenance: settings.maintenance ? { ...settings.maintenance, history: [] } : undefined,
-      },
+      settings: serializePublicSiteSettings(settings),
       announcements,
       articles,
       videos,
@@ -870,11 +861,11 @@ export async function handleWorkerRequest(
   }
 
   if (pathname === '/api/public/newsletter' && request.method === 'POST') {
-    const body = (await request.json().catch(() => ({}))) as Record<string, string>;
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const turnstile = await verifyTurnstileToken({
       siteKey: env.TURNSTILE_SITE_KEY,
       secretKey: env.TURNSTILE_SECRET_KEY,
-      token: body.turnstileToken,
+      token: String(body.turnstileToken || ''),
       remoteIp: request.headers.get('CF-Connecting-IP') || undefined,
       expectedHostname: hostname,
       expectedAction: 'newsletter',
@@ -882,46 +873,20 @@ export async function handleWorkerRequest(
     });
     if (!turnstile.ok) return jsonRes({ error: turnstile.error }, turnstile.status || 403);
 
-    const { email, name, groupName } = body;
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return jsonRes({ error: 'Please enter a valid email address.' }, 400);
-    }
     const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
-    const comm = mergeCommunicationSettings(settings.communication);
-    const result = await commRepo.subscribeDoubleOptIn({
-      email,
-      name: name?.trim(),
-      groupName: groupName || 'General',
-      source: 'website_form',
-      requireDoubleOptIn: comm.newsletterDoubleOptIn,
-      confirmationToken: generateSecureToken(24),
-      unsubscribeToken: generateSecureToken(24),
-    });
-    if (result.status === 'duplicate') {
-      return jsonRes({ status: 'duplicate', message: 'You are already subscribed to updates.' });
+    const clientIpKey = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const rl = await commRepo.checkAndIncrementRateLimit(`newsletter:${clientIpKey}`, 10, 15);
+    if (!rl.allowed) {
+      return jsonRes({ error: 'Too many subscription requests. Please wait a few minutes and try again.' }, 429);
     }
-    await commRepo.createAdminNotification({
-      category: 'newsletter_subscriber',
-      severity: 'info',
-      title: 'New newsletter subscriber',
-      message: `${result.subscriber.email} (${result.subscriber.status})`,
-      entityType: 'subscriber',
-      entityId: result.subscriber.id,
-      targetModule: 'newsletter',
-      targetTab: result.subscriber.status === 'pending' ? 'pending' : 'active',
-      dedupeKey: `nl-sub-${result.subscriber.id}-${result.status}`,
+
+    const res = await handlePublicNewsletterSubscription({
+      commRepo,
+      repo,
+      env: { ...env, isProduction: !allowPreviewHosts },
+      body,
     });
-    return jsonRes(
-      {
-        status: 'created',
-        subscriptionStatus: result.subscriber.status,
-        message:
-          result.subscriber.status === 'pending'
-            ? 'Thank you! Your subscription request has been recorded as pending confirmation.'
-            : 'Thank you for subscribing! Your consent has been recorded.',
-      },
-      201
-    );
+    return jsonRes(res.body, res.status);
   }
 
   if (pathname === '/api/public/newsletter/confirm' && request.method === 'POST') {
@@ -931,11 +896,29 @@ export async function handleWorkerRequest(
       return jsonRes({ error: 'A valid confirmation token is required.' }, 400);
     }
     const commRepo = new CommunicationRepository(createD1SqlDb(env.DB));
-    const confirmed = await commRepo.confirmSubscriberByToken(token);
-    if (!confirmed) {
-      return jsonRes({ error: 'Invalid or expired confirmation link.' }, 404);
+    const comm = mergeCommunicationSettings(settings.communication);
+    const result = await commRepo.confirmSubscriberByTokenDetailed(
+      token,
+      new Date().toISOString(),
+      comm.newsletterConfirmationExpiryHours || 48
+    );
+    if (!result.ok || !result.subscriber) {
+      if (result.reason === 'expired') {
+        return jsonRes(
+          {
+            error: 'This confirmation link has expired. Please request a fresh confirmation link from the newsletter signup form.',
+            expired: true,
+          },
+          410
+        );
+      }
+      return jsonRes({ error: 'Invalid or already-used confirmation link.' }, 404);
     }
-    return jsonRes({ ok: true, status: confirmed.status, message: 'Your newsletter subscription is now confirmed!' });
+    return jsonRes({
+      ok: true,
+      status: result.subscriber.status,
+      message: 'Your newsletter subscription is now confirmed!',
+    });
   }
 
   if (pathname === '/api/public/newsletter/unsubscribe' && request.method === 'POST') {
@@ -1967,7 +1950,7 @@ async function handleAdminApi(
       previewEnabled: false,
       serverNowIso: new Date().toISOString(),
       homeLayout,
-      settings,
+      settings: serializePublicSiteSettings(settings),
       announcements,
       articles,
       videos,

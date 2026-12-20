@@ -39,11 +39,13 @@ Local development runs with zero required secrets (`src/server/config.ts`). Prod
 | `OFFICIAL_EMAIL_FROM` | `wrangler.toml` `[vars]` | Official correspondence sender (`info@salikramtimalsina.com.np`) |
 | `AUTOMATED_EMAIL_FROM` | `wrangler.toml` `[vars]` | Outbound automated website sender (`website@salikramtimalsina.com.np`) |
 | `EMAIL_REPLY_TO` | `wrangler.toml` `[vars]` | Default Reply-To header (`info@salikramtimalsina.com.np`) |
-| `EMAIL_PROVIDER` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"cloudflare_email"`, or `"external_transactional"` |
-| `EMAIL_SENDING_MODE` | `wrangler.toml` `[vars]` | `"disabled"`, `"verified_admin_only"`, `"transactional_enabled"`, or `"external_provider_enabled"` |
-| `ADMIN_NOTIFICATION_EMAIL` | Worker secret (optional) | Verified admin notification destination (never exposed in public responses) |
-| `EMAIL_PROVIDER_API_KEY` | Worker / Node secret | Optional outbound transactional/newsletter email provider API key |
-| `NEWSLETTER_PROVIDER_API_KEY` | Worker / Node secret | Optional approved bulk newsletter provider API key |
+| `EMAIL_PROVIDER` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"development_preview"` (local dev only), `"cloudflare_email"`, or `"external_transactional"` |
+| `EMAIL_SENDING_MODE` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"development_preview"` (local dev only), `"verified_admin_only"`, `"transactional_enabled"`, or `"external_provider_enabled"` |
+| `ADMIN_NOTIFICATION_EMAIL` | **Worker secret** (`wrangler secret put`) | Verified admin notification destination for alerts & `Test Administrator Email` (never exposed publicly) |
+| `EXTERNAL_EMAIL_API_KEY` | **Worker secret** (`wrangler secret put`) | Optional external transactional email provider API key (alias `EMAIL_PROVIDER_API_KEY` also accepted) |
+| `EXTERNAL_EMAIL_ENDPOINT` | **Worker secret** or `[vars]` | Optional HTTPS endpoint for external transactional email provider |
+| `EMAIL_PROVIDER_API_KEY` | **Worker secret** (alias) | Legacy alias accepted identically to `EXTERNAL_EMAIL_API_KEY` |
+| `NEWSLETTER_PROVIDER_API_KEY` | **Worker secret** (`wrangler secret put`) | Optional approved bulk newsletter provider API key |
 | `ENABLE_PREVIEW_ADMIN` | `wrangler.toml` `[vars]` | Always `"false"` in production |
 
 ---
@@ -63,17 +65,20 @@ npx wrangler d1 migrations apply salikram-cms-db --remote
 npx wrangler deploy
 ```
 
-## Phase 3 Email & Communication Bindings
+## Phase 3.1 Email & Communication Bindings
 
 - `wrangler.toml` includes `[[send_email]] name = "EMAIL"`. Existing D1 (`DB`), R2 (`MEDIA_BUCKET`), static assets (`ASSETS`), custom domains, and Cron Triggers (`*/5 * * * *`) are preserved unchanged.
-- The scheduled Cron Trigger also runs a bounded email outbox processor (max 5 due messages per invocation) wrapped in a safe `try/catch` so existing scheduled publishing is unaffected.
-- See **`EMAIL_SETUP.md`** for Cloudflare Email Routing preservation, `send_email` Free Plan limits, optional external transactional/bulk providers, and manual inbound Email Worker setup.
+- Explicit `EMAIL_PROVIDER = "disabled"` or `EMAIL_SENDING_MODE = "disabled"` strictly disables delivery regardless of CMS settings. Invalid or contradictory combinations fail safely to `disabled`.
+- The scheduled Cron Trigger runs a bounded email outbox processor (max 5 due messages per invocation) wrapped in a safe `try/catch` so existing scheduled publishing is unaffected.
+- See **`EMAIL_SETUP.md`** for all 7 email operating scenarios, exact accepted values, Cloudflare Email Routing preservation, `send_email` Free Plan limits, external transactional/bulk providers, and manual inbound Email Worker setup.
 - See **`NOTIFICATIONS_SETUP.md`** for persistent admin notifications, moving ticker configuration, banners, popup announcements, and automation rules.
 
 ## Production Security Behavior
 
 - `/__preview/admin` and `x-preview-demo` are compiled out of production client builds (`import.meta.env.DEV`) and rejected (`404` / `401`) on both Cloudflare Workers and `NODE_ENV=production` Express servers.
 - First-run `/api/auth/bootstrap` is disabled (`403`) in production.
-- `development_preview` email mode is blocked in production and never fakes sent emails.
-- Newsletter unsubscribing strictly requires a valid per-subscriber token.
+- `development_preview` email mode is strictly blocked in production from both env and CMS settings.
+- Public bootstrap endpoints (`/api/public/bootstrap` normal & maintenance, `/api/admin/public-preview`) serialize only an explicit public settings allowlist (`serializePublicSiteSettings`), excluding private communication settings, admin destinations, credentials, and tokens.
+- Newsletter confirmation links expire (default 48h, configurable 1–168h) and are single-use (`confirmation_token` cleared upon verification).
+- Newsletter unsubscribing strictly requires a valid per-subscriber token (`400` for email-only, `404` for invalid token).
 - Maintenance Mode serves HTTP `503 Service Unavailable`, `Retry-After`, and `Cache-Control: no-store, no-cache, must-revalidate` on public HTML and `/api/public/*` while leaving `/admin`, `/api/admin/*`, and `/api/public/maintenance-status` accessible.

@@ -40,11 +40,11 @@ import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } fro
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './src/server/phase2AdminHandlers';
 import { handlePhase3AdminRoute } from './src/server/phase3AdminHandlers';
 import {
-  generateSecureToken,
   handlePublicContactSubmission,
+  handlePublicNewsletterSubscription,
 } from './src/server/communicationService';
 import { CommunicationRepository, createSqliteSqlDb } from './src/server/db/communicationRepo';
-import { mergeCommunicationSettings } from './src/shared/communication';
+import { mergeCommunicationSettings, serializePublicSiteSettings } from './src/shared/communication';
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
 import {
@@ -269,11 +269,7 @@ async function startServer() {
           serverNowIso: new Date().toISOString(),
           turnstileSiteKey,
           homeLayout: { ...DEFAULT_HOME_LAYOUT, blocks: [] },
-          settings: {
-            ...settings,
-            integrations: undefined,
-            maintenance: settings.maintenance ? { ...settings.maintenance, history: [] } : undefined,
-          },
+          settings: serializePublicSiteSettings(settings, { maintenanceMinimal: true }),
           announcements: [],
           articles: [],
           videos: [],
@@ -306,18 +302,7 @@ async function startServer() {
         serverNowIso: new Date().toISOString(),
         turnstileSiteKey,
         homeLayout: activeLayout,
-        settings: {
-          ...settings,
-          integrations: undefined,
-          templateDraft: undefined,
-          templateHistory: undefined,
-          maintenance: settings.maintenance
-            ? {
-                ...settings.maintenance,
-                history: [],
-              }
-            : undefined,
-        },
+        settings: serializePublicSiteSettings(settings),
         announcements,
         articles,
         videos,
@@ -587,6 +572,10 @@ async function startServer() {
         OFFICIAL_EMAIL_FROM: config.officialEmailFrom,
         ADMIN_NOTIFICATION_EMAIL: config.adminNotificationEmail,
         EMAIL_REPLY_TO: config.emailReplyTo,
+        EXTERNAL_EMAIL_API_KEY: process.env.EXTERNAL_EMAIL_API_KEY,
+        EMAIL_PROVIDER_API_KEY: process.env.EMAIL_PROVIDER_API_KEY,
+        EXTERNAL_EMAIL_ENDPOINT: process.env.EXTERNAL_EMAIL_ENDPOINT,
+        NEWSLETTER_PROVIDER_API_KEY: process.env.NEWSLETTER_PROVIDER_API_KEY,
       },
       clientIpKey: ip,
       body,
@@ -599,54 +588,38 @@ async function startServer() {
     if (!checkRateLimit(`newsletter:${ip}`, 10, 60_000)) {
       return res.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
     }
-    const { email, name, groupName, turnstileToken } = req.body as Record<string, string>;
+    const body = (req.body || {}) as Record<string, unknown>;
     const turnstile = await verifyTurnstileToken({
       siteKey: process.env.TURNSTILE_SITE_KEY,
       secretKey: process.env.TURNSTILE_SECRET_KEY,
-      token: turnstileToken,
+      token: String(body.turnstileToken || ''),
       remoteIp: ip,
       expectedAction: 'newsletter',
       allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
     });
     if (!turnstile.ok) return res.status(turnstile.status || 403).json({ error: turnstile.error });
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
-    }
-    const settings = await repo.getSiteSettings();
-    const comm = mergeCommunicationSettings(settings.communication);
     const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
-    const result = await commRepo.subscribeDoubleOptIn({
-      email,
-      name: name?.trim(),
-      groupName: groupName || 'General',
-      source: 'website_form',
-      requireDoubleOptIn: comm.newsletterDoubleOptIn,
-      confirmationToken: generateSecureToken(24),
-      unsubscribeToken: generateSecureToken(24),
+    const result = await handlePublicNewsletterSubscription({
+      commRepo,
+      repo,
+      env: {
+        isProduction: IS_PROD,
+        EMAIL_PROVIDER: config.emailProvider,
+        EMAIL_SENDING_MODE: config.emailSendingMode,
+        CONTACT_RECIPIENT_EMAIL: config.contactRecipientEmail,
+        AUTOMATED_EMAIL_FROM: config.automatedSenderEmail,
+        OFFICIAL_EMAIL_FROM: config.officialEmailFrom,
+        ADMIN_NOTIFICATION_EMAIL: config.adminNotificationEmail,
+        EMAIL_REPLY_TO: config.emailReplyTo,
+        EXTERNAL_EMAIL_API_KEY: process.env.EXTERNAL_EMAIL_API_KEY,
+        EMAIL_PROVIDER_API_KEY: process.env.EMAIL_PROVIDER_API_KEY,
+        EXTERNAL_EMAIL_ENDPOINT: process.env.EXTERNAL_EMAIL_ENDPOINT,
+        NEWSLETTER_PROVIDER_API_KEY: process.env.NEWSLETTER_PROVIDER_API_KEY,
+      },
+      body,
     });
-    if (result.status === 'duplicate') {
-      return res.json({ status: 'duplicate', message: 'You are already subscribed to updates.' });
-    }
-    await commRepo.createAdminNotification({
-      category: 'newsletter_subscriber',
-      severity: 'info',
-      title: 'New newsletter subscriber',
-      message: `${result.subscriber.email} (${result.subscriber.status})`,
-      entityType: 'subscriber',
-      entityId: result.subscriber.id,
-      targetModule: 'newsletter',
-      targetTab: result.subscriber.status === 'pending' ? 'pending' : 'active',
-      dedupeKey: `nl-sub-${result.subscriber.id}-${result.status}`,
-    });
-    res.status(201).json({
-      status: 'created',
-      subscriptionStatus: result.subscriber.status,
-      message:
-        result.subscriber.status === 'pending'
-          ? 'Thank you! Your subscription request has been recorded as pending confirmation.'
-          : 'Thank you for subscribing! Your consent has been recorded.',
-    });
+    res.status(result.status).json(result.body);
   });
 
   app.post('/api/public/newsletter/confirm', async (req, res) => {
@@ -654,12 +627,24 @@ async function startServer() {
     if (!token || token.length < 12) {
       return res.status(400).json({ error: 'A valid confirmation token is required.' });
     }
+    const settings = await repo.getSiteSettings();
+    const comm = mergeCommunicationSettings(settings.communication);
     const commRepo = new CommunicationRepository(createSqliteSqlDb(repo.getRawDb()));
-    const confirmed = await commRepo.confirmSubscriberByToken(token);
-    if (!confirmed) {
-      return res.status(404).json({ error: 'Invalid or expired confirmation link.' });
+    const result = await commRepo.confirmSubscriberByTokenDetailed(
+      token,
+      new Date().toISOString(),
+      comm.newsletterConfirmationExpiryHours || 48
+    );
+    if (!result.ok || !result.subscriber) {
+      if (result.reason === 'expired') {
+        return res.status(410).json({
+          error: 'This confirmation link has expired. Please request a fresh confirmation link from the newsletter signup form.',
+          expired: true,
+        });
+      }
+      return res.status(404).json({ error: 'Invalid or already-used confirmation link.' });
     }
-    res.json({ ok: true, status: confirmed.status, message: 'Your newsletter subscription is now confirmed!' });
+    res.json({ ok: true, status: result.subscriber.status, message: 'Your newsletter subscription is now confirmed!' });
   });
 
   app.post('/api/public/newsletter/unsubscribe', async (req, res) => {
@@ -959,6 +944,10 @@ async function startServer() {
         OFFICIAL_EMAIL_FROM: config.officialEmailFrom,
         ADMIN_NOTIFICATION_EMAIL: config.adminNotificationEmail,
         EMAIL_REPLY_TO: config.emailReplyTo,
+        EXTERNAL_EMAIL_API_KEY: process.env.EXTERNAL_EMAIL_API_KEY,
+        EMAIL_PROVIDER_API_KEY: process.env.EMAIL_PROVIDER_API_KEY,
+        EXTERNAL_EMAIL_ENDPOINT: process.env.EXTERNAL_EMAIL_ENDPOINT,
+        NEWSLETTER_PROVIDER_API_KEY: process.env.NEWSLETTER_PROVIDER_API_KEY,
       },
       user: actorUser,
       readJson: async <T>() => (req.body || {}) as T,
@@ -1968,7 +1957,7 @@ async function startServer() {
       previewEnabled: ALLOW_PREVIEW_ADMIN,
       serverNowIso: new Date().toISOString(),
       homeLayout,
-      settings,
+      settings: serializePublicSiteSettings(settings),
       announcements,
       articles,
       videos,

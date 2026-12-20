@@ -70,16 +70,20 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
     setConfirmTest(false);
     setSendingTest(true);
     try {
-      const res = await client.sendTestEmail('admin_contact_alert', true);
+      const res = await client.sendTestEmail('admin_contact_notification', true);
+      if (res.providerStatus) setStatus(res.providerStatus);
       if (res.ok) {
         setToast({
           type: 'ok',
           text: res.isPreview
-            ? 'Test notification recorded in Development Preview (NO REAL EMAIL SENT).'
-            : 'Test notification accepted by email provider.',
+            ? `Test email recorded in Development Preview (${res.emailStatus || 'preview_only'}) — NO REAL EMAIL SENT.`
+            : `Test administrator email accepted by provider (${res.emailStatus || 'accepted'}).`,
         });
       } else {
-        setToast({ type: 'err', text: res.error || 'Email provider did not accept test email.' });
+        setToast({
+          type: 'err',
+          text: `${res.error || 'Email provider did not accept test email.'}${res.emailStatus ? ` [${res.emailStatus}]` : ''}`,
+        });
       }
     } catch (e) {
       setToast({ type: 'err', text: (e as Error).message });
@@ -108,7 +112,7 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
               className={CMS_BTN_PRIMARY}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{sendingTest ? 'Sending...' : 'Test Admin Notification'}</span>
+              <span>{sendingTest ? 'Sending...' : 'Test Administrator Email'}</span>
             </button>
           </div>
         }
@@ -118,6 +122,14 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>PREVIEW ONLY — NO REAL EMAIL SENT in local development preview.</span>
+            </div>
+          )}
+          {status?.configError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200 flex items-start gap-2 font-medium">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                <strong>Configuration warning:</strong> {status.configError}
+              </span>
             </div>
           )}
 
@@ -153,6 +165,14 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
             <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661]">
               <div className="text-slate-500 text-[11px]">Effective Sending Mode</div>
               <div className="font-bold mt-0.5">{status?.statusLabel || 'Disabled'}</div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5 font-mono">
+                {status?.sendingMode || 'disabled'}
+              </div>
+              {status?.controlledBy && (
+                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                  Controlled by: <strong className="text-slate-700 dark:text-slate-200">{status.controlledBy}</strong>
+                </div>
+              )}
             </div>
             <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661]">
               <div className="text-slate-500 text-[11px]">Cloudflare send_email Binding</div>
@@ -160,17 +180,26 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
                 {status?.cfEmailBindingPresent ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                 <span>{status?.cfEmailBindingPresent ? 'Bound (EMAIL)' : 'Not Bound'}</span>
               </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                Env provider: <code className="font-mono">{status?.envProvider || '(unset)'}</code>
+              </div>
             </div>
             <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661]">
               <div className="text-slate-500 text-[11px]">External Transactional API</div>
               <div className="font-bold mt-0.5">
                 {status?.externalProviderConfigured ? 'Secret Configured' : 'Not Configured'}
               </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                Env mode: <code className="font-mono">{status?.envSendingMode || '(unset)'}</code>
+              </div>
             </div>
             <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661]">
               <div className="text-slate-500 text-[11px]">Bulk Newsletter Provider</div>
               <div className="font-bold mt-0.5">
                 {settings?.newsletterBulkProviderConfigured ? 'Configured' : 'Not Configured'}
+              </div>
+              <div className="text-[10.5px] text-slate-500 mt-0.5">
+                Admin dest: {status?.adminDestinationConfigured ? 'Configured' : 'Not set'}
               </div>
             </div>
           </div>
@@ -247,18 +276,18 @@ export function EmailIntegrationsSection({ client }: { client: AdminClient }) {
       {confirmTest && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] p-5 space-y-4">
-            <h3 className="font-display font-bold text-base">Send Test Admin Notification?</h3>
+            <h3 className="font-display font-bold text-base">Send Test Administrator Email?</h3>
             <p className="text-xs text-slate-600 dark:text-slate-300">
               {status?.isDevelopmentPreview
                 ? 'Development Preview mode is active — this will record a simulated preview log without sending any real email.'
-                : 'This will queue a test email to the configured admin notification destination using the current server provider.'}
+                : 'This will send a single test administrator email using the active server email provider to the configured ADMIN_NOTIFICATION_EMAIL destination.'}
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setConfirmTest(false)} className={CMS_BTN_SECONDARY}>
                 Cancel
               </button>
               <button type="button" onClick={handleSendTest} className={CMS_BTN_PRIMARY}>
-                Send Test
+                Send Test Email
               </button>
             </div>
           </div>

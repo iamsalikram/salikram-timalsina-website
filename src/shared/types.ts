@@ -394,7 +394,7 @@ export interface SubscriberRecord {
   unsubscribeToken?: string | null;
   confirmedAt?: string | null;
   unsubscribedAt?: string | null;
-  consentHistory?: Array<{ event: string; at: string; source?: string }>;
+  consentHistory?: Array<{ event: string; at: string; source?: string; expiresAt?: string }>;
   createdAt: string;
 }
 

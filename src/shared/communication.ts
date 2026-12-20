@@ -180,6 +180,7 @@ export interface CommunicationSettings {
   defaultReplyTo: string;
   verifiedAdminOnlyDestinations: string[];
   newsletterDoubleOptIn: boolean;
+  newsletterConfirmationExpiryHours: number;
   newsletterBulkProviderConfigured: boolean;
   newsletterSendingEnabled: boolean;
   inboundWorkerDocumented: boolean;
@@ -306,6 +307,10 @@ export interface EmailProviderStatusInfo {
   officialIdentity: EmailIdentity;
   automatedIdentity: EmailIdentity;
   replyTo: string;
+  controlledBy: 'environment' | 'cms_restriction' | 'production_guard' | 'contradictory_config' | 'default';
+  configError?: string | null;
+  envProvider?: string | null;
+  envSendingMode?: string | null;
   lastCheckedAt: string;
   message: string;
   freePlanNote: string;
@@ -337,6 +342,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
   defaultReplyTo: OFFICIAL_EMAIL_IDENTITY.email,
   verifiedAdminOnlyDestinations: [],
   newsletterDoubleOptIn: true,
+  newsletterConfirmationExpiryHours: 48,
   newsletterBulkProviderConfigured: false,
   newsletterSendingEnabled: false,
   inboundWorkerDocumented: true,
@@ -629,12 +635,28 @@ Open Administration Console to reply: {{admin_message_url}}`,
     key: 'newsletter_confirmation',
     name: 'Newsletter Subscription Confirmation',
     category: 'newsletter',
-    subject: 'Confirm your subscription to Salikram Timalsina',
-    htmlBody: `<p>Hello {{visitor_name}},</p>
-<p>Please confirm your email subscription to receive new articles, photography, videos, and resources from {{website_name}}.</p>
-<p style="margin:20px 0;"><a href="{{confirm_url}}" style="display:inline-block;padding:11px 20px;background:#0667FD;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:600;">Confirm Subscription</a></p>
-<p style="font-size:12px;color:#64748B;">If you did not request this subscription, you can safely ignore this email.</p>`,
-    textBody: `Hello {{visitor_name}},\n\nPlease confirm your subscription by visiting:\n{{confirm_url}}\n\nIf you did not request this subscription, you can safely ignore this email.`,
+    subject: 'Confirm Your Newsletter Subscription',
+    htmlBody: `<p>Hello,</p>
+<p>Thank you for subscribing to the official website of Salikram Timalsina.</p>
+<p>Please confirm your email address to receive new articles, videos, photographs, documents and updates.</p>
+<p style="margin:22px 0;"><a href="{{confirm_url}}" style="display:inline-block;padding:11px 22px;background:#0667FD;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:600;">Confirm My Subscription</a></p>
+<p style="font-size:12px;color:#64748B;">If you did not request this subscription, you can ignore this email.</p>
+<p style="margin-top:20px;">Warm regards,<br/><strong>Salikram Timalsina</strong><br/><a href="{{website_url}}" style="color:#0667FD;">{{website_url}}</a></p>`,
+    textBody: `Hello,
+
+Thank you for subscribing to the official website of Salikram Timalsina.
+
+Please confirm your email address to receive new articles, videos, photographs, documents and updates.
+
+Confirm My Subscription:
+{{confirm_url}}
+
+If you did not request this subscription, you can ignore this email.
+
+Warm regards,
+Salikram Timalsina
+
+{{website_url}}`,
     enabled: true,
     updatedAt: '2026-12-19T00:00:00.000Z',
   },
@@ -809,7 +831,11 @@ export interface TemplateRenderVariables {
   admin_message_url?: string;
   reply_body?: string;
   confirm_url?: string;
+  confirmation_url?: string;
   unsubscribe_url?: string;
+  subscriber_name?: string;
+  subscriber_email?: string;
+  expiry_hours?: string;
   campaign_body?: string;
 }
 
@@ -978,6 +1004,10 @@ export function mergeCommunicationSettings(raw?: Partial<CommunicationSettings> 
     verifiedAdminOnlyDestinations: Array.isArray(raw?.verifiedAdminOnlyDestinations)
       ? raw.verifiedAdminOnlyDestinations.map((x) => String(x).trim().toLowerCase()).filter((x) => EMAIL_REGEX.test(x))
       : [],
+    newsletterConfirmationExpiryHours: Math.max(
+      1,
+      Math.min(168, Number(raw?.newsletterConfirmationExpiryHours) || DEFAULT_COMMUNICATION_SETTINGS.newsletterConfirmationExpiryHours)
+    ),
     signatureTemplates:
       Array.isArray(raw?.signatureTemplates) && raw.signatureTemplates.length > 0
         ? raw.signatureTemplates
@@ -1020,3 +1050,77 @@ export function safeHtmlToPlainText(html: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+// Explicit allowlist serializer for public API bootstrap & public previews.
+// Guarantees private communication config, admin destinations, provider credentials,
+// internal templates, logs, automation rules, and tokens are NEVER leaked publicly.
+export function serializePublicSiteSettings(
+  settings: import('./types').SiteSettings,
+  opts?: { maintenanceMinimal?: boolean }
+): Record<string, unknown> {
+  const tickerConfig = mergeTickerSettings(settings.tickerConfig, settings.tickerSpeedSeconds);
+  const popupConfig = mergePopupConfig(settings.popupConfig);
+  const safeMaintenance = settings.maintenance
+    ? {
+        enabled: Boolean(settings.maintenance.enabled),
+        mode: settings.maintenance.mode,
+        scope: settings.maintenance.scope || 'full',
+        partialPaths: Array.isArray(settings.maintenance.partialPaths) ? settings.maintenance.partialPaths : [],
+        templateStyle: settings.maintenance.templateStyle || 'professional',
+        status: settings.maintenance.status,
+        startDate: settings.maintenance.startDate,
+        startTime: settings.maintenance.startTime,
+        endDate: settings.maintenance.endDate,
+        endTime: settings.maintenance.endTime,
+        startsAtIso: settings.maintenance.startsAtIso || null,
+        endsAtIso: settings.maintenance.endsAtIso || null,
+        autoRestore: Boolean(settings.maintenance.autoRestore),
+        heading: settings.maintenance.heading,
+        description: settings.maintenance.description,
+        customLogoUrl: settings.maintenance.customLogoUrl,
+        backgroundColor: settings.maintenance.backgroundColor,
+        backgroundImageUrl: settings.maintenance.backgroundImageUrl,
+        showCountdown: Boolean(settings.maintenance.showCountdown),
+        expectedReturnText: settings.maintenance.expectedReturnText,
+        contactEmail: settings.maintenance.contactEmail || OFFICIAL_EMAIL_IDENTITY.email,
+        showSocialLinks: Boolean(settings.maintenance.showSocialLinks),
+        lastCompletedAt: settings.maintenance.lastCompletedAt || null,
+        history: [],
+      }
+    : undefined;
+
+  const base: Record<string, unknown> = {
+    siteName: settings.siteName,
+    tagline: settings.tagline,
+    bio: settings.bio,
+    domain: settings.domain,
+    contactEmail: OFFICIAL_EMAIL_IDENTITY.email,
+    automatedEmail: AUTOMATED_EMAIL_IDENTITY.email,
+    location: settings.location,
+    timezone: settings.timezone,
+    dateFormat: settings.dateFormat,
+    defaultTheme: settings.defaultTheme,
+    maintenanceMode: Boolean(settings.maintenanceMode),
+    maintenance: safeMaintenance,
+    demoAdPlaceholders: Boolean(settings.demoAdPlaceholders),
+    showTicker: Boolean(settings.showTicker),
+    tickerSpeedSeconds: tickerConfig.speedSeconds,
+    tickerConfig,
+    popupConfig,
+    primaryColor: settings.primaryColor,
+    accentColor: settings.accentColor,
+    footerCopyright: settings.footerCopyright,
+    footerCredit: settings.footerCredit,
+    footerQuickLinks: settings.footerQuickLinks,
+    footerInfoLinks: settings.footerInfoLinks,
+    navigation: settings.navigation,
+    socialLinks: settings.socialLinks,
+    contactFaqs: opts?.maintenanceMinimal ? [] : settings.contactFaqs,
+    sidebarConfig: opts?.maintenanceMinimal ? undefined : settings.sidebarConfig,
+    templateDesign: settings.templateDesign,
+    adsConfig: opts?.maintenanceMinimal ? undefined : settings.adsConfig,
+  };
+
+  return base;
+}
+

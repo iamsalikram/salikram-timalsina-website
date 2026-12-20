@@ -59,6 +59,7 @@ export interface EmailRuntimeEnv {
   ADMIN_NOTIFICATION_EMAIL?: string;
   EMAIL_REPLY_TO?: string;
   EXTERNAL_EMAIL_API_KEY?: string;
+  EMAIL_PROVIDER_API_KEY?: string;
   EXTERNAL_EMAIL_ENDPOINT?: string;
   NEWSLETTER_PROVIDER_API_KEY?: string;
   isProduction?: boolean;
@@ -257,13 +258,16 @@ export class CloudflareEmailProvider implements EmailProvider {
       };
     }
 
-    if (!this.supportsArbitraryRecipients && this.allowedDestinations.size > 0 && !this.allowedDestinations.has(validTo)) {
+    if (!this.supportsArbitraryRecipients && !this.allowedDestinations.has(validTo)) {
       return {
         ok: false,
         providerName: 'cloudflare_email',
         status: 'blocked_by_config',
-        failureCode: 'RECIPIENT_NOT_VERIFIED',
-        errorMessage: 'Sending mode restricts delivery to verified administrator destinations only.',
+        failureCode: this.allowedDestinations.size === 0 ? 'ADMIN_DESTINATION_MISSING' : 'RECIPIENT_NOT_VERIFIED',
+        errorMessage:
+          this.allowedDestinations.size === 0
+            ? 'No verified administrator destination email is configured in ADMIN_NOTIFICATION_EMAIL.'
+            : 'Sending mode restricts delivery to verified administrator destinations only.',
         retryEligible: false,
         isPreview: false,
       };
@@ -278,20 +282,37 @@ export class CloudflareEmailProvider implements EmailProvider {
       if (this.messageFactory) {
         msgObject = this.messageFactory(validFrom, validTo, rawMime);
       } else {
+        // Dynamically import native cloudflare:email strictly inside Cloudflare Workers runtime.
+        // Never fall back to a plain JS object pretending to be an EmailMessage.
+        const modName = 'cloudflare:email';
+        let cfEmail: { EmailMessage?: new (from: string, to: string, raw: string) => unknown } | null = null;
         try {
-          // Dynamically import native cloudflare:email only inside Cloudflare Workers runtime
-          const modName = 'cloudflare:email';
-          const cfEmail = (await import(/* @vite-ignore */ modName)) as {
+          cfEmail = (await import(/* @vite-ignore */ modName)) as {
             EmailMessage?: new (from: string, to: string, raw: string) => unknown;
           };
-          if (cfEmail?.EmailMessage) {
-            msgObject = new cfEmail.EmailMessage(validFrom, validTo, rawMime);
-          } else {
-            msgObject = { from: validFrom, to: validTo, raw: rawMime };
-          }
-        } catch {
-          msgObject = { from: validFrom, to: validTo, raw: rawMime };
+        } catch (impErr) {
+          return {
+            ok: false,
+            providerName: 'cloudflare_email',
+            status: 'blocked_by_config',
+            failureCode: 'NATIVE_EMAIL_MODULE_UNAVAILABLE',
+            errorMessage: `Native cloudflare:email module is unavailable in this runtime (${(impErr as Error)?.message || 'import failed'}).`,
+            retryEligible: false,
+            isPreview: false,
+          };
         }
+        if (typeof cfEmail?.EmailMessage !== 'function') {
+          return {
+            ok: false,
+            providerName: 'cloudflare_email',
+            status: 'blocked_by_config',
+            failureCode: 'NATIVE_EMAIL_MESSAGE_MISSING',
+            errorMessage: 'Cloudflare runtime does not expose EmailMessage constructor.',
+            retryEligible: false,
+            isPreview: false,
+          };
+        }
+        msgObject = new cfEmail.EmailMessage(validFrom, validTo, rawMime);
       }
 
       const sendResult = await this.binding.send(msgObject);
@@ -428,28 +449,170 @@ export class ExternalTransactionalProvider implements EmailProvider {
   }
 }
 
-export function resolveEffectiveSendingMode(env: EmailRuntimeEnv, comm: CommunicationSettings): EmailSendingMode {
-  const envMode = (env.EMAIL_SENDING_MODE || '').trim().toLowerCase() as EmailSendingMode;
-  const isProd = env.isProduction !== false;
+export interface EffectiveModeResolution {
+  mode: EmailSendingMode;
+  controlledBy: 'environment' | 'cms_restriction' | 'production_guard' | 'contradictory_config' | 'default';
+  configError: string | null;
+}
 
-  // Never allow development_preview in production
-  if (isProd && (comm.sendingMode === 'development_preview' || envMode === 'development_preview')) {
-    return 'disabled';
+const VALID_SENDING_MODES: EmailSendingMode[] = [
+  'disabled',
+  'development_preview',
+  'verified_admin_only',
+  'transactional_enabled',
+  'external_provider_enabled',
+];
+
+const VALID_ENV_PROVIDERS = new Set([
+  'disabled',
+  'development_preview',
+  'cloudflare_email',
+  'external_transactional',
+]);
+
+const MODE_CAPABILITY_RANK: Record<EmailSendingMode, number> = {
+  disabled: 0,
+  development_preview: 0,
+  verified_admin_only: 1,
+  transactional_enabled: 2,
+  external_provider_enabled: 3,
+};
+
+export function resolveSendingModeDetailed(env: EmailRuntimeEnv, comm: CommunicationSettings): EffectiveModeResolution {
+  const isProd = env.isProduction !== false;
+  const rawEnvMode = (env.EMAIL_SENDING_MODE || '').trim().toLowerCase();
+  const rawEnvProvider = (env.EMAIL_PROVIDER || '').trim().toLowerCase();
+
+  // 1. Explicit disabled in environment ALWAYS disables real delivery (CMS cannot override)
+  if (rawEnvMode === 'disabled' || rawEnvProvider === 'disabled') {
+    return { mode: 'disabled', controlledBy: 'environment', configError: null };
   }
-  const validModes: EmailSendingMode[] = [
-    'disabled',
-    'development_preview',
-    'verified_admin_only',
-    'transactional_enabled',
-    'external_provider_enabled',
-  ];
-  if (envMode && validModes.includes(envMode) && envMode !== 'disabled') {
-    return envMode;
+
+  // 2. Reject unknown/invalid environment values safely
+  if (rawEnvMode && !VALID_SENDING_MODES.includes(rawEnvMode as EmailSendingMode)) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'contradictory_config',
+      configError: `Invalid EMAIL_SENDING_MODE "${rawEnvMode}". Delivery disabled safely.`,
+    };
   }
-  if (comm.sendingMode && validModes.includes(comm.sendingMode)) {
-    return comm.sendingMode;
+  if (rawEnvProvider && !VALID_ENV_PROVIDERS.has(rawEnvProvider)) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'contradictory_config',
+      configError: `Invalid EMAIL_PROVIDER "${rawEnvProvider}". Delivery disabled safely.`,
+    };
   }
-  return isProd ? 'disabled' : 'development_preview';
+
+  // 3. Never allow development_preview in production
+  if (isProd && (rawEnvMode === 'development_preview' || rawEnvProvider === 'development_preview')) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'production_guard',
+      configError: 'development_preview is strictly blocked in production.',
+    };
+  }
+
+  // 4. Reject contradictory EMAIL_PROVIDER vs EMAIL_SENDING_MODE combinations
+  if (rawEnvProvider === 'cloudflare_email' && rawEnvMode === 'external_provider_enabled') {
+    return {
+      mode: 'disabled',
+      controlledBy: 'contradictory_config',
+      configError: 'Contradictory config: EMAIL_PROVIDER=cloudflare_email cannot use EMAIL_SENDING_MODE=external_provider_enabled.',
+    };
+  }
+  if (
+    rawEnvProvider === 'external_transactional' &&
+    (rawEnvMode === 'verified_admin_only' || rawEnvMode === 'transactional_enabled')
+  ) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'contradictory_config',
+      configError: `Contradictory config: EMAIL_PROVIDER=external_transactional cannot use EMAIL_SENDING_MODE=${rawEnvMode}.`,
+    };
+  }
+  if (
+    rawEnvProvider === 'development_preview' &&
+    rawEnvMode &&
+    rawEnvMode !== 'development_preview'
+  ) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'contradictory_config',
+      configError: `Contradictory config: EMAIL_PROVIDER=development_preview cannot use EMAIL_SENDING_MODE=${rawEnvMode}.`,
+    };
+  }
+
+  // 5. Establish environment-authorised ceiling
+  let envCeiling: EmailSendingMode;
+  let hasExplicitEnv = false;
+  if (rawEnvMode) {
+    envCeiling = rawEnvMode as EmailSendingMode;
+    hasExplicitEnv = true;
+  } else if (rawEnvProvider === 'external_transactional') {
+    envCeiling = 'external_provider_enabled';
+    hasExplicitEnv = true;
+  } else if (rawEnvProvider === 'cloudflare_email') {
+    envCeiling = 'verified_admin_only';
+    hasExplicitEnv = true;
+  } else if (rawEnvProvider === 'development_preview') {
+    envCeiling = isProd ? 'disabled' : 'development_preview';
+    hasExplicitEnv = true;
+  } else {
+    envCeiling = isProd ? 'disabled' : 'development_preview';
+  }
+
+  // 6. CMS setting may ONLY restrict or pause delivery — NEVER expand beyond env ceiling
+  const rawCmsMode = (comm.sendingMode || '').trim().toLowerCase() as EmailSendingMode;
+  if (!VALID_SENDING_MODES.includes(rawCmsMode)) {
+    return {
+      mode: 'disabled',
+      controlledBy: 'cms_restriction',
+      configError: `Invalid CMS sendingMode "${rawCmsMode}". Delivery disabled safely.`,
+    };
+  }
+
+  if (rawCmsMode === 'disabled') {
+    // Allow explicit pause from Administration Console
+    // When no env setting is set in non-prod dev, keep default preview unless user explicitly disabled
+    return {
+      mode: 'disabled',
+      controlledBy: hasExplicitEnv ? 'cms_restriction' : 'default',
+      configError: null,
+    };
+  }
+
+  if (envCeiling === 'development_preview') {
+    return { mode: 'development_preview', controlledBy: hasExplicitEnv ? 'environment' : 'default', configError: null };
+  }
+
+  if (isProd && rawCmsMode === 'development_preview') {
+    return {
+      mode: 'disabled',
+      controlledBy: 'production_guard',
+      configError: 'CMS sendingMode cannot enable development_preview in production.',
+    };
+  }
+
+  // CMS can downgrade transactional_enabled -> verified_admin_only (same Cloudflare provider),
+  // but cannot upgrade verified_admin_only -> transactional_enabled or switch to external provider.
+  if (
+    envCeiling === 'transactional_enabled' &&
+    rawCmsMode === 'verified_admin_only'
+  ) {
+    return { mode: 'verified_admin_only', controlledBy: 'cms_restriction', configError: null };
+  }
+
+  // If CMS asks for a higher/different capability than envCeiling, clamp safely to envCeiling
+  if (MODE_CAPABILITY_RANK[rawCmsMode] > MODE_CAPABILITY_RANK[envCeiling]) {
+    return { mode: envCeiling, controlledBy: 'environment', configError: null };
+  }
+
+  return { mode: envCeiling, controlledBy: 'environment', configError: null };
+}
+
+export function resolveEffectiveSendingMode(env: EmailRuntimeEnv, comm: CommunicationSettings): EmailSendingMode {
+  return resolveSendingModeDetailed(env, comm).mode;
 }
 
 export function resolveEmailProvider(
@@ -469,12 +632,16 @@ export function resolveEmailProvider(
   }
   if (mode === 'external_provider_enabled') {
     return new ExternalTransactionalProvider({
-      apiKey: env.EXTERNAL_EMAIL_API_KEY,
+      apiKey: env.EXTERNAL_EMAIL_API_KEY || env.EMAIL_PROVIDER_API_KEY,
       endpoint: env.EXTERNAL_EMAIL_ENDPOINT,
     });
   }
 
-  const verifiedAdminSet = new Set<string>(comm.verifiedAdminOnlyDestinations || []);
+  const verifiedAdminSet = new Set<string>();
+  for (const dest of comm.verifiedAdminOnlyDestinations || []) {
+    const valid = validateEmailAddress(dest);
+    if (valid) verifiedAdminSet.add(valid);
+  }
   const envAdminDest = validateEmailAddress(env.ADMIN_NOTIFICATION_EMAIL);
   if (envAdminDest) verifiedAdminSet.add(envAdminDest);
 
@@ -497,21 +664,29 @@ export function getAdminNotificationDestination(env: EmailRuntimeEnv, comm: Comm
   if (comm.verifiedAdminOnlyDestinations.length > 0) {
     return validateEmailAddress(comm.verifiedAdminOnlyDestinations[0]);
   }
+  const mode = resolveEffectiveSendingMode(env, comm);
+  const rawEnvMode = (env.EMAIL_SENDING_MODE || '').trim().toLowerCase();
+  // In verified_admin_only mode, never fall back blindly to info@ unless explicitly configured
+  if (mode === 'verified_admin_only' || rawEnvMode === 'verified_admin_only') {
+    return null;
+  }
   return validateEmailAddress(env.CONTACT_RECIPIENT_EMAIL || OFFICIAL_EMAIL_IDENTITY.email);
 }
 
 export function getEmailProviderStatus(env: EmailRuntimeEnv, comm: CommunicationSettings): EmailProviderStatusInfo {
   const isProd = env.isProduction !== false;
-  const mode = resolveEffectiveSendingMode(env, comm);
+  const resolved = resolveSendingModeDetailed(env, comm);
+  const mode = resolved.mode;
   const cfBindingPresent = Boolean(env.EMAIL && typeof env.EMAIL.send === 'function');
   const adminDestConfigured = Boolean(validateEmailAddress(env.ADMIN_NOTIFICATION_EMAIL) || comm.verifiedAdminOnlyDestinations.length > 0);
-  const externalConfigured = Boolean(env.EXTERNAL_EMAIL_API_KEY && env.EXTERNAL_EMAIL_ENDPOINT);
+  const apiKeyPresent = Boolean(env.EXTERNAL_EMAIL_API_KEY || env.EMAIL_PROVIDER_API_KEY);
+  const externalConfigured = Boolean(apiKeyPresent && env.EXTERNAL_EMAIL_ENDPOINT);
   const newsletterConfigured = Boolean(env.NEWSLETTER_PROVIDER_API_KEY || comm.newsletterBulkProviderConfigured);
 
   let statusLabel: EmailProviderStatusLabel = 'Disabled';
   let provider: EmailProviderName = 'disabled';
   let supportsArbitraryRecipients = false;
-  let message = 'Outbound email sending is currently disabled. All messages are safely saved in D1.';
+  let message = resolved.configError || 'Outbound email sending is currently disabled. All messages are safely saved in D1.';
 
   if (mode === 'development_preview' && !isProd) {
     statusLabel = 'Development Preview';
@@ -521,10 +696,12 @@ export function getEmailProviderStatus(env: EmailRuntimeEnv, comm: Communication
   } else if (mode === 'verified_admin_only') {
     provider = 'cloudflare_email';
     supportsArbitraryRecipients = false;
-    statusLabel = cfBindingPresent ? 'Administrator Only' : 'Not Configured';
-    message = cfBindingPresent
-      ? 'Cloudflare Email Sending is restricted to verified administrator destinations only. Visitor acknowledgments stay disabled.'
-      : 'Cloudflare EMAIL binding is missing in this environment.';
+    statusLabel = cfBindingPresent && adminDestConfigured ? 'Administrator Only' : 'Not Configured';
+    message = !cfBindingPresent
+      ? 'Cloudflare EMAIL binding is missing in this environment.'
+      : !adminDestConfigured
+        ? 'Add the private ADMIN_NOTIFICATION_EMAIL Worker secret to enable verified administrator alerts.'
+        : 'Cloudflare Email Sending is restricted to verified administrator destinations only. Visitor auto-replies and bulk newsletters remain blocked.';
   } else if (mode === 'transactional_enabled') {
     provider = 'cloudflare_email';
     supportsArbitraryRecipients = cfBindingPresent;
@@ -538,7 +715,7 @@ export function getEmailProviderStatus(env: EmailRuntimeEnv, comm: Communication
     statusLabel = externalConfigured ? 'External Sending Available' : 'Not Configured';
     message = externalConfigured
       ? 'External transactional email provider is configured via server-side secrets.'
-      : 'Add EXTERNAL_EMAIL_API_KEY and EXTERNAL_EMAIL_ENDPOINT Worker secrets to enable external sending.';
+      : 'Add EXTERNAL_EMAIL_API_KEY (or EMAIL_PROVIDER_API_KEY) and EXTERNAL_EMAIL_ENDPOINT Worker secrets to enable external sending.';
   }
 
   return {
@@ -556,6 +733,10 @@ export function getEmailProviderStatus(env: EmailRuntimeEnv, comm: Communication
     officialIdentity: OFFICIAL_EMAIL_IDENTITY,
     automatedIdentity: AUTOMATED_EMAIL_IDENTITY,
     replyTo: env.EMAIL_REPLY_TO || OFFICIAL_EMAIL_IDENTITY.email,
+    controlledBy: resolved.controlledBy,
+    configError: resolved.configError,
+    envProvider: env.EMAIL_PROVIDER?.trim() || null,
+    envSendingMode: env.EMAIL_SENDING_MODE?.trim() || null,
     lastCheckedAt: new Date().toISOString(),
     message,
     freePlanNote:

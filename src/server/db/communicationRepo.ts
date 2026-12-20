@@ -356,7 +356,7 @@ function mapSubscriberRow(r: Record<string, unknown>): SubscriberRecord {
     unsubscribeToken: r.unsubscribe_token ? String(r.unsubscribe_token) : null,
     confirmedAt: r.confirmed_at ? String(r.confirmed_at) : null,
     unsubscribedAt: r.unsubscribed_at ? String(r.unsubscribed_at) : null,
-    consentHistory: parseJsonSafe<Array<{ event: string; at: string; source?: string }>>(r.consent_history_json, []),
+    consentHistory: parseJsonSafe<Array<{ event: string; at: string; source?: string; expiresAt?: string }>>(r.consent_history_json, []),
     createdAt: String(r.created_at || ''),
   };
 }
@@ -1132,9 +1132,19 @@ export class CommunicationRepository {
     requireDoubleOptIn: boolean;
     confirmationToken: string;
     unsubscribeToken: string;
+    confirmationExpiresAt?: string;
   }): Promise<{ status: 'created' | 'duplicate' | 'resubscribed'; subscriber: SubscriberRecord }> {
     const email = input.email.trim().toLowerCase();
     const now = new Date().toISOString();
+    const tokenIssuedEvent = input.requireDoubleOptIn
+      ? {
+          event: 'confirmation_token_issued',
+          at: now,
+          source: input.source || 'website_form',
+          ...(input.confirmationExpiresAt ? { expiresAt: input.confirmationExpiresAt } : {}),
+        }
+      : null;
+
     const existingRow = await this.db.first<Record<string, unknown>>(
       'SELECT * FROM newsletter_subscribers WHERE LOWER(email) = LOWER(?)',
       [email]
@@ -1145,32 +1155,50 @@ export class CommunicationRepository {
         return { status: 'duplicate', subscriber: existing };
       }
       // Fresh consent resubscription for unsubscribed user
-      const history = [...(existing.consentHistory || []), { event: 'resubscribed', at: now, source: input.source || 'website_form' }];
+      const history: Array<{ event: string; at: string; source?: string; expiresAt?: string }> = [
+        ...(existing.consentHistory || []),
+        { event: 'resubscribed', at: now, source: input.source || 'website_form' },
+        ...(tokenIssuedEvent ? [tokenIssuedEvent] : []),
+      ];
       const nextStatus = input.requireDoubleOptIn ? 'pending' : 'verified';
+      const nextUnsub = existing.unsubscribeToken || input.unsubscribeToken;
       try {
         await this.db.run(
           `UPDATE newsletter_subscribers SET name = COALESCE(?, name), group_name = ?, status = ?, consent_at = ?, source = ?,
            confirmation_token = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?), unsubscribed_at = NULL, consent_history_json = ?
            WHERE id = ?`,
-          [input.name || null, input.groupName || existing.groupName, nextStatus, now, input.source || 'website_form', input.confirmationToken, input.unsubscribeToken, JSON.stringify(history), existing.id]
+          [input.name || null, input.groupName || existing.groupName, nextStatus, now, input.source || 'website_form', input.requireDoubleOptIn ? input.confirmationToken : null, input.unsubscribeToken, JSON.stringify(history), existing.id]
         );
       } catch {
         await this.db.run('UPDATE newsletter_subscribers SET status = ?, consent_at = ? WHERE id = ?', [nextStatus, now, existing.id]);
       }
       return {
         status: 'resubscribed',
-        subscriber: { ...existing, status: nextStatus, consentAt: now, confirmationToken: input.confirmationToken, unsubscribeToken: existing.unsubscribeToken || input.unsubscribeToken, consentHistory: history },
+        subscriber: {
+          ...existing,
+          name: input.name || existing.name,
+          groupName: input.groupName || existing.groupName,
+          status: nextStatus,
+          consentAt: now,
+          confirmationToken: input.requireDoubleOptIn ? input.confirmationToken : null,
+          unsubscribeToken: nextUnsub,
+          unsubscribedAt: null,
+          consentHistory: history,
+        },
       };
     }
 
     const id = `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const status = input.requireDoubleOptIn ? 'pending' : 'verified';
-    const history = [{ event: input.requireDoubleOptIn ? 'requested_opt_in' : 'subscribed', at: now, source: input.source || 'website_form' }];
+    const history: Array<{ event: string; at: string; source?: string; expiresAt?: string }> = [
+      { event: input.requireDoubleOptIn ? 'requested_opt_in' : 'subscribed', at: now, source: input.source || 'website_form' },
+      ...(tokenIssuedEvent ? [tokenIssuedEvent] : []),
+    ];
     try {
       await this.db.run(
         `INSERT INTO newsletter_subscribers (id, email, name, group_name, status, consent_at, source, confirmation_token, unsubscribe_token, confirmed_at, consent_history_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, email, input.name || null, input.groupName || 'General', status, now, input.source || 'website_form', input.confirmationToken, input.unsubscribeToken, input.requireDoubleOptIn ? null : now, JSON.stringify(history), now]
+        [id, email, input.name || null, input.groupName || 'General', status, now, input.source || 'website_form', input.requireDoubleOptIn ? input.confirmationToken : null, input.unsubscribeToken, input.requireDoubleOptIn ? null : now, JSON.stringify(history), now]
       );
     } catch {
       await this.db.run(
@@ -1188,7 +1216,7 @@ export class CommunicationRepository {
         status,
         consentAt: now,
         source: input.source || 'website_form',
-        confirmationToken: input.confirmationToken,
+        confirmationToken: input.requireDoubleOptIn ? input.confirmationToken : null,
         unsubscribeToken: input.unsubscribeToken,
         confirmedAt: input.requireDoubleOptIn ? null : now,
         consentHistory: history,
@@ -1197,25 +1225,107 @@ export class CommunicationRepository {
     };
   }
 
-  async confirmSubscriberByToken(token: string): Promise<SubscriberRecord | null> {
-    if (!token || token.length < 12) return null;
+  async getSubscriberById(id: string): Promise<SubscriberRecord | null> {
+    try {
+      const row = await this.db.first<Record<string, unknown>>(
+        'SELECT * FROM newsletter_subscribers WHERE id = ?',
+        [id]
+      );
+      return row ? mapSubscriberRow(row) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async issueNewConfirmationToken(
+    id: string,
+    confirmationToken: string,
+    expiresAtIso: string,
+    unsubscribeTokenFallback?: string,
+    source = 'resend_request'
+  ): Promise<SubscriberRecord | null> {
+    try {
+      const row = await this.db.first<Record<string, unknown>>(
+        'SELECT * FROM newsletter_subscribers WHERE id = ?',
+        [id]
+      );
+      if (!row) return null;
+      const sub = mapSubscriberRow(row);
+      const now = new Date().toISOString();
+      const nextUnsub = sub.unsubscribeToken || unsubscribeTokenFallback || null;
+      const history: Array<{ event: string; at: string; source?: string; expiresAt?: string }> = [
+        ...(sub.consentHistory || []),
+        { event: 'confirmation_token_issued', at: now, source, expiresAt: expiresAtIso },
+      ];
+      await this.db.run(
+        `UPDATE newsletter_subscribers SET confirmation_token = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?), consent_history_json = ? WHERE id = ?`,
+        [confirmationToken, nextUnsub, JSON.stringify(history), id]
+      );
+      return {
+        ...sub,
+        confirmationToken,
+        unsubscribeToken: nextUnsub,
+        consentHistory: history,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async confirmSubscriberByTokenDetailed(
+    token: string,
+    nowIso?: string,
+    defaultExpiryHours = 48
+  ): Promise<{ ok: boolean; reason?: 'invalid' | 'expired'; subscriber?: SubscriberRecord }> {
+    if (!token || token.length < 12) return { ok: false, reason: 'invalid' };
     try {
       const row = await this.db.first<Record<string, unknown>>(
         'SELECT * FROM newsletter_subscribers WHERE confirmation_token = ?',
         [token]
       );
-      if (!row) return null;
+      if (!row) return { ok: false, reason: 'invalid' };
       const sub = mapSubscriberRow(row);
-      const now = new Date().toISOString();
-      const history = [...(sub.consentHistory || []), { event: 'double_opt_in_confirmed', at: now }];
-      await this.db.run(
-        `UPDATE newsletter_subscribers SET status = 'verified', confirmed_at = ?, confirmation_token = NULL, consent_history_json = ? WHERE id = ?`,
-        [now, JSON.stringify(history), sub.id]
+      const nowMs = nowIso ? Date.parse(nowIso) : Date.now();
+      const now = Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : new Date().toISOString();
+
+      // Determine expiry from latest confirmation_token_issued event, or fallback to consentAt + defaultExpiryHours
+      const history = sub.consentHistory || [];
+      const latestIssued = [...history].reverse().find((h) => h.event === 'confirmation_token_issued' && h.expiresAt);
+      const expiryMs = latestIssued?.expiresAt
+        ? Date.parse(latestIssued.expiresAt)
+        : Number.isFinite(Date.parse(sub.consentAt))
+          ? Date.parse(sub.consentAt) + Math.max(1, defaultExpiryHours) * 3_600_000
+          : NaN;
+
+      if (Number.isFinite(expiryMs) && Number.isFinite(nowMs) && nowMs > expiryMs) {
+        return { ok: false, reason: 'expired', subscriber: sub };
+      }
+
+      // Single-use confirmation: clear token and mark verified only once
+      const nextHistory: Array<{ event: string; at: string; source?: string; expiresAt?: string }> = [
+        ...history,
+        { event: 'double_opt_in_confirmed', at: now },
+      ];
+      const upd = await this.db.run(
+        `UPDATE newsletter_subscribers SET status = 'verified', confirmed_at = ?, confirmation_token = NULL, consent_history_json = ?
+         WHERE id = ? AND confirmation_token = ?`,
+        [now, JSON.stringify(nextHistory), sub.id, token]
       );
-      return { ...sub, status: 'verified', confirmedAt: now, confirmationToken: null, consentHistory: history };
+      if (upd.changes !== undefined && upd.changes === 0) {
+        return { ok: false, reason: 'invalid' };
+      }
+      return {
+        ok: true,
+        subscriber: { ...sub, status: 'verified', confirmedAt: now, confirmationToken: null, consentHistory: nextHistory },
+      };
     } catch {
-      return null;
+      return { ok: false, reason: 'invalid' };
     }
+  }
+
+  async confirmSubscriberByToken(token: string): Promise<SubscriberRecord | null> {
+    const res = await this.confirmSubscriberByTokenDetailed(token);
+    return res.ok ? res.subscriber || null : null;
   }
 
   async unsubscribeByToken(token: string): Promise<SubscriberRecord | null> {

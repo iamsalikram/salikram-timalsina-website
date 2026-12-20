@@ -748,10 +748,16 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         body: '{}',
       }),
     sendTestEmail: (templateKey: string, confirm: boolean) =>
-      req<{ ok: boolean; error?: string; isPreview?: boolean; outbox?: import('../shared/communication').EmailOutboxRecord }>(
-        '/api/admin/email/test',
-        { method: 'POST', body: JSON.stringify({ templateKey, confirm }) }
-      ),
+      req<{
+        ok: boolean;
+        error?: string;
+        isPreview?: boolean;
+        emailStatus?: string;
+        failureCode?: string | null;
+        testedTemplate?: string;
+        outbox?: import('../shared/communication').EmailOutboxRecord;
+        providerStatus?: import('../shared/communication').EmailProviderStatusInfo;
+      }>('/api/admin/email/test', { method: 'POST', body: JSON.stringify({ templateKey, confirm }) }),
     fetchNotifications: (opts?: { category?: string; unread?: boolean; search?: string }) => {
       const qs = new URLSearchParams();
       if (opts?.category) qs.set('category', opts.category);
@@ -802,7 +808,16 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
       }>('/api/admin/announcements/ticker-config', { method: 'PUT', body: JSON.stringify(payload) }),
     listSubscribersExtended: () => req<import('../shared/types').SubscriberRecord[]>('/api/admin/newsletter/subscribers-extended'),
     resendSubscriberConfirmation: (id: string) =>
-      req<{ ok: boolean; note: string }>(`/api/admin/newsletter/subscribers/${encodeURIComponent(id)}/resend-confirm`, {
+      req<{
+        ok: boolean;
+        delivered?: boolean;
+        isPreview?: boolean;
+        emailStatus?: string;
+        subscriberId?: string;
+        status?: string;
+        expiresAt?: string;
+        note: string;
+      }>(`/api/admin/newsletter/subscribers/${encodeURIComponent(id)}/resend-confirm`, {
         method: 'POST',
         body: '{}',
       }),

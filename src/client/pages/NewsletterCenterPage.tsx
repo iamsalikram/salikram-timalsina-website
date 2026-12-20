@@ -229,7 +229,13 @@ export function NewsletterCenterPage({
     setSaving(true);
     try {
       const res = await client.resendSubscriberConfirmation(id);
-      setToast({ type: 'ok', text: res.note || 'Confirmation email queued.' });
+      if (res.delivered) {
+        setToast({ type: 'ok', text: res.note || 'Confirmation email sent.' });
+      } else if (res.isPreview && res.ok) {
+        setToast({ type: 'ok', text: res.note || 'Confirmation email captured in Development Preview (no real email sent).' });
+      } else {
+        setToast({ type: 'err', text: res.note || 'Email delivery is not configured. Confirmation has not been sent.' });
+      }
     } catch (e) {
       setToast({ type: 'err', text: (e as Error).message });
     } finally {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
 const PREVIEW_HEADERS = { 'Content-Type': 'application/json', 'x-preview-demo': '1' };
@@ -96,6 +97,11 @@ async function run() {
     assert.ok(boot.settings?.sidebarConfig?.articles?.length > 0);
     assert.ok(Array.isArray(boot.articles) && boot.articles.length >= 1);
     assert.ok(boot.articles.every((a) => a.status === 'published'), 'Public bootstrap leaked non-published article');
+    assert.equal(boot.settings?.communication, undefined, 'Public bootstrap must exclude private communication settings');
+    assert.equal(boot.settings?.integrations, undefined, 'Public bootstrap must exclude private integrations settings');
+    assert.equal(boot.settings?.templateDraft, undefined, 'Public bootstrap must exclude templateDraft');
+    assert.equal(boot.settings?.templateHistory, undefined, 'Public bootstrap must exclude templateHistory');
+    assert.equal(boot.settings?.articleDefaults, undefined, 'Public bootstrap must exclude articleDefaults');
 
     const adminSettings = await (await fetch(`${BASE}/api/admin/settings`, { headers: PREVIEW_HEADERS })).json();
     assert.ok(Array.isArray(adminSettings.integrations) && adminSettings.integrations.length === 4);
@@ -138,28 +144,101 @@ async function run() {
     assert.equal(okContact.status, 201);
     console.log('✓ Contact form validates bad inputs (400) and persists valid inquiries (201).');
 
-    // 8. Newsletter subscribe -> deduplicate -> unsubscribe -> campaign CRUD
+    // 8. Newsletter subscribe -> duplicate/rate-limited -> token-only unsubscribe -> campaign CRUD
     const testEmail = `verify-${Date.now()}@example.com`;
+    const otherEmail = `verify-other-${Date.now()}@example.com`;
     const sub1 = await fetch(`${BASE}/api/public/newsletter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: testEmail }),
     });
     assert.equal(sub1.status, 201);
+
     const sub2 = await fetch(`${BASE}/api/public/newsletter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: testEmail }),
     });
-    assert.equal((await sub2.json()).status, 'duplicate');
+    const sub2Json = await sub2.json();
+    assert.ok(
+      sub2Json.status === 'duplicate' || sub2Json.status === 'pending_confirmation',
+      `Expected duplicate or rate-limited pending_confirmation, got ${sub2Json.status}`
+    );
 
-    const unsubRes = await fetch(`${BASE}/api/public/newsletter/unsubscribe`, {
+    const subOther = await fetch(`${BASE}/api/public/newsletter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: otherEmail }),
+    });
+    assert.equal(subOther.status, 201);
+
+    // Email-only unsubscribe must be rejected (HTTP 400)
+    const emailOnlyUnsub = await fetch(`${BASE}/api/public/newsletter/unsubscribe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: testEmail }),
     });
+    assert.equal(emailOnlyUnsub.status, 400, 'Email-only unsubscribe must be rejected with HTTP 400');
+
+    // Invalid token must return HTTP 404
+    const invalidTokenUnsub = await fetch(`${BASE}/api/public/newsletter/unsubscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'invalid-nonexistent-token-123456' }),
+    });
+    assert.equal(invalidTokenUnsub.status, 404, 'Invalid unsubscribe token must return HTTP 404');
+
+    // Read personal unsubscribe token from isolated local dev SQLite DB (never from public API)
+    const devDbPath = path.resolve(process.cwd(), 'data/salikram-dev-preview.db');
+    const sqlite = new DatabaseSync(devDbPath, { open: true, readOnly: true });
+    let testUnsubToken = '';
+    let otherStatusBefore = '';
+    try {
+      const targetRow = sqlite
+        .prepare('SELECT unsubscribe_token, status FROM newsletter_subscribers WHERE LOWER(email) = LOWER(?)')
+        .get(testEmail);
+      const otherRow = sqlite
+        .prepare('SELECT status FROM newsletter_subscribers WHERE LOWER(email) = LOWER(?)')
+        .get(otherEmail);
+      testUnsubToken = String(targetRow?.unsubscribe_token || '');
+      otherStatusBefore = String(otherRow?.status || '');
+      assert.ok(testUnsubToken.length >= 12, 'Expected valid personal unsubscribe token in local dev DB');
+      assert.ok(otherStatusBefore && otherStatusBefore !== 'unsubscribed', 'Expected unrelated subscriber to be active or pending');
+    } finally {
+      sqlite.close();
+    }
+
+    // Valid token unsubscribes target subscriber cleanly
+    const unsubRes = await fetch(`${BASE}/api/public/newsletter/unsubscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: testUnsubToken }),
+    });
     assert.equal(unsubRes.status, 200);
     assert.equal((await unsubRes.json()).unsubscribed, true);
+
+    // Repeating unsubscribe with the same valid token remains safe (HTTP 200)
+    const repeatUnsubRes = await fetch(`${BASE}/api/public/newsletter/unsubscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: testUnsubToken }),
+    });
+    assert.equal(repeatUnsubRes.status, 200);
+
+    // Verify target is unsubscribed and unrelated subscriber is untouched
+    const sqliteCheck = new DatabaseSync(devDbPath, { open: true, readOnly: true });
+    try {
+      const targetAfter = sqliteCheck
+        .prepare('SELECT status FROM newsletter_subscribers WHERE LOWER(email) = LOWER(?)')
+        .get(testEmail);
+      const otherAfter = sqliteCheck
+        .prepare('SELECT status FROM newsletter_subscribers WHERE LOWER(email) = LOWER(?)')
+        .get(otherEmail);
+      assert.equal(targetAfter?.status, 'unsubscribed', 'Target subscriber must be marked unsubscribed');
+      assert.equal(otherAfter?.status, otherStatusBefore, 'Unrelated subscriber must remain unaffected');
+    } finally {
+      sqliteCheck.close();
+    }
 
     const campCreated = await (
       await fetch(`${BASE}/api/admin/newsletter/campaigns`, {
@@ -179,7 +258,7 @@ async function run() {
       method: 'DELETE',
       headers: PREVIEW_HEADERS,
     });
-    console.log('✓ Newsletter subscribe, deduplication, unsubscribe, and campaigns CRUD verified.');
+    console.log('✓ Newsletter subscribe, deduplication, token-only unsubscribe security, repeat safety, isolation, and campaigns CRUD verified.');
 
     // 9. CRUD article -> Global Admin Search -> Bulk Action -> Delete
     const createdArt = await (

@@ -19,8 +19,10 @@ import {
 import { sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
 import type { AnnouncementRecord, MessageRecord, NewsletterCampaignRecord } from '../shared/types';
 import {
+  NEWSLETTER_DELIVERY_DISABLED_MESSAGE,
   generateSecureToken,
   processEmailOutboxQueue,
+  sendNewsletterConfirmationEmail,
   sendOrDraftManualEmail,
 } from './communicationService';
 import type { CommunicationRepository } from './db/communicationRepo';
@@ -312,26 +314,46 @@ export async function handlePhase3AdminRoute(
     }
     const settings = await repo.getSiteSettings();
     const comm = mergeCommunicationSettings(settings.communication);
-    const dest = getAdminNotificationDestination(env, comm) || validateEmailAddress(user.email);
-    if (!dest) return { status: 400, body: { error: 'No verified administrator destination email is configured.' } };
+    const providerStatus = getEmailProviderStatus(env, comm);
+    const configuredAdminDest = getAdminNotificationDestination(env, comm);
+    const dest =
+      providerStatus.sendingMode === 'verified_admin_only'
+        ? configuredAdminDest
+        : configuredAdminDest || validateEmailAddress(user.email);
+    if (!dest) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          error: 'No verified administrator destination email is configured. Add the ADMIN_NOTIFICATION_EMAIL secret in Cloudflare.',
+          providerStatus,
+        },
+      };
+    }
+    const requestedKey = body.templateKey || 'admin_contact_notification';
     const tpl =
-      (await commRepo.getEmailTemplate(body.templateKey || 'contact_acknowledgment')) ||
+      (await commRepo.getEmailTemplate(requestedKey)) ||
+      DEFAULT_EMAIL_TEMPLATES.find((t) => t.key === 'admin_contact_notification') ||
       DEFAULT_EMAIL_TEMPLATES[0];
     const rendered = renderEmailTemplate(
       tpl,
       {
         visitor_name: 'Administrator Test',
         visitor_email: dest,
-        subject: 'Phase 3 Email Pipeline Test',
+        subject: 'Administrator Email Delivery Test',
         category: 'System Test',
         reference_number: 'ST-TEST-0001',
         submission_date: new Date().toISOString(),
         website_name: settings.siteName || 'Salikram Timalsina',
         website_url: `https://${settings.domain || 'salikramtimalsina.com.np'}`,
         official_email: OFFICIAL_EMAIL_IDENTITY.email,
-        message: 'This is a safe test email triggered from the Administration Console.',
+        message: 'This is a safe administrator test email triggered from the Administration Console.',
+        admin_message_url: `https://admin.${settings.domain || 'salikramtimalsina.com.np'}/messages`,
       },
-      { allowMessageVariable: tpl.key === 'admin_contact_notification' || tpl.key === 'system_alert', footerText: comm.autoReply.footerText || DEFAULT_AUTO_REPLY_SETTINGS.footerText }
+      {
+        allowMessageVariable: tpl.key === 'admin_contact_notification' || tpl.key === 'system_alert',
+        footerText: comm.autoReply.footerText || DEFAULT_AUTO_REPLY_SETTINGS.footerText,
+      }
     );
     const res = await sendOrDraftManualEmail({
       commRepo,
@@ -345,7 +367,20 @@ export async function handlePhase3AdminRoute(
       textBody: rendered.textBody,
       triggerEvent: 'admin_test_email',
     });
-    return { status: 200, body: { ...res, testedTemplate: tpl.key } };
+    const outboxStatus = res.outbox?.status || 'failed';
+    const delivered = outboxStatus === 'accepted' || outboxStatus === 'delivered';
+    return {
+      status: 200,
+      body: {
+        ...res,
+        ok: delivered,
+        emailStatus: outboxStatus,
+        failureCode: res.outbox?.failureCode || null,
+        error: delivered ? undefined : res.outbox?.errorMessage || res.error || 'Email provider did not accept the test email.',
+        testedTemplate: tpl.key,
+        providerStatus,
+      },
+    };
   }
 
   // 5. Persistent Notification Centre
@@ -488,15 +523,86 @@ export async function handlePhase3AdminRoute(
   const resendConfMatch = pathname.match(/^\/api\/admin\/newsletter\/subscribers\/([^/]+)\/resend-confirm$/);
   if (resendConfMatch && method === 'POST') {
     const id = decodeURIComponent(resendConfMatch[1]);
-    const sub = await commRepo.ensureSubscriberTokens(id, generateSecureToken(24), generateSecureToken(24));
-    if (!sub) return { status: 404, body: { error: 'Subscriber not found.' } };
+    const existing = await commRepo.getSubscriberById(id);
+    if (!existing) return { status: 404, body: { error: 'Subscriber not found.' } };
+    if (existing.status !== 'pending') {
+      return {
+        status: 400,
+        body: { error: `Confirmation emails can only be resent to pending subscribers (current status: ${existing.status}).` },
+      };
+    }
+
+    // Rate-limit rapid admin resend requests (max 1 per 2 minutes per subscriber)
+    const rl = await commRepo.checkAndIncrementRateLimit(`admin_resend_confirm:${id}`, 1, 2);
+    if (!rl.allowed) {
+      return {
+        status: 429,
+        body: { error: 'Please wait a couple of minutes before requesting another confirmation email for this subscriber.', retryAfterAt: rl.resetAt },
+      };
+    }
+
+    const settings = await repo.getSiteSettings();
+    const comm = mergeCommunicationSettings(settings.communication);
+    const providerStatus = getEmailProviderStatus(env, comm);
+    const expiryHours = comm.newsletterConfirmationExpiryHours || 48;
+    const expiresAtIso = new Date(Date.now() + expiryHours * 3_600_000).toISOString();
+
+    const renewed = await commRepo.issueNewConfirmationToken(
+      id,
+      generateSecureToken(24),
+      expiresAtIso,
+      generateSecureToken(24),
+      'admin_resend_request'
+    );
+    if (!renewed) return { status: 404, body: { error: 'Subscriber not found.' } };
+
+    // Return exact truthful message when delivery is disabled/unavailable
+    if (
+      providerStatus.sendingMode === 'disabled' ||
+      (!providerStatus.isDevelopmentPreview && providerStatus.statusLabel === 'Not Configured')
+    ) {
+      const dispatch = await sendNewsletterConfirmationEmail({
+        commRepo,
+        env,
+        settings,
+        subscriber: renewed,
+        actorEmail: user.email,
+        triggerEvent: 'admin_newsletter_resend_confirm',
+      });
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          delivered: false,
+          isPreview: false,
+          emailStatus: dispatch.emailStatus,
+          subscriberId: renewed.id,
+          status: renewed.status,
+          expiresAt: expiresAtIso,
+          note: NEWSLETTER_DELIVERY_DISABLED_MESSAGE,
+        },
+      };
+    }
+
+    const dispatch = await sendNewsletterConfirmationEmail({
+      commRepo,
+      env,
+      settings,
+      subscriber: renewed,
+      actorEmail: user.email,
+      triggerEvent: 'admin_newsletter_resend_confirm',
+    });
     return {
       status: 200,
       body: {
-        ok: true,
-        subscriberId: sub.id,
-        status: sub.status,
-        note: 'Confirmation token ensured. Configure an external/transactional email provider to dispatch confirmation links.',
+        ok: dispatch.delivered || dispatch.isPreview,
+        delivered: dispatch.delivered && !dispatch.isPreview,
+        isPreview: dispatch.isPreview,
+        emailStatus: dispatch.emailStatus,
+        subscriberId: renewed.id,
+        status: renewed.status,
+        expiresAt: expiresAtIso,
+        note: dispatch.message,
       },
     };
   }
