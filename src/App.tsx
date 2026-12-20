@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   createAdminClient,
   fetchAdminPublicPreview,
@@ -22,6 +22,7 @@ import {
   LegalPage,
   NewsletterConfirmPage,
   NewsletterUnsubscribePage,
+  RssFeedPage,
   SearchPage,
   SitemapPage,
   VideoDetailPage,
@@ -31,6 +32,7 @@ import { RouterProvider, useRouter } from './client/router';
 import { applyRouteSeo } from './client/seo';
 import { ThemeProvider } from './client/theme';
 import { evaluateMaintenanceForPath } from './shared/maintenance';
+import { buildRouteSeoData } from './shared/seoServer';
 import type { HomeLayoutDocument } from './shared/types';
 
 const AdminContainer = React.lazy(() =>
@@ -56,6 +58,16 @@ function AppRoutes() {
     selectedBlockId: null,
     themeMode: null,
   });
+  const [analyticsConsent, setAnalyticsConsent] = useState<'accepted' | 'declined' | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const saved = window.localStorage.getItem('st_analytics_consent');
+      return saved === 'accepted' || saved === 'declined' ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const lastTrackedPathRef = useRef<string>('');
 
   const isAdminHostname =
     typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
@@ -162,26 +174,89 @@ function AppRoutes() {
     };
   }, [isAdminPreviewRoute, isProtectedAdminRoute, isIframePreview, publicData, reloadPublicData]);
 
-  // Apply SEO tags and lightweight privacy-respecting pageview telemetry on public routes
+  // Apply SEO tags and lightweight privacy-respecting pageview telemetry + gated analytics on public routes
   useEffect(() => {
     if (isAdminPreviewRoute || isProtectedAdminRoute || isIframePreview || !publicData) return;
     const cleanPath = pathname.replace(/\/+$/, '') || '/';
-    const homeSeo = publicData.homeLayout?.seo;
-    applyRouteSeo({
-      title:
-        cleanPath === '/'
-          ? homeSeo?.title || `${publicData.settings.siteName} — "${publicData.settings.tagline}"`
-          : `${publicData.settings.siteName} — ${cleanPath.replace(/^\//, '').replace(/-/g, ' ')}`,
-      description: homeSeo?.description || publicData.settings.bio,
-      canonicalPath: cleanPath,
-      domain: publicData.settings.domain,
-      robots: homeSeo?.robots || 'index, follow',
-      ogImage: homeSeo?.ogImage,
+    const segs = cleanPath === '/' ? [] : cleanPath.slice(1).split('/');
+    const matchedArticle = segs.length === 2 && segs[0] === 'articles' ? publicData.articles.find((a) => a.slug === segs[1]) : null;
+    const matchedVideo = segs.length === 2 && segs[0] === 'videos' ? publicData.videos.find((v) => v.slug === segs[1]) : null;
+    const matchedAlbum = segs.length === 2 && segs[0] === 'gallery' ? publicData.albums.find((al) => al.slug === segs[1]) : null;
+    const matchedDoc = segs.length === 2 && segs[0] === 'documents' ? publicData.documents.find((d) => d.slug === segs[1]) : null;
+    const matchedPage =
+      cleanPath === '/about'
+        ? publicData.pages.find((p) => p.slug === 'about')
+        : cleanPath === '/contact'
+        ? publicData.pages.find((p) => p.slug === 'contact')
+        : segs.length === 1
+        ? publicData.pages.find((p) => p.slug === segs[0])
+        : null;
+
+    const seoMeta = buildRouteSeoData({
+      pathname: cleanPath,
+      settings: publicData.settings,
+      homeLayout: publicData.homeLayout,
+      article: matchedArticle,
+      video: matchedVideo,
+      album: matchedAlbum,
+      documentRecord: matchedDoc,
+      page: matchedPage,
     });
-    if (!publicData.settings.maintenanceMode) {
-      trackPublicPageView({ path: cleanPath });
+    applyRouteSeo(seoMeta);
+
+    const aCfg = publicData.settings.analyticsConfig;
+    const dntBlocked =
+      aCfg?.respectDoNotTrack !== false &&
+      typeof navigator !== 'undefined' &&
+      (navigator.doNotTrack === '1' || (window as unknown as { doNotTrack?: string }).doNotTrack === '1');
+    const consentBlocked = Boolean(aCfg?.requireConsentBanner) && analyticsConsent !== 'accepted';
+
+    if (!publicData.settings.maintenanceMode && !dntBlocked && !consentBlocked && lastTrackedPathRef.current !== cleanPath) {
+      lastTrackedPathRef.current = cleanPath;
+      trackPublicPageView({
+        eventType: 'pageview',
+        path: cleanPath,
+        ...(matchedArticle
+          ? { entityType: 'article', entitySlug: matchedArticle.slug }
+          : matchedVideo
+          ? { entityType: 'video', entitySlug: matchedVideo.slug }
+          : matchedAlbum
+          ? { entityType: 'gallery', entitySlug: matchedAlbum.slug }
+          : matchedDoc
+          ? { entityType: 'document', entitySlug: matchedDoc.slug }
+          : {}),
+      });
     }
-  }, [pathname, publicData, isAdminPreviewRoute, isProtectedAdminRoute, isIframePreview]);
+
+    if (!publicData.settings.maintenanceMode && !dntBlocked && !consentBlocked && aCfg) {
+      if (aCfg.ga4Enabled && aCfg.ga4MeasurementId && /^G-[A-Z0-9]+$/i.test(aCfg.ga4MeasurementId.trim())) {
+        const gaId = aCfg.ga4MeasurementId.trim();
+        if (!document.querySelector('script[data-cms-ga4="1"]')) {
+          const s = document.createElement('script');
+          s.async = true;
+          s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+          s.setAttribute('data-cms-ga4', '1');
+          document.head.appendChild(s);
+          const inline = document.createElement('script');
+          inline.setAttribute('data-cms-ga4', '1');
+          inline.textContent = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());gtag('config',${JSON.stringify(gaId)});`;
+          document.head.appendChild(inline);
+        } else if (typeof (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag === 'function') {
+          (window as unknown as { gtag: (...args: unknown[]) => void }).gtag('config', gaId, { page_path: cleanPath });
+        }
+      }
+      if (aCfg.cfWebAnalyticsEnabled && aCfg.cfAnalyticsToken?.trim()) {
+        if (!document.querySelector('script[data-cms-cf-analytics="1"]')) {
+          const cf = document.createElement('script');
+          cf.defer = true;
+          cf.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+          cf.setAttribute('data-cms-cf-analytics', '1');
+          cf.setAttribute('data-cf-beacon', JSON.stringify({ token: aCfg.cfAnalyticsToken.trim() }));
+          document.head.appendChild(cf);
+        }
+      }
+    }
+  }, [pathname, publicData, analyticsConsent, isAdminPreviewRoute, isProtectedAdminRoute, isIframePreview]);
 
   const adminFallback = (
     <div className="min-h-screen flex items-center justify-center bg-[#F1F5F9] dark:bg-[#011631] text-xs font-medium text-slate-500 dark:text-slate-300">
@@ -404,6 +479,8 @@ function AppRoutes() {
     pageView = <LegalPage data={publicData} slug="terms-of-service" />;
   } else if (clean === '/sitemap') {
     pageView = <SitemapPage data={publicData} />;
+  } else if (clean === '/rss') {
+    pageView = <RssFeedPage data={publicData} />;
   } else if (clean === '/newsletter/confirm') {
     pageView = <NewsletterConfirmPage data={publicData} />;
   } else if (clean === '/newsletter/unsubscribe') {
@@ -469,6 +546,55 @@ function AppRoutes() {
           </div>
         )}
         {pageView}
+        {publicData.settings.analyticsConfig?.requireConsentBanner &&
+          analyticsConsent === null &&
+          !publicData.settings.maintenanceMode &&
+          !(
+            publicData.settings.analyticsConfig?.respectDoNotTrack !== false &&
+            typeof navigator !== 'undefined' &&
+            navigator.doNotTrack === '1'
+          ) && (
+            <div
+              role="region"
+              aria-label="Analytics privacy notice"
+              className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-md z-50 bg-white dark:bg-[#041F3E] border border-[#CBD5E1] dark:border-[#1E497A] shadow-xl rounded-2xl p-4 text-xs space-y-3"
+            >
+              <p className="text-[#0F172A] dark:text-slate-200 leading-relaxed">
+                {publicData.settings.analyticsConfig.consentBannerText ||
+                  'This website uses privacy-respecting analytics to measure readership and improve educational resources.'}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem('st_analytics_consent', 'declined');
+                    } catch {
+                      // ignore storage error
+                    }
+                    setAnalyticsConsent('declined');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] font-semibold text-[#475569] dark:text-slate-300"
+                >
+                  Essential Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem('st_analytics_consent', 'accepted');
+                    } catch {
+                      // ignore storage error
+                    }
+                    setAnalyticsConsent('accepted');
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white font-semibold"
+                >
+                  Accept Analytics
+                </button>
+              </div>
+            </div>
+          )}
       </div>
     </ThemeProvider>
   );

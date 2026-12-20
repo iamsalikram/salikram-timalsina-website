@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  BadgeCheck,
+  BookOpen,
   Briefcase,
   Calendar,
   Check,
@@ -22,6 +24,7 @@ import {
   Play,
   Printer,
   Quote,
+  Rss,
   Search,
   Share2,
   Sparkles,
@@ -30,6 +33,7 @@ import {
 } from 'lucide-react';
 import { getDefaultAdvertisementSettings } from '../../shared/adsLogic';
 import { DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
+import { documentMatchesSearch, getDocumentAttachments } from '../../shared/documentMeta';
 import { resolveSidebarTemplate } from '../../shared/homeLayout';
 import {
   buildArticleRenderSegments,
@@ -59,6 +63,7 @@ import {
   subscribeNewsletter,
   confirmNewsletter,
   unsubscribeNewsletter,
+  trackPublicInteraction,
   type PublicBootstrapData,
 } from '../api';
 import { Link, useRouter } from '../router';
@@ -148,7 +153,9 @@ function DynamicSidebar({
   const [sbQuery, setSbQuery] = useState('');
   const [sbEmail, setSbEmail] = useState('');
   const [sbTurnstile, setSbTurnstile] = useState('');
-  const [sbSubMsg, setSbSubMsg] = useState<string | null>(null);
+  const [sbTurnstileResetKey, setSbTurnstileResetKey] = useState(0);
+  const [sbSubLoading, setSbSubLoading] = useState(false);
+  const [sbSubState, setSbSubState] = useState<{ type: 'idle' | 'success' | 'error'; msg?: string }>({ type: 'idle' });
 
   const { tpl, enabledWidgets, hasSidebar } = useResolvedSidebar(data, pageKey);
   if (!hasSidebar) return null;
@@ -290,6 +297,8 @@ function DynamicSidebar({
                   <img
                     src={t.coverImage}
                     alt={t.title}
+                    loading="lazy"
+                    decoding="async"
                     className="w-16 h-12 rounded-lg object-cover shrink-0"
                     referrerPolicy="no-referrer"
                   />
@@ -318,7 +327,7 @@ function DynamicSidebar({
               {vids.map((rv) => (
                 <Link key={rv.id} href={`/videos/${rv.slug}`} className="flex items-center gap-3 group">
                   <div className="relative w-20 h-12 rounded-lg overflow-hidden shrink-0 bg-slate-900">
-                    <img src={rv.thumbnailUrl} alt={rv.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    <img src={rv.thumbnailUrl} alt={rv.title} loading="lazy" decoding="async" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-white text-[9px] font-mono">
                       {rv.duration}
                     </span>
@@ -373,7 +382,7 @@ function DynamicSidebar({
             <div className="grid grid-cols-2 gap-2">
               {galPhotos.slice(0, widgetLimit || 4).map((ph) => (
                 <Link key={ph.id} href={`/gallery/${ph.albumSlug}`} className="aspect-[4/3] rounded-lg overflow-hidden bg-slate-100">
-                  <img src={ph.imageUrl} alt={ph.altText} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  <img src={ph.imageUrl} alt={ph.altText} loading="lazy" decoding="async" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                 </Link>
               ))}
             </div>
@@ -445,41 +454,73 @@ function DynamicSidebar({
           <div key={w.id} className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-4 space-y-2.5">
             <h3 className="font-display font-bold text-sm">{w.label}</h3>
             <p className="text-[11.5px] text-[#64748B] dark:text-slate-300">Get the latest articles and resources in your inbox.</p>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!sbEmail.trim()) return;
-                try {
-                  const res = await subscribeNewsletter({ email: sbEmail.trim(), turnstileToken: sbTurnstile || undefined });
-                  setSbSubMsg(res.message);
-                  if (res.status === 'created') setSbEmail('');
-                } catch (err) {
-                  setSbSubMsg((err as Error).message);
-                }
-              }}
-              className="space-y-2"
-            >
-              <input
-                type="email"
-                required
-                value={sbEmail}
-                onChange={(e) => setSbEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full px-3 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-              />
-              {data.turnstileSiteKey && (
-                <TurnstileWidget
-                  action="newsletter"
-                  siteKey={data.turnstileSiteKey}
-                  theme={resolved === 'dark' ? 'dark' : 'light'}
-                  onVerify={setSbTurnstile}
+            {sbSubState.type === 'success' ? (
+              <div className="space-y-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 p-3">
+                <p className="text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300">{sbSubState.msg}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSbSubState({ type: 'idle' });
+                    setSbTurnstile('');
+                    setSbTurnstileResetKey((k) => k + 1);
+                  }}
+                  className="text-[11px] font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline"
+                >
+                  Subscribe Another Email
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (sbSubLoading || !sbEmail.trim()) return;
+                  setSbSubLoading(true);
+                  setSbSubState({ type: 'idle' });
+                  try {
+                    const res = await subscribeNewsletter({ email: sbEmail.trim(), turnstileToken: sbTurnstile || undefined });
+                    setSbSubState({ type: 'success', msg: res.message });
+                    setSbTurnstile('');
+                    setSbTurnstileResetKey((k) => k + 1);
+                    if (res.status === 'created' || res.status === 'pending') setSbEmail('');
+                  } catch (err) {
+                    setSbTurnstile('');
+                    setSbTurnstileResetKey((k) => k + 1);
+                    setSbSubState({ type: 'error', msg: (err as Error).message || 'Subscription failed' });
+                  } finally {
+                    setSbSubLoading(false);
+                  }
+                }}
+                className="space-y-2"
+              >
+                <input
+                  type="email"
+                  required
+                  value={sbEmail}
+                  onChange={(e) => setSbEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full px-3 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
                 />
-              )}
-              <button type="submit" className="w-full py-1.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]">
-                Subscribe
-              </button>
-              {sbSubMsg && <div className="text-[11px] text-emerald-600 dark:text-emerald-400">{sbSubMsg}</div>}
-            </form>
+                {data.turnstileSiteKey && (
+                  <TurnstileWidget
+                    action="newsletter"
+                    siteKey={data.turnstileSiteKey}
+                    theme={resolved === 'dark' ? 'dark' : 'light'}
+                    resetKey={sbTurnstileResetKey}
+                    onVerify={setSbTurnstile}
+                  />
+                )}
+                <button
+                  type="submit"
+                  disabled={sbSubLoading}
+                  className="w-full py-1.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4] disabled:opacity-60"
+                >
+                  {sbSubLoading ? 'Subscribing...' : 'Subscribe'}
+                </button>
+                {sbSubState.type === 'error' && sbSubState.msg && (
+                  <div className="text-[11px] text-red-600 dark:text-red-400">{sbSubState.msg}</div>
+                )}
+              </form>
+            )}
           </div>
         );
 
@@ -609,12 +650,45 @@ export function AboutPage({ data }: { data: PublicBootstrapData }) {
   }, []);
 
   const c = (page?.content || {}) as Record<string, unknown>;
-  const highlights = (c.highlights as Array<{ id: string; icon: string; title: string; subtitle: string; text: string }>) || [
-    { id: '1', icon: 'graduation', title: 'Education', subtitle: 'Continuous Study', text: 'Grounded in analytical thinking and lifelong self-education.' },
-    { id: '2', icon: 'briefcase', title: 'Experience', subtitle: 'Content & Digital', text: 'Years of writing, digital publishing, photography, and resource design.' },
-    { id: '3', icon: 'sparkles', title: 'Skills', subtitle: 'Writing & Media', text: 'Editorial writing, video storytelling, photography, and productivity systems.' },
-    { id: '4', icon: 'award', title: 'Achievements', subtitle: 'Community Impact', text: 'Published 180+ articles and open templates downloaded across Nepal.' },
-  ];
+  const idDesign = data.settings.templateDesign?.identity;
+  const isNonEmpty = (v: unknown) => typeof v === 'string' && v.trim().length > 0 && v.trim() !== '<p></p>';
+
+  const highlights = Array.isArray(c.highlights)
+    ? (c.highlights as Array<{ id: string; icon: string; title: string; subtitle: string; text: string }>).filter(
+        (h) => h && (h.title?.trim() || h.text?.trim())
+      )
+    : [];
+  const education = Array.isArray(c.education)
+    ? (c.education as Array<{ id: string; degree: string; institution: string; period?: string; location?: string; description?: string }>).filter(
+        (item) => item && (item.degree?.trim() || item.institution?.trim())
+      )
+    : [];
+  const experience = Array.isArray(c.experience)
+    ? (c.experience as Array<{ id: string; role: string; organization: string; period?: string; location?: string; description?: string }>).filter(
+        (item) => item && (item.role?.trim() || item.organization?.trim())
+      )
+    : [];
+  const skills = Array.isArray(c.skills)
+    ? (c.skills as Array<string | { id?: string; name: string; category?: string }>)
+        .map((s, idx) => (typeof s === 'string' ? { id: `sk-${idx}`, name: s } : { id: s.id || `sk-${idx}`, name: s.name, category: s.category }))
+        .filter((s) => s.name?.trim())
+    : [];
+  const achievements = Array.isArray(c.achievements)
+    ? (c.achievements as Array<{ id: string; title: string; year?: string; detail?: string }>).filter((a) => a && a.title?.trim())
+    : [];
+  const certifications = Array.isArray(c.certifications)
+    ? (c.certifications as Array<{ id: string; title: string; issuer?: string; year?: string; credentialUrl?: string }>).filter(
+        (cert) => cert && cert.title?.trim()
+      )
+    : [];
+  const publications = Array.isArray(c.publications)
+    ? (c.publications as Array<{ id: string; title: string; venue?: string; year?: string; url?: string }>).filter(
+        (pub) => pub && pub.title?.trim()
+      )
+    : [];
+  const interests = Array.isArray(c.interests)
+    ? (c.interests as string[]).map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
 
   const iconNode = (icon: string) => {
     switch (icon) {
@@ -629,107 +703,372 @@ export function AboutPage({ data }: { data: PublicBootstrapData }) {
     }
   };
 
+  const coverPhotoUrl = isNonEmpty(c.coverPhotoUrl) ? String(c.coverPhotoUrl) : '';
+  const personalQuotation = isNonEmpty(c.personalQuotation)
+    ? String(c.personalQuotation)
+    : idDesign?.personalQuotation?.trim() || '';
+  const locationLabel = isNonEmpty(c.location) ? String(c.location) : data.settings.location;
+  const resumeUrl = isNonEmpty(c.resumeUrl) ? String(c.resumeUrl) : '';
+  const resumeLabel = isNonEmpty(c.resumeLabel) ? String(c.resumeLabel) : 'View / Download CV';
+  const showSocialProfiles = c.showSocialProfiles !== false;
+  const activeSocials = data.settings.socialLinks.filter((s) => s.visible).sort((a, b) => a.order - b.order);
+
   return (
     <PublicPageLayout data={data}>
       <TemplateSidebarGrid pageKey="about" data={data}>
-      <div className="space-y-6">
-        <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-          <div className="md:col-span-4">
-            <img
-              src={(c.portraitImage as string) || '/assets/extracted/about_portrait.png'}
-              alt="Salikram Timalsina"
-              className="w-full max-w-[260px] mx-auto aspect-[4/5] object-cover rounded-2xl border border-[#E2E8F0] dark:border-[#183E6B] shadow-sm"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <div className="md:col-span-8 space-y-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#0667FD] dark:text-[#38BDF8]">
-              {(c.subtitle as string) || 'Writer, Lifelong Learner & Digital Creator from Nepal'}
-            </span>
-            <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[#071A3A] dark:text-white">
-              {(c.heading as string) || 'About Me'}
-            </h1>
-            {typeof c.intro === 'string' && /<[a-z][\s\S]*>/i.test(c.intro) ? (
-              <div
-                className="cms-article-prose text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200"
-                dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.intro) }}
-              />
-            ) : (
-              <p className="text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200">
-                {(c.intro as string) ||
-                  'Welcome to my personal website. I am Salikram Timalsina—a creator, writer, and lifelong learner based in Nepal. Here I share thoughtful essays, practical productivity resources, educational videos, and Himalayan photography.'}
-              </p>
+        <div className="space-y-6">
+          {/* Profile Hero */}
+          <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl overflow-hidden">
+            {coverPhotoUrl && (
+              <div className="h-40 sm:h-52 w-full bg-slate-100 dark:bg-[#02162E] overflow-hidden border-b border-[#E2E8F0] dark:border-[#123661]">
+                <img
+                  src={coverPhotoUrl}
+                  alt={(c.heading as string) || data.settings.siteName}
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
             )}
-            <div className="pt-2 flex flex-wrap gap-3">
-              <Link
-                href="/articles"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
-              >
-                <span>Read My Articles</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-              <Link
-                href="/contact"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] text-xs font-semibold hover:border-[#0667FD]"
-              >
-                <span>Get in Touch</span>
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
-          <h2 className="font-display font-bold text-xl text-[#071A3A] dark:text-white">
-            {(c.journeyTitle as string) || 'My Journey'}
-          </h2>
-          {typeof c.journeyText === 'string' && /<[a-z][\s\S]*>/i.test(c.journeyText) ? (
-            <div
-              className="cms-article-prose text-sm leading-relaxed text-[#475569] dark:text-slate-300"
-              dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.journeyText) }}
-            />
-          ) : (
-            <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-              {(c.journeyText as string) ||
-                'My path started with a deep curiosity for how small daily habits shape extraordinary long-term outcomes. Over the years, combining structured self-study, technology, and visual storytelling has allowed me to build practical tools and share ideas that help students and professionals grow with clarity.'}
-            </p>
-          )}
-        </section>
-
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {highlights.map((h) => (
-            <div
-              key={h.id}
-              className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-5 space-y-2.5"
-            >
-              <div className="w-10 h-10 rounded-lg bg-[#F1F5F9] dark:bg-[#0A294E] flex items-center justify-center">
-                {iconNode(h.icon)}
+            <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+              <div className="md:col-span-4">
+                <img
+                  src={(c.portraitImage as string) || idDesign?.authorPhotoUrl || '/assets/extracted/about_portrait.png'}
+                  alt={idDesign?.personalName || data.settings.siteName}
+                  className="w-full max-w-[260px] mx-auto aspect-[4/5] object-cover rounded-2xl border border-[#E2E8F0] dark:border-[#183E6B] shadow-sm"
+                  referrerPolicy="no-referrer"
+                />
               </div>
-              <div>
-                <h3 className="font-display font-bold text-base text-[#0F172A] dark:text-white">{h.title}</h3>
-                <div className="text-xs font-medium text-[#0667FD] dark:text-[#38BDF8]">{h.subtitle}</div>
+              <div className="md:col-span-8 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-wider text-[#0667FD] dark:text-[#38BDF8]">
+                  <span>{(c.subtitle as string) || idDesign?.authorRoleTitle || 'Writer, Lifelong Learner & Digital Creator from Nepal'}</span>
+                  {locationLabel && (
+                    <span className="inline-flex items-center gap-1 normal-case tracking-normal text-[#64748B] dark:text-slate-300 font-medium">
+                      <MapPin className="w-3.5 h-3.5 text-[#0667FD] dark:text-[#38BDF8]" />
+                      {locationLabel}
+                    </span>
+                  )}
+                </div>
+                <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[#071A3A] dark:text-white">
+                  {(c.heading as string) || 'About Me'}
+                </h1>
+                {personalQuotation && (
+                  <blockquote className="pl-3.5 border-l-2 border-[#0667FD] italic text-xs sm:text-sm text-[#475569] dark:text-slate-300">
+                    &ldquo;{personalQuotation}&rdquo;
+                  </blockquote>
+                )}
+                {typeof c.intro === 'string' && /<[a-z][\s\S]*>/i.test(c.intro) ? (
+                  <div
+                    className="cms-article-prose text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200"
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.intro) }}
+                  />
+                ) : (
+                  <p className="text-sm sm:text-[15px] leading-relaxed text-[#334155] dark:text-slate-200">
+                    {(isNonEmpty(c.intro) ? (c.intro as string) : '') ||
+                      idDesign?.shortIntro ||
+                      data.settings.bio}
+                  </p>
+                )}
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/articles"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+                  >
+                    <span>Read My Articles</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link
+                    href="/contact"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] text-xs font-semibold hover:border-[#0667FD]"
+                  >
+                    <span>Get in Touch</span>
+                  </Link>
+                  {resumeUrl && (
+                    <a
+                      href={resumeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F1F5F9] dark:bg-[#0A294E] text-[#0F172A] dark:text-white text-xs font-semibold hover:bg-[#E2E8F0] dark:hover:bg-[#123663]"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0667FD] dark:text-[#38BDF8]" />
+                      <span>{resumeLabel}</span>
+                    </a>
+                  )}
+                </div>
+                {showSocialProfiles && activeSocials.length > 0 && (
+                  <div className="pt-2 flex flex-wrap items-center gap-2">
+                    {activeSocials.map((s) => (
+                      <a
+                        key={s.id}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={s.label}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E2E8F0] dark:border-[#163D6B] text-[11px] font-medium text-[#334155] dark:text-slate-200 hover:border-[#0667FD] transition-colors"
+                      >
+                        <SocialIcon platform={s.platform} className="w-3.5 h-3.5" />
+                        <span>{s.label}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
-              <p className="text-xs leading-relaxed text-[#64748B] dark:text-slate-300">{h.text}</p>
             </div>
-          ))}
-        </section>
+          </section>
 
-        <section className="bg-[#EFF6FF] dark:bg-[#042347] border border-[#BFDBFE] dark:border-[#163D6B] rounded-2xl p-6 space-y-2">
-          <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white">
-            {(c.closingTitle as string) || 'Philosophy & Looking Ahead'}
-          </h2>
-          {typeof c.closingText === 'string' && /<[a-z][\s\S]*>/i.test(c.closingText) ? (
-            <div
-              className="cms-article-prose text-sm leading-relaxed text-[#334155] dark:text-slate-200"
-              dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.closingText) }}
-            />
-          ) : (
-            <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
-              {(c.closingText as string) ||
-                'Every big milestone is built out of ordinary days done well. Whether you arrive here for a study template, a travel story, or an essay on focus, I hope you leave with one practical step you can apply today.'}
-            </p>
+          {/* Detailed Biography (optional) */}
+          {isNonEmpty(c.detailedBio) && (
+            <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+              <h2 className="font-display font-bold text-xl text-[#071A3A] dark:text-white">Biography</h2>
+              {typeof c.detailedBio === 'string' && /<[a-z][\s\S]*>/i.test(c.detailedBio) ? (
+                <div
+                  className="cms-article-prose text-sm leading-relaxed text-[#475569] dark:text-slate-300"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.detailedBio) }}
+                />
+              ) : (
+                <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300 whitespace-pre-line">
+                  {String(c.detailedBio)}
+                </p>
+              )}
+            </section>
           )}
-        </section>
-      </div>
+
+          {/* Journey */}
+          {isNonEmpty(c.journeyText) && (
+            <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+              <h2 className="font-display font-bold text-xl text-[#071A3A] dark:text-white">
+                {(c.journeyTitle as string) || 'My Journey'}
+              </h2>
+              {typeof c.journeyText === 'string' && /<[a-z][\s\S]*>/i.test(c.journeyText) ? (
+                <div
+                  className="cms-article-prose text-sm leading-relaxed text-[#475569] dark:text-slate-300"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.journeyText) }}
+                />
+              ) : (
+                <p className="text-sm leading-relaxed text-[#475569] dark:text-slate-300">
+                  {String(c.journeyText)}
+                </p>
+              )}
+            </section>
+          )}
+
+          {/* Legacy/Highlight Cards (only if configured in CMS) */}
+          {highlights.length > 0 && (
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {highlights.map((h) => (
+                <div
+                  key={h.id}
+                  className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-xl p-5 space-y-2.5"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-[#F1F5F9] dark:bg-[#0A294E] flex items-center justify-center">
+                    {iconNode(h.icon)}
+                  </div>
+                  <div>
+                    <h3 className="font-display font-bold text-base text-[#0F172A] dark:text-white">{h.title}</h3>
+                    {h.subtitle && <div className="text-xs font-medium text-[#0667FD] dark:text-[#38BDF8]">{h.subtitle}</div>}
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#64748B] dark:text-slate-300">{h.text}</p>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {/* Experience & Education */}
+          {(experience.length > 0 || education.length > 0) && (
+            <div className={`grid grid-cols-1 ${experience.length > 0 && education.length > 0 ? 'lg:grid-cols-2' : ''} gap-5`}>
+              {experience.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <Briefcase className="w-5 h-5 text-[#10B981]" />
+                    <span>Experience</span>
+                  </h2>
+                  <div className="space-y-4">
+                    {experience.map((item) => (
+                      <div key={item.id} className="pl-3.5 border-l-2 border-[#E2E8F0] dark:border-[#163D6B] space-y-1">
+                        <div className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{item.role}</div>
+                        <div className="text-xs font-medium text-[#0667FD] dark:text-[#38BDF8]">
+                          {item.organization}
+                          {item.location ? ` · ${item.location}` : ''}
+                        </div>
+                        {item.period && <div className="text-[11px] text-[#64748B] dark:text-slate-400">{item.period}</div>}
+                        {item.description && <p className="text-xs leading-relaxed text-[#475569] dark:text-slate-300">{item.description}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {education.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <GraduationCap className="w-5 h-5 text-[#0667FD]" />
+                    <span>Education</span>
+                  </h2>
+                  <div className="space-y-4">
+                    {education.map((item) => (
+                      <div key={item.id} className="pl-3.5 border-l-2 border-[#E2E8F0] dark:border-[#163D6B] space-y-1">
+                        <div className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{item.degree}</div>
+                        <div className="text-xs font-medium text-[#0667FD] dark:text-[#38BDF8]">
+                          {item.institution}
+                          {item.location ? ` · ${item.location}` : ''}
+                        </div>
+                        {item.period && <div className="text-[11px] text-[#64748B] dark:text-slate-400">{item.period}</div>}
+                        {item.description && <p className="text-xs leading-relaxed text-[#475569] dark:text-slate-300">{item.description}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Skills & Interests */}
+          {(skills.length > 0 || interests.length > 0) && (
+            <div className={`grid grid-cols-1 ${skills.length > 0 && interests.length > 0 ? 'lg:grid-cols-2' : ''} gap-5`}>
+              {skills.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-[#8B5CF6]" />
+                    <span>Skills & Expertise</span>
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {skills.map((s) => (
+                      <span
+                        key={s.id}
+                        className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0A294E] border border-[#E2E8F0] dark:border-[#163D6B] text-xs font-medium text-[#0F172A] dark:text-slate-100"
+                      >
+                        {s.name}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {interests.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-[#0667FD]" />
+                    <span>Topics & Interests</span>
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {interests.map((topic, idx) => (
+                      <span
+                        key={`${topic}-${idx}`}
+                        className="px-3 py-1.5 rounded-lg bg-[#EFF6FF] dark:bg-[#06244C] border border-[#BFDBFE] dark:border-[#1E497A] text-xs font-medium text-[#0667FD] dark:text-[#38BDF8]"
+                      >
+                        {topic}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Achievements, Certifications & Publications */}
+          {(achievements.length > 0 || certifications.length > 0 || publications.length > 0) && (
+            <div className="space-y-5">
+              {achievements.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <Award className="w-5 h-5 text-[#F59E0B]" />
+                    <span>Achievements & Highlights</span>
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {achievements.map((a) => (
+                      <div key={a.id} className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{a.title}</span>
+                          {a.year && <span className="text-[11px] font-semibold text-[#0667FD] dark:text-[#38BDF8]">{a.year}</span>}
+                        </div>
+                        {a.detail && <p className="text-xs text-[#64748B] dark:text-slate-300">{a.detail}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {certifications.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <BadgeCheck className="w-5 h-5 text-[#10B981]" />
+                    <span>Certifications & Credentials</span>
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {certifications.map((cert) => (
+                      <div key={cert.id} className="p-4 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-1">
+                        <div className="font-display font-bold text-sm text-[#0F172A] dark:text-white">{cert.title}</div>
+                        <div className="text-xs text-[#64748B] dark:text-slate-300">
+                          {[cert.issuer, cert.year].filter(Boolean).join(' · ')}
+                        </div>
+                        {cert.credentialUrl && (
+                          <a
+                            href={cert.credentialUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline pt-1"
+                          >
+                            <span>Verify Credential</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {publications.length > 0 && (
+                <section className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-3">
+                  <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-[#0667FD]" />
+                    <span>Selected Publications & Works</span>
+                  </h2>
+                  <ul className="divide-y divide-[#E2E8F0] dark:divide-[#123661]">
+                    {publications.map((pub) => (
+                      <li key={pub.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-semibold text-[#0F172A] dark:text-white">{pub.title}</div>
+                          <div className="text-xs text-[#64748B] dark:text-slate-400">
+                            {[pub.venue, pub.year].filter(Boolean).join(' · ')}
+                          </div>
+                        </div>
+                        {pub.url && (
+                          <a
+                            href={pub.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline shrink-0"
+                          >
+                            <span>Read</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Philosophy & Closing */}
+          {isNonEmpty(c.closingText) && (
+            <section className="bg-[#EFF6FF] dark:bg-[#042347] border border-[#BFDBFE] dark:border-[#163D6B] rounded-2xl p-6 space-y-2">
+              <h2 className="font-display font-bold text-lg text-[#071A3A] dark:text-white">
+                {(c.closingTitle as string) || 'Philosophy & Looking Ahead'}
+              </h2>
+              {typeof c.closingText === 'string' && /<[a-z][\s\S]*>/i.test(c.closingText) ? (
+                <div
+                  className="cms-article-prose text-sm leading-relaxed text-[#334155] dark:text-slate-200"
+                  dangerouslySetInnerHTML={{ __html: sanitizeRichArticleHtml(c.closingText) }}
+                />
+              ) : (
+                <p className="text-sm leading-relaxed text-[#334155] dark:text-slate-200">
+                  {String(c.closingText)}
+                </p>
+              )}
+            </section>
+          )}
+        </div>
       </TemplateSidebarGrid>
     </PublicPageLayout>
   );
@@ -866,6 +1205,8 @@ export function ArticlesListPage({ data }: { data: PublicBootstrapData }) {
                     <img
                       src={art.coverImage}
                       alt={art.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-40 object-cover bg-slate-100"
                       referrerPolicy="no-referrer"
                     />
@@ -935,7 +1276,8 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
   const [cEmail, setCEmail] = useState('');
   const [cBody, setCBody] = useState('');
   const [cTurnstile, setCTurnstile] = useState('');
-  const [cStatus, setCStatus] = useState<{ ok?: boolean; msg?: string }>({});
+  const [cTurnstileResetKey, setCTurnstileResetKey] = useState(0);
+  const [cStatus, setCStatus] = useState<{ ok?: boolean; msg?: string; loading?: boolean }>({});
   const [copiedLink, setCopiedLink] = useState(false);
   const [tocOpen, setTocOpen] = useState(true);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -1029,6 +1371,8 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cStatus.loading) return;
+    setCStatus({ loading: true });
     try {
       const res = await submitComment({
         targetSlug: art.slug,
@@ -1042,7 +1386,11 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
       setCName('');
       setCEmail('');
       setCBody('');
+      setCTurnstile('');
+      setCTurnstileResetKey((k) => k + 1);
     } catch (err) {
+      setCTurnstile('');
+      setCTurnstileResetKey((k) => k + 1);
       setCStatus({ ok: false, msg: err instanceof Error ? err.message : 'Unable to post comment' });
     }
   };
@@ -1380,7 +1728,7 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
                     href={`/articles/${rel.slug}`}
                     className="rounded-xl border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] overflow-hidden bg-[#F8FAFC] dark:bg-[#02162E]"
                   >
-                    <img src={rel.coverImage} alt={rel.title} className="w-full h-24 object-cover" referrerPolicy="no-referrer" />
+                    <img src={rel.coverImage} alt={rel.title} loading="lazy" decoding="async" className="w-full h-24 object-cover" referrerPolicy="no-referrer" />
                     <div className="p-2.5 text-xs font-semibold line-clamp-2">{rel.title}</div>
                   </Link>
                 ))}
@@ -1453,14 +1801,19 @@ export function ArticleDetailPage({ data, slug }: { data: PublicBootstrapData; s
                     action="comment"
                     siteKey={data.turnstileSiteKey}
                     theme={resolved === 'dark' ? 'dark' : 'light'}
+                    resetKey={cTurnstileResetKey}
                     onVerify={setCTurnstile}
                   />
                 )}
-                <button type="submit" className="px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]">
-                  Post Comment
+                <button
+                  type="submit"
+                  disabled={cStatus.loading}
+                  className="px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4] disabled:opacity-60"
+                >
+                  {cStatus.loading ? 'Submitting...' : 'Post Comment'}
                 </button>
                 {cStatus.msg && (
-                  <p className={`text-xs ${cStatus.ok ? 'text-emerald-600' : 'text-red-600'}`}>{cStatus.msg}</p>
+                  <p className={`text-xs ${cStatus.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>{cStatus.msg}</p>
                 )}
               </form>
             </section>
@@ -1587,7 +1940,7 @@ export function VideosPage({ data }: { data: PublicBootstrapData }) {
                   className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl overflow-hidden group"
                 >
                   <div className="relative aspect-video bg-slate-900">
-                    <img src={vid.thumbnailUrl} alt={vid.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    <img src={vid.thumbnailUrl} alt={vid.title} loading="lazy" decoding="async" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     <span className="absolute inset-0 flex items-center justify-center">
                       <span className="w-10 h-10 rounded-full bg-slate-950/75 border-2 border-white text-white flex items-center justify-center group-hover:scale-105 transition-transform">
                         <Play className="w-4 h-4 fill-white ml-0.5" />
@@ -1644,11 +1997,32 @@ export function VideoDetailPage({ data, slug }: { data: PublicBootstrapData; slu
         >
           <div className="aspect-video bg-slate-950">
             {v.sourceType === 'mp4' ? (
-              <video src={v.sourceUrl} controls poster={v.thumbnailUrl} className="w-full h-full object-cover" />
+              <video
+                src={v.sourceUrl}
+                controls
+                poster={v.thumbnailUrl}
+                onPlay={() =>
+                  trackPublicInteraction({
+                    eventType: 'video_play',
+                    path: `/videos/${v.slug}`,
+                    entityType: 'video',
+                    entitySlug: v.slug,
+                  })
+                }
+                className="w-full h-full object-cover"
+              />
             ) : (
               <iframe
                 src={v.sourceUrl}
                 title={v.title}
+                onLoad={() =>
+                  trackPublicInteraction({
+                    eventType: 'video_play',
+                    path: `/videos/${v.slug}`,
+                    entityType: 'video',
+                    entitySlug: v.slug,
+                  })
+                }
                 className="w-full h-full"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -1814,7 +2188,15 @@ export function GalleryAlbumPage({ data, slug }: { data: PublicBootstrapData; sl
             <button
               key={ph.id}
               type="button"
-              onClick={() => setLightboxIdx(idx)}
+              onClick={() => {
+                setLightboxIdx(idx);
+                trackPublicInteraction({
+                  eventType: 'gallery_open',
+                  path: `/gallery/${album.slug}`,
+                  entityType: 'gallery',
+                  entitySlug: album.slug,
+                });
+              }}
               className="text-left bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl overflow-hidden group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD]"
             >
               <div className="aspect-[4/3] overflow-hidden bg-slate-100">
@@ -1893,12 +2275,39 @@ export function GalleryAlbumPage({ data, slug }: { data: PublicBootstrapData; sl
 export function DocumentsListPage({ data }: { data: PublicBootstrapData }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [levelFilter, setLevelFilter] = useState('All');
+  const [gradeFilter, setGradeFilter] = useState('All');
+  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [languageFilter, setLanguageFilter] = useState('All');
+
   const types = ['All', 'PDF', 'DOCX', 'PPTX'];
+  const levels = useMemo(
+    () => Array.from(new Set(data.documents.map((d) => d.educationLevel).filter(Boolean))) as string[],
+    [data.documents]
+  );
+  const grades = useMemo(
+    () => Array.from(new Set(data.documents.map((d) => d.grade).filter(Boolean))) as string[],
+    [data.documents]
+  );
+  const subjects = useMemo(
+    () => Array.from(new Set(data.documents.map((d) => d.subject).filter(Boolean))) as string[],
+    [data.documents]
+  );
+  const languages = useMemo(
+    () => Array.from(new Set(data.documents.map((d) => d.language).filter(Boolean))) as string[],
+    [data.documents]
+  );
+
   const filtered = data.documents.filter((d) => {
-    const okType = typeFilter === 'All' || d.fileType === typeFilter;
-    const okQ = !search.trim() || d.title.toLowerCase().includes(search.toLowerCase()) || d.description.toLowerCase().includes(search.toLowerCase());
-    return okType && okQ;
+    const okType = typeFilter === 'All' || d.fileType === typeFilter || (d.files || []).some((f) => f.visible !== false && f.fileType === typeFilter);
+    const okLevel = levelFilter === 'All' || d.educationLevel === levelFilter;
+    const okGrade = gradeFilter === 'All' || d.grade === gradeFilter;
+    const okSubject = subjectFilter === 'All' || d.subject === subjectFilter;
+    const okLang = languageFilter === 'All' || d.language === languageFilter;
+    const okQ = documentMatchesSearch(d, search);
+    return okType && okLevel && okGrade && okSubject && okLang && okQ;
   });
+
   const sb = useResolvedSidebar(data, 'documents');
   const { mainCls } = getMainAndAsideOrder(sb.hasSidebar, sb.tpl.placement, sb.tpl.mobileBehavior, sb.tpl.sticky);
 
@@ -1913,8 +2322,10 @@ export function DocumentsListPage({ data }: { data: PublicBootstrapData }) {
         />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="font-display font-extrabold text-2xl">Documents & Resources</h1>
-            <p className="text-xs text-[#64748B] dark:text-slate-400">Guides, study templates, and presentation decks ready to preview and download.</p>
+            <h1 className="font-display font-extrabold text-2xl">Documents &amp; Resources</h1>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Guides, study notes, syllabus PDFs, and presentation decks ready to preview and download.
+            </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {types.map((t) => (
@@ -1933,51 +2344,134 @@ export function DocumentsListPage({ data }: { data: PublicBootstrapData }) {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search documents..."
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#041F3E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+              placeholder="Search topic, subject, Nepali/English..."
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#041F3E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs min-w-[210px]"
             />
           </div>
         </div>
+
+        {(levels.length > 0 || grades.length > 0 || subjects.length > 0 || languages.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] text-xs">
+            {levels.length > 0 && (
+              <select
+                value={levelFilter}
+                onChange={(e) => setLevelFilter(e.target.value)}
+                aria-label="Filter by education level"
+                className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B]"
+              >
+                <option value="All">All Levels</option>
+                {levels.map((l) => (
+                  <option key={l} value={l}>{l}</option>
+                ))}
+              </select>
+            )}
+            {grades.length > 0 && (
+              <select
+                value={gradeFilter}
+                onChange={(e) => setGradeFilter(e.target.value)}
+                aria-label="Filter by grade or class"
+                className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B]"
+              >
+                <option value="All">All Grades / Classes</option>
+                {grades.map((g) => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+            )}
+            {subjects.length > 0 && (
+              <select
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value)}
+                aria-label="Filter by subject"
+                className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B]"
+              >
+                <option value="All">All Subjects</option>
+                {subjects.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            )}
+            {languages.length > 0 && (
+              <select
+                value={languageFilter}
+                onChange={(e) => setLanguageFilter(e.target.value)}
+                aria-label="Filter by language"
+                className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B]"
+              >
+                <option value="All">All Languages</option>
+                {languages.map((lang) => (
+                  <option key={lang} value={lang}>{lang}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className={`${mainCls} bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl divide-y divide-[#E2E8F0] dark:divide-[#123661]`}>
             {filtered.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#64748B]">No documents match this filter.</div>
             ) : (
-              filtered.map((doc) => (
-                <div key={doc.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3.5">
-                    <FileTypeBadge fileType={doc.fileType} />
-                    <div>
-                      <Link href={`/documents/${doc.slug}`} className="font-display font-bold text-base hover:text-[#0667FD]">
-                        {doc.title}
-                      </Link>
-                      <p className="text-xs text-[#64748B] dark:text-slate-300 mt-0.5">{doc.description}</p>
-                      <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1 tabular-nums">
-                        {doc.fileType} · {doc.fileSize} · v{doc.version} · {doc.downloads} downloads
+              filtered.map((doc) => {
+                const attachments = getDocumentAttachments(doc, false);
+                return (
+                  <div key={doc.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3.5">
+                      <FileTypeBadge fileType={doc.fileType} />
+                      <div className="space-y-1">
+                        <Link href={`/documents/${doc.slug}`} className="font-display font-bold text-base hover:text-[#0667FD]">
+                          {doc.title}
+                        </Link>
+                        {(doc.educationLevel || doc.grade || doc.subject || doc.resourceType) && (
+                          <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                            {[doc.educationLevel, doc.grade, doc.subject, doc.resourceType, doc.language]
+                              .filter(Boolean)
+                              .map((badge, i) => (
+                                <span
+                                  key={`${doc.id}-meta-${i}`}
+                                  className="px-2 py-0.5 rounded bg-[#F1F5F9] dark:bg-[#0A294E] text-[#334155] dark:text-slate-200 font-medium"
+                                >
+                                  {badge}
+                                </span>
+                              ))}
+                          </div>
+                        )}
+                        <p className="text-xs text-[#64748B] dark:text-slate-300">{doc.description}</p>
+                        <div className="text-[11px] text-[#64748B] dark:text-slate-400 tabular-nums">
+                          {attachments.length > 1 ? `${attachments.length} attached files · ` : ''}
+                          {doc.fileType} · {doc.fileSize} · v{doc.version} · {doc.downloads} downloads
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Link
-                      href={`/documents/${doc.slug}`}
-                      className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] text-xs font-semibold hover:border-[#0667FD]"
-                    >
-                      Preview
-                    </Link>
-                    {doc.allowDownload && (
-                      <a
-                        href={`/api/documents/${doc.slug}/download`}
-                        download={doc.fileName}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Link
+                        href={`/documents/${doc.slug}`}
+                        className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] text-xs font-semibold hover:border-[#0667FD]"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download</span>
-                      </a>
-                    )}
+                        {attachments.length > 1 ? `Open (${attachments.length})` : 'Preview'}
+                      </Link>
+                      {doc.allowDownload && (
+                        <a
+                          href={`/api/documents/${doc.slug}/download`}
+                          download={doc.fileName}
+                          onClick={() =>
+                            trackPublicInteraction({
+                              eventType: 'document_download',
+                              path: `/documents/${doc.slug}`,
+                              entityType: 'document',
+                              entitySlug: doc.slug,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download</span>
+                        </a>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -1992,12 +2486,15 @@ export function DocumentsListPage({ data }: { data: PublicBootstrapData }) {
 export function DocumentDetailPage({ data, slug }: { data: PublicBootstrapData; slug: string }) {
   const [doc, setDoc] = useState<DocumentRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedFileId, setSelectedFileId] = useState<string>('');
 
   useEffect(() => {
     setLoading(true);
     fetchPublicDocument(slug)
       .then((d) => {
         setDoc(d);
+        const first = d ? getDocumentAttachments(d, false)[0] : null;
+        setSelectedFileId(first?.id || '');
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -2006,59 +2503,174 @@ export function DocumentDetailPage({ data, slug }: { data: PublicBootstrapData; 
   if (loading) return <PublicPageLayout data={data}><div className="py-12 text-center text-sm text-slate-500">Loading document...</div></PublicPageLayout>;
   if (!doc) return <NotFoundPage data={data} />;
 
+  const attachments = getDocumentAttachments(doc, false);
+  const activeAttachment = attachments.find((f) => f.id === selectedFileId) || attachments[0] || {
+    id: 'primary',
+    title: doc.title,
+    fileName: doc.fileName,
+    fileType: doc.fileType,
+    fileSize: doc.fileSize,
+    fileUrl: doc.fileUrl,
+    allowPreview: doc.allowPreview,
+    allowDownload: doc.allowDownload,
+    visible: true,
+    order: 1,
+    downloads: doc.downloads,
+  };
+  const canPreview = Boolean(doc.allowPreview && activeAttachment.allowPreview !== false);
+  const canDownload = Boolean(doc.allowDownload && activeAttachment.allowDownload !== false);
+  const downloadHref =
+    activeAttachment.id && activeAttachment.id !== 'primary'
+      ? `/api/documents/${doc.slug}/download?fileId=${encodeURIComponent(activeAttachment.id)}`
+      : `/api/documents/${doc.slug}/download`;
+
   return (
     <PublicPageLayout data={data}>
       <TemplateSidebarGrid pageKey="documentDetail" data={data}>
-      <div className="space-y-5">
-        <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <FileTypeBadge fileType={doc.fileType} />
-            <div>
-              <Link href="/documents" className="inline-flex items-center gap-1 text-xs font-semibold text-[#0667FD] hover:underline mb-1">
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>All Documents</span>
-              </Link>
-              <h1 className="font-display font-extrabold text-xl sm:text-2xl">{doc.title}</h1>
-              <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">{doc.description}</p>
-              <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1.5 tabular-nums">
-                {doc.fileType} ({doc.fileSize}) · Version {doc.version} · Updated {doc.publishedAt}
+        <div className="space-y-5">
+          <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <FileTypeBadge fileType={activeAttachment.fileType} />
+              <div>
+                <Link href="/documents" className="inline-flex items-center gap-1 text-xs font-semibold text-[#0667FD] hover:underline mb-1">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>All Documents</span>
+                </Link>
+                <h1 className="font-display font-extrabold text-xl sm:text-2xl">{doc.title}</h1>
+                <p className="text-xs text-[#64748B] dark:text-slate-300 mt-1">{doc.description}</p>
+                {(doc.educationLevel || doc.grade || doc.subject || doc.unit || doc.chapter || doc.topic || doc.language) && (
+                  <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]">
+                    {[doc.educationLevel, doc.grade, doc.subject, doc.unit, doc.chapter, doc.topic, doc.academicYear, doc.language]
+                      .filter(Boolean)
+                      .map((metaItem, idx) => (
+                        <span
+                          key={`${doc.id}-tag-${idx}`}
+                          className="px-2 py-0.5 rounded bg-[#F1F5F9] dark:bg-[#0A294E] text-[#334155] dark:text-slate-200 font-medium"
+                        >
+                          {metaItem}
+                        </span>
+                      ))}
+                  </div>
+                )}
+                <div className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1.5 tabular-nums">
+                  {activeAttachment.fileType} ({activeAttachment.fileSize}) · Version {doc.version} · Updated {doc.publishedAt}
+                </div>
               </div>
             </div>
-          </div>
-          {doc.allowDownload && (
-            <a
-              href={`/api/documents/${doc.slug}/download`}
-              download={doc.fileName}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4] shrink-0"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download File</span>
-            </a>
-          )}
-        </div>
-
-        <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl overflow-hidden">
-          {doc.fileType === 'PDF' && doc.allowPreview ? (
-            <iframe src={doc.fileUrl} title={doc.title} className="w-full h-[540px] bg-slate-100" />
-          ) : (
-            <div className="p-10 text-center space-y-3">
-              <FileText className="w-12 h-12 mx-auto text-[#0667FD]" />
-              <h2 className="font-display font-bold text-lg">Browser Preview Unavailable for {doc.fileType}</h2>
-              <p className="text-xs text-[#64748B] dark:text-slate-300 max-w-md mx-auto">
-                Download <strong>{doc.fileName}</strong> ({doc.fileSize}) to open and edit it in Microsoft Office, LibreOffice, or Google Docs/Slides.
-              </p>
+            {canDownload && (
               <a
-                href={`/api/documents/${doc.slug}/download`}
-                download={doc.fileName}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+                href={downloadHref}
+                download={activeAttachment.fileName}
+                onClick={() =>
+                  trackPublicInteraction({
+                    eventType: 'document_download',
+                    path: `/documents/${doc.slug}`,
+                    entityType: 'document',
+                    entitySlug: doc.slug,
+                  })
+                }
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4] shrink-0"
               >
                 <Download className="w-4 h-4" />
-                <span>Download {doc.fileType}</span>
+                <span>Download File</span>
               </a>
+            )}
+          </div>
+
+          {attachments.length > 1 && (
+            <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-4 space-y-2.5">
+              <div className="text-xs font-bold text-[#071A3A] dark:text-white">
+                Included Files ({attachments.length})
+              </div>
+              <div className="divide-y divide-[#E2E8F0] dark:divide-[#123661]">
+                {attachments.map((att) => {
+                  const isActive = att.id === activeAttachment.id;
+                  const itemHref = att.id === 'primary' ? `/api/documents/${doc.slug}/download` : `/api/documents/${doc.slug}/download?fileId=${encodeURIComponent(att.id)}`;
+                  return (
+                    <div key={att.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFileId(att.id)}
+                        className={`flex items-center gap-2.5 text-left font-medium ${isActive ? 'text-[#0667FD] dark:text-[#38BDF8] font-bold' : 'text-[#0F172A] dark:text-slate-200'}`}
+                      >
+                        <FileTypeBadge fileType={att.fileType} />
+                        <div>
+                          <div>{att.title || att.fileName}</div>
+                          <div className="text-[11px] text-[#64748B] dark:text-slate-400">
+                            {att.fileType} · {att.fileSize}
+                          </div>
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFileId(att.id)}
+                          className={`px-3 py-1 rounded-lg border text-[11px] font-semibold ${
+                            isActive ? 'border-[#0667FD] bg-[#EFF6FF] dark:bg-[#06244C] text-[#0667FD] dark:text-[#38BDF8]' : 'border-[#CBD5E1] dark:border-[#183E6B]'
+                          }`}
+                        >
+                          {isActive ? 'Selected' : 'Select'}
+                        </button>
+                        {doc.allowDownload && att.allowDownload !== false && (
+                          <a
+                            href={itemHref}
+                            download={att.fileName}
+                            onClick={() =>
+                              trackPublicInteraction({
+                                eventType: 'document_download',
+                                path: `/documents/${doc.slug}`,
+                                entityType: 'document',
+                                entitySlug: doc.slug,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#0667FD] text-white text-[11px] font-semibold hover:bg-[#0555D4]"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Download</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
+
+          <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl overflow-hidden">
+            {activeAttachment.fileType === 'PDF' && canPreview ? (
+              <iframe src={activeAttachment.fileUrl} title={activeAttachment.title || doc.title} className="w-full h-[540px] bg-slate-100" />
+            ) : (
+              <div className="p-10 text-center space-y-3">
+                <FileText className="w-12 h-12 mx-auto text-[#0667FD]" />
+                <h2 className="font-display font-bold text-lg">
+                  {canPreview
+                    ? `Browser Preview Unavailable for ${activeAttachment.fileType}`
+                    : 'Preview Disabled for This File'}
+                </h2>
+                <p className="text-xs text-[#64748B] dark:text-slate-300 max-w-md mx-auto">
+                  {canDownload ? (
+                    <>
+                      Download <strong>{activeAttachment.fileName}</strong> ({activeAttachment.fileSize}) to open and view it offline.
+                    </>
+                  ) : (
+                    'Downloads are currently disabled for this attachment.'
+                  )}
+                </p>
+                {canDownload && (
+                  <a
+                    href={downloadHref}
+                    download={activeAttachment.fileName}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download {activeAttachment.fileType}</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       </TemplateSidebarGrid>
     </PublicPageLayout>
   );
@@ -2073,6 +2685,7 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
   const [category, setCategory] = useState('General Inquiry');
   const [message, setMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [status, setStatus] = useState<{
     ok?: boolean;
     msg?: string;
@@ -2084,6 +2697,7 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (status.loading) return;
     setStatus({ loading: true });
     try {
       const idempotencyKey =
@@ -2109,7 +2723,11 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
       setEmail('');
       setSubject('');
       setMessage('');
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
     } catch (err) {
+      setTurnstileToken('');
+      setTurnstileResetKey((k) => k + 1);
       setStatus({ ok: false, msg: err instanceof Error ? err.message : 'Unable to send message' });
     }
   };
@@ -2126,110 +2744,124 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={handleSubmit}
-            className="lg:col-span-7 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label htmlFor="c-name" className="text-xs font-semibold">Name *</label>
-                <input
-                  id="c-name"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your full name"
-                  className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="c-email" className="text-xs font-semibold">Email *</label>
-                <input
-                  id="c-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label htmlFor="c-subject" className="text-xs font-semibold">Subject *</label>
-                <input
-                  id="c-subject"
-                  type="text"
-                  required
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="How can we collaborate?"
-                  className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="c-cat" className="text-xs font-semibold">Category</label>
-                <select
-                  id="c-cat"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-                >
-                  {['General Inquiry', 'Collaboration', 'Speaking & Events', 'Resource Feedback', 'Media & Licensing'].map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="c-msg" className="text-xs font-semibold">Message *</label>
-              <textarea
-                id="c-msg"
-                rows={5}
-                required
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Write your message..."
-                className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
-              />
-            </div>
-
-            {data.turnstileSiteKey && (
-              <TurnstileWidget
-                action="contact"
-                siteKey={data.turnstileSiteKey}
-                theme={resolved === 'dark' ? 'dark' : 'light'}
-                onVerify={setTurnstileToken}
-              />
-            )}
-
-            <button
-              type="submit"
-              disabled={status.loading}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
-            >
-              <span>{status.loading ? 'Sending...' : 'Send Message'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-            {status.msg && (
-              <div
-                className={`p-3 rounded-lg text-xs font-medium space-y-1 ${
-                  status.ok
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
-                    : 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60'
-                }`}
-              >
-                <p>{status.msg}</p>
+          {status.ok ? (
+            <div className="lg:col-span-7 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4">
+              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                <p className="text-sm font-semibold">{status.msg}</p>
                 {status.referenceNumber && (
-                  <p className="font-mono text-[11px]">Reference ID: {status.referenceNumber}</p>
+                  <p className="font-mono text-xs">Reference ID: {status.referenceNumber}</p>
                 )}
               </div>
-            )}
-          </form>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus({});
+                  setTurnstileToken('');
+                  setTurnstileResetKey((k) => k + 1);
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4]"
+              >
+                Send Another Message
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="lg:col-span-7 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label htmlFor="c-name" className="text-xs font-semibold">Name *</label>
+                  <input
+                    id="c-name"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your full name"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="c-email" className="text-xs font-semibold">Email *</label>
+                  <input
+                    id="c-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label htmlFor="c-subject" className="text-xs font-semibold">Subject *</label>
+                  <input
+                    id="c-subject"
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="How can we collaborate?"
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="c-cat" className="text-xs font-semibold">Category</label>
+                  <select
+                    id="c-cat"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+                  >
+                    {['General Inquiry', 'Collaboration', 'Speaking & Events', 'Resource Feedback', 'Media & Licensing'].map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="c-msg" className="text-xs font-semibold">Message *</label>
+                <textarea
+                  id="c-msg"
+                  rows={5}
+                  required
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Write your message..."
+                  className="w-full px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-xs"
+                />
+              </div>
+
+              {data.turnstileSiteKey && (
+                <TurnstileWidget
+                  action="contact"
+                  siteKey={data.turnstileSiteKey}
+                  theme={resolved === 'dark' ? 'dark' : 'light'}
+                  resetKey={turnstileResetKey}
+                  onVerify={setTurnstileToken}
+                />
+              )}
+
+              <button
+                type="submit"
+                disabled={status.loading}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-[#0667FD] text-white text-xs font-semibold hover:bg-[#0555D4] disabled:opacity-60"
+              >
+                <span>{status.loading ? 'Sending...' : 'Send Message'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              {status.msg && status.ok === false && (
+                <div className="p-3 rounded-lg text-xs font-medium bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60">
+                  <p>{status.msg}</p>
+                </div>
+              )}
+            </form>
+          )}
 
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-5 space-y-3">
@@ -2291,6 +2923,7 @@ export function ContactPage({ data }: { data: PublicBootstrapData }) {
   );
 }
 
+/* ================= 15B. DEDICATED RSS FEED PAGE ================= */
 /* ================= 12. SEARCH RESULTS PAGE ================= */
 export function SearchPage({ data }: { data: PublicBootstrapData }) {
   const { query, navigate } = useRouter();
@@ -2385,7 +3018,7 @@ export function SearchPage({ data }: { data: PublicBootstrapData }) {
                 className="flex items-center gap-4 bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] hover:border-[#0667FD] rounded-xl p-3.5"
               >
                 {r.thumbnail && (
-                  <img src={r.thumbnail} alt={r.title} className="w-20 h-14 rounded-lg object-cover shrink-0" referrerPolicy="no-referrer" />
+                  <img src={r.thumbnail} alt={r.title} loading="lazy" decoding="async" className="w-20 h-14 rounded-lg object-cover shrink-0" referrerPolicy="no-referrer" />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-semibold text-[#0667FD] dark:text-[#38BDF8]">
@@ -2528,6 +3161,118 @@ export function SitemapPage({ data }: { data: PublicBootstrapData }) {
           </div>
         </div>
       </div>
+      </TemplateSidebarGrid>
+    </PublicPageLayout>
+  );
+}
+
+/* ================= RSS FEED PAGE (/rss) ================= */
+export function RssFeedPage({ data }: { data: PublicBootstrapData }) {
+  const [copied, setCopied] = useState(false);
+  const feedUrl = typeof window !== 'undefined' ? `${window.location.origin}/rss.xml` : '/rss.xml';
+  const latestArticles = [...data.articles]
+    .sort((a, b) => String(b.publishedAt || b.createdAt).localeCompare(String(a.publishedAt || a.createdAt)))
+    .slice(0, 15);
+
+  const handleCopy = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(feedUrl).then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      }).catch(() => {});
+    }
+  };
+
+  return (
+    <PublicPageLayout data={data}>
+      <TemplateSidebarGrid pageKey="custom" data={data}>
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 sm:p-8 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  <Rss className="w-3.5 h-3.5" />
+                  <span>RSS 2.0 Feed</span>
+                </p>
+                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#071A3A] dark:text-white">
+                  RSS Feed — {data.settings.siteName}
+                </h1>
+                <p className="text-sm text-[#64748B] dark:text-slate-300 max-w-2xl">
+                  Subscribe to published articles and updates in any RSS reader such as Feedly, Inoreader, NetNewsWire, or Thunderbird.
+                </p>
+              </div>
+              <a
+                href="/rss.xml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-xs font-semibold"
+              >
+                <Rss className="w-3.5 h-3.5" />
+                <span>Open XML Feed</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+              <code className="flex-1 min-w-0 truncate text-xs font-mono text-[#071A3A] dark:text-slate-200">{feedUrl}</code>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#041F3E] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-[#082A52]"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied' : 'Copy Feed URL'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+              <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <p className="font-semibold text-[#071A3A] dark:text-white">1. Copy the Feed URL</p>
+                <p className="text-[#64748B] dark:text-slate-400 mt-0.5">Use the button above to copy the RSS XML address.</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <p className="font-semibold text-[#071A3A] dark:text-white">2. Paste in Your Reader</p>
+                <p className="text-[#64748B] dark:text-slate-400 mt-0.5">Add it as a new source inside any standard RSS 2.0 client.</p>
+              </div>
+              <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#02162E] border border-[#E2E8F0] dark:border-[#123661]">
+                <p className="font-semibold text-[#071A3A] dark:text-white">3. Stay Updated</p>
+                <p className="text-[#64748B] dark:text-slate-400 mt-0.5">New articles appear automatically when published.</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#123661] pb-2">
+              <h2 className="font-display font-bold text-base">Latest Feed Entries ({latestArticles.length})</h2>
+              <Link href="/articles" className="text-xs font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline">
+                Browse All Articles
+              </Link>
+            </div>
+            {latestArticles.length === 0 ? (
+              <p className="text-xs text-[#64748B] dark:text-slate-400 py-4">
+                No published articles are currently available in the feed.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[#E2E8F0] dark:divide-[#123661]">
+                {latestArticles.map((article) => (
+                  <li key={article.id} className="py-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/articles/${article.slug}`} className="font-semibold text-sm text-[#071A3A] dark:text-white hover:text-[#0667FD] dark:hover:text-[#38BDF8]">
+                        {article.title}
+                      </Link>
+                      {article.excerpt && (
+                        <p className="text-xs text-[#64748B] dark:text-slate-400 line-clamp-1 mt-0.5">{article.excerpt}</p>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-[#64748B] dark:text-slate-400 shrink-0">
+                      {(article.publishedAt || article.createdAt).slice(0, 10)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </TemplateSidebarGrid>
     </PublicPageLayout>
   );

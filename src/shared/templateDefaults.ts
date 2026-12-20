@@ -7,9 +7,16 @@ export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): Temp
     updatedBy: 'Salikram Timalsina',
     identity: {
       siteName: settings?.siteName || 'Salikram Timalsina',
+      personalName: 'Salikram Timalsina',
+      shortName: 'Salikram',
+      initials: 'ST',
       tagline: settings?.tagline || 'Success is a series of small wins.',
+      personalQuotation: settings?.tagline || 'Success is a series of small wins.',
+      shortIntro: settings?.bio || '',
+      optionalPhone: '',
       logoUrl: '/assets/extracted/hero_right_scene.png',
       darkLogoUrl: '/assets/extracted/hero_right_scene.png',
+      mobileLogoUrl: '',
       faviconUrl: '/assets/extracted/hero_right_scene.png',
       socialPreviewImage: '/assets/extracted/featured_article.png',
       authorPhotoUrl: '/assets/extracted/hero_right_scene.png',
@@ -43,7 +50,8 @@ export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): Temp
       showNewsletterBox: false,
       quickLinksHeading: 'Quick Links',
       infoLinksHeading: 'Information',
-      copyrightText: settings?.footerCopyright || '© 2026 Salikram Timalsina. All rights reserved.',
+      copyrightText: settings?.footerCopyright || '© {year} Salikram Timalsina. All rights reserved.',
+      autoCopyrightYear: true,
       creditText: settings?.footerCredit || 'Official Website · Kathmandu, Nepal',
       backgroundColor: '#03152D',
       darkBackgroundColor: '#020B17',
@@ -105,6 +113,27 @@ export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): Temp
       enabled: false,
       cssText: '',
     },
+  };
+}
+
+export function mergeTemplateDesign(
+  stored?: Partial<TemplateDesignConfig> | null,
+  settings?: Partial<SiteSettings>
+): TemplateDesignConfig {
+  const base = getDefaultTemplateDesign(settings);
+  if (!stored) return base;
+  return {
+    ...base,
+    ...stored,
+    identity: { ...base.identity, ...(stored.identity || {}) },
+    header: { ...base.header, ...(stored.header || {}) },
+    footer: { ...base.footer, ...(stored.footer || {}) },
+    typography: { ...base.typography, ...(stored.typography || {}) },
+    colors: { ...base.colors, ...(stored.colors || {}) },
+    layout: { ...base.layout, ...(stored.layout || {}) },
+    buttons: { ...base.buttons, ...(stored.buttons || {}) },
+    darkMode: { ...base.darkMode, ...(stored.darkMode || {}) },
+    customCss: { ...base.customCss, ...(stored.customCss || {}) },
   };
 }
 

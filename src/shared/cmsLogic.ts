@@ -1,6 +1,7 @@
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AnalyticsDateRangeQuery,
   ArticleRecord,
   AuditLogRecord,
   BackupRecord,
@@ -219,28 +220,144 @@ export function formatDurationCompact(avgSeconds: number): string {
   return `${mins}m ${String(secs).padStart(2, '0')}s`;
 }
 
+const KATHMANDU_OFFSET_MS = 345 * 60 * 1000;
+
+function toKathmanduYmd(ms: number): string {
+  return new Date(ms + KATHMANDU_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function kathmanduDayStartMs(ymd: string): number {
+  return Date.parse(`${ymd}T00:00:00+05:45`);
+}
+
+function kathmanduDayEndMs(ymd: string): number {
+  return Date.parse(`${ymd}T23:59:59.999+05:45`);
+}
+
+export function resolveKathmanduDateRange(
+  query?: AnalyticsDateRangeQuery,
+  nowMs: number = Date.now()
+): { startMs: number; endMs: number; label: string; startYmd: string; endYmd: string } {
+  const todayYmd = toKathmanduYmd(nowMs);
+  const preset = query?.range || '30d';
+  const oneDayMs = 86_400_000;
+
+  if (preset === 'today') {
+    return {
+      startMs: kathmanduDayStartMs(todayYmd),
+      endMs: kathmanduDayEndMs(todayYmd),
+      label: `Today (${todayYmd} NPT)`,
+      startYmd: todayYmd,
+      endYmd: todayYmd,
+    };
+  }
+  if (preset === 'yesterday') {
+    const ymd = toKathmanduYmd(nowMs - oneDayMs);
+    return {
+      startMs: kathmanduDayStartMs(ymd),
+      endMs: kathmanduDayEndMs(ymd),
+      label: `Yesterday (${ymd} NPT)`,
+      startYmd: ymd,
+      endYmd: ymd,
+    };
+  }
+  if (preset === '7d') {
+    const startYmd = toKathmanduYmd(nowMs - 6 * oneDayMs);
+    return {
+      startMs: kathmanduDayStartMs(startYmd),
+      endMs: kathmanduDayEndMs(todayYmd),
+      label: `Last 7 Days (${startYmd} to ${todayYmd} NPT)`,
+      startYmd,
+      endYmd: todayYmd,
+    };
+  }
+  if (preset === 'this_month') {
+    const startYmd = `${todayYmd.slice(0, 8)}01`;
+    return {
+      startMs: kathmanduDayStartMs(startYmd),
+      endMs: kathmanduDayEndMs(todayYmd),
+      label: `This Month (${startYmd} to ${todayYmd} NPT)`,
+      startYmd,
+      endYmd: todayYmd,
+    };
+  }
+  if (preset === 'this_year') {
+    const startYmd = `${todayYmd.slice(0, 4)}-01-01`;
+    return {
+      startMs: kathmanduDayStartMs(startYmd),
+      endMs: kathmanduDayEndMs(todayYmd),
+      label: `This Year (${startYmd} to ${todayYmd} NPT)`,
+      startYmd,
+      endYmd: todayYmd,
+    };
+  }
+  if (preset === 'custom' && query?.start && query?.end) {
+    const s = /^\d{4}-\d{2}-\d{2}$/.test(query.start) ? query.start : todayYmd;
+    const e = /^\d{4}-\d{2}-\d{2}$/.test(query.end) ? query.end : todayYmd;
+    const startYmd = s <= e ? s : e;
+    const endYmd = s <= e ? e : s;
+    return {
+      startMs: kathmanduDayStartMs(startYmd),
+      endMs: kathmanduDayEndMs(endYmd),
+      label: `${startYmd} to ${endYmd} (Asia/Kathmandu)`,
+      startYmd,
+      endYmd,
+    };
+  }
+
+  const startYmd = toKathmanduYmd(nowMs - 29 * oneDayMs);
+  return {
+    startMs: kathmanduDayStartMs(startYmd),
+    endMs: kathmanduDayEndMs(todayYmd),
+    label: `Last 30 Days (${startYmd} to ${todayYmd} NPT)`,
+    startYmd,
+    endYmd: todayYmd,
+  };
+}
+
 export function aggregateRealAnalytics(
   events: AnalyticsEventRow[],
   adSlots: AdSlotRecord[],
   articles: ArticleRecord[],
   adEvents: AdEventRow[] = [],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  rangeQuery?: AnalyticsDateRangeQuery
 ): {
   analytics: AdminOverviewData['analytics'];
   earnings: AdminOverviewData['earnings'];
 } {
-  const pageViewsCount = events.length;
-  const uniqueHashes = new Set(events.map((e) => e.visitorHash).filter(Boolean));
+  const activeRange = rangeQuery?.range ? resolveKathmanduDateRange(rangeQuery, nowMs) : null;
+  const scopedEvents = activeRange
+    ? events.filter((e) => {
+        const t = Date.parse(e.createdAt);
+        return !Number.isNaN(t) && t >= activeRange.startMs && t <= activeRange.endMs;
+      })
+    : events;
+  const scopedAdEvents = activeRange
+    ? adEvents.filter((ae) => {
+        const t = Date.parse(ae.createdAt);
+        return !Number.isNaN(t) && t >= activeRange.startMs && t <= activeRange.endMs;
+      })
+    : adEvents;
+
+  const pageViewEvents = scopedEvents.filter((e) => !e.eventType || e.eventType === 'pageview');
+  const videoPlays = scopedEvents.filter((e) => e.eventType === 'video_play').length;
+  const galleryOpens = scopedEvents.filter((e) => e.eventType === 'gallery_open').length;
+  const documentDownloads = scopedEvents.filter((e) => e.eventType === 'document_download').length;
+
+  const pageViewsCount = pageViewEvents.length;
+  const uniqueHashes = new Set(pageViewEvents.map((e) => e.visitorHash).filter(Boolean));
   const uniqueCount = uniqueHashes.size;
 
   const avgDur =
-    events.length > 0
-      ? events.reduce((acc, e) => acc + (Number.isFinite(e.durationSeconds) ? Math.max(0, e.durationSeconds) : 0), 0) / events.length
+    pageViewEvents.length > 0
+      ? pageViewEvents.reduce((acc, e) => acc + (Number.isFinite(e.durationSeconds) ? Math.max(0, e.durationSeconds) : 0), 0) /
+        pageViewEvents.length
       : 0;
 
   // Source breakdown
   const sourceCounts = new Map<string, number>();
-  for (const e of events) {
+  for (const e of pageViewEvents) {
     const src = e.referrerSource || 'Direct';
     sourceCounts.set(src, (sourceCounts.get(src) || 0) + 1);
   }
@@ -259,7 +376,7 @@ export function aggregateRealAnalytics(
 
   // Device breakdown
   const deviceCounts = new Map<string, number>();
-  for (const e of events) {
+  for (const e of pageViewEvents) {
     const dev = e.deviceType || 'Desktop';
     deviceCounts.set(dev, (deviceCounts.get(dev) || 0) + 1);
   }
@@ -274,7 +391,7 @@ export function aggregateRealAnalytics(
     color: devPalette[name] || '#2563EB',
   }));
 
-  // Time series for daily (last 6 four-hour buckets), weekly (last 7 days), monthly (4 weeks)
+  // Time series for daily (last 6 four-hour Kathmandu buckets), weekly (last 7 Kathmandu days), monthly (4 weeks)
   const dailyBuckets = [
     { label: '00:00', current: 0, previous: 0 },
     { label: '04:00', current: 0, previous: 0 },
@@ -285,7 +402,7 @@ export function aggregateRealAnalytics(
   ];
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const weeklyBuckets = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(nowMs - (6 - i) * 86_400_000);
+    const d = new Date(nowMs + KATHMANDU_OFFSET_MS - (6 - i) * 86_400_000);
     return { label: dayNames[d.getUTCDay()], current: 0, previous: 0 };
   });
   const monthlyBuckets = [
@@ -296,17 +413,16 @@ export function aggregateRealAnalytics(
   ];
 
   const oneDayMs = 86_400_000;
-  for (const ev of events) {
+  for (const ev of pageViewEvents) {
     const t = Date.parse(ev.createdAt);
     if (Number.isNaN(t)) continue;
     const ageMs = nowMs - t;
+    const nptHour = new Date(t + KATHMANDU_OFFSET_MS).getUTCHours();
     if (ageMs >= 0 && ageMs < oneDayMs) {
-      const hr = new Date(t).getHours();
-      const idx = Math.min(5, Math.floor(hr / 4));
+      const idx = Math.min(5, Math.floor(nptHour / 4));
       dailyBuckets[idx].current += 1;
     } else if (ageMs >= oneDayMs && ageMs < 2 * oneDayMs) {
-      const hr = new Date(t).getHours();
-      const idx = Math.min(5, Math.floor(hr / 4));
+      const idx = Math.min(5, Math.floor(nptHour / 4));
       dailyBuckets[idx].previous += 1;
     }
 
@@ -326,31 +442,37 @@ export function aggregateRealAnalytics(
     }
   }
 
-  // Top pages combining recorded telemetry paths + article view counts if telemetry sparse
+  // Top pages strictly from recorded telemetry paths within scope (never synthetic when filtered)
   const pathMap = new Map<string, number>();
-  for (const e of events) {
+  for (const e of pageViewEvents) {
     pathMap.set(e.path, (pathMap.get(e.path) || 0) + 1);
   }
   const topPagesFromEvents = Array.from(pathMap.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
+    .slice(0, 8)
     .map(([p, views]) => ({ path: p === '/' ? '/ (Homepage)' : p, views, delta: 'Live' }));
 
-  const fallbackTop = [...articles]
-    .filter((a) => a.status === 'published')
-    .sort((a, b) => b.views - a.views)
-    .slice(0, 3)
-    .map((a) => ({ path: `/articles/${a.slug}`, views: a.views, delta: 'Views' }));
+  const fallbackTop = activeRange
+    ? []
+    : [...articles]
+        .filter((a) => a.status === 'published' && a.views > 0)
+        .sort((a, b) => b.views - a.views)
+        .slice(0, 3)
+        .map((a) => ({ path: `/articles/${a.slug}`, views: a.views, delta: 'Views' }));
 
   // Ad telemetry (real recorded impressions & clicks only, never fabricated revenue!)
-  const totalImpressions = adSlots.reduce((acc, s) => acc + (s.impressions || 0), 0);
-  const totalClicks = adSlots.reduce((acc, s) => acc + (s.clicks || 0), 0);
+  const totalImpressions = activeRange
+    ? scopedAdEvents.filter((ae) => ae.eventType === 'impression').length
+    : adSlots.reduce((acc, s) => acc + (s.impressions || 0), 0);
+  const totalClicks = activeRange
+    ? scopedAdEvents.filter((ae) => ae.eventType === 'click').length
+    : adSlots.reduce((acc, s) => acc + (s.clicks || 0), 0);
   const ctr = totalImpressions > 0 ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%` : '0.00%';
 
   const revenueSeries = Array.from({ length: 7 }, (_, idx) => {
     const dayStart = nowMs - (6 - idx) * oneDayMs;
     const dLabel = new Date(dayStart).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Kathmandu' });
-    const dayCount = adEvents.filter((ae) => {
+    const dayCount = scopedAdEvents.filter((ae) => {
       const t = Date.parse(ae.createdAt);
       return !Number.isNaN(t) && Math.floor((nowMs - t) / oneDayMs) === 6 - idx;
     }).length;
@@ -365,6 +487,12 @@ export function aggregateRealAnalytics(
       uniqueVisitors: formatNumberCompact(uniqueCount),
       pageViews: formatNumberCompact(pageViewsCount),
       avgEngagement: formatDurationCompact(avgDur),
+      rangeLabel: activeRange?.label || 'All Recorded Events (Asia/Kathmandu)',
+      interactionCounts: {
+        videoPlays,
+        galleryOpens,
+        documentDownloads,
+      },
       trafficSeries: {
         daily: dailyBuckets,
         weekly: weeklyBuckets,

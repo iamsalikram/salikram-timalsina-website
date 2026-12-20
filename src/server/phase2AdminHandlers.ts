@@ -1,12 +1,14 @@
 import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
 import { buildContentSummaryRows } from '../shared/cmsLogic';
+import { scanDemoCandidates, type DemoEntityType } from '../shared/demoCleanup';
 import { computeReadingStats, extractHeadingsAndInjectIds, sanitizeCmsUrl, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
-import { getDefaultTemplateDesign } from '../shared/templateDefaults';
+import { getDefaultTemplateDesign, mergeTemplateDesign } from '../shared/templateDefaults';
 import type {
   AdCampaignRecord,
   AdItemRecord,
   AdminUiPreferences,
   AdvertisementSettings,
+  AnalyticsRangePreset,
   ArticleRecord,
   ArticleRevisionRecord,
   CategoryRecord,
@@ -636,9 +638,9 @@ export async function handlePhase2AdminRoute(params: {
     const nextVer = (prevDesign.version || 1) + 1;
     const now = new Date().toISOString();
     const sourceDraft = body.draftDesign || current.templateDraft || prevDesign;
+    const mergedDraft = mergeTemplateDesign(sourceDraft, current);
     const publishedDesign: TemplateDesignConfig = {
-      ...getDefaultTemplateDesign(current),
-      ...sourceDraft,
+      ...mergedDraft,
       version: nextVer,
       updatedAt: now,
       updatedBy: user.name,
@@ -655,6 +657,7 @@ export async function handlePhase2AdminRoute(params: {
       ...current,
       siteName: publishedDesign.identity.siteName || current.siteName,
       tagline: publishedDesign.identity.tagline || current.tagline,
+      bio: publishedDesign.identity.shortIntro?.trim() ? publishedDesign.identity.shortIntro : current.bio,
       primaryColor: publishedDesign.colors.primaryBlue || current.primaryColor,
       accentColor: publishedDesign.colors.accentSky || current.accentColor,
       footerCopyright: publishedDesign.footer.copyrightText || current.footerCopyright,
@@ -805,7 +808,10 @@ export async function handlePhase2AdminRoute(params: {
       endDate: body.endDate || null,
       notes: body.notes || '',
       manualSponsorshipAmount: Number(body.manualSponsorshipAmount || 0),
-      currency: body.currency || 'USD',
+      currency: body.currency || 'NPR',
+      contactDetails: body.contactDetails || '',
+      paymentStatus: body.paymentStatus || 'pending',
+      paymentDate: body.paymentDate || null,
       createdAt: body.createdAt || now,
       updatedAt: now,
     });
@@ -880,6 +886,178 @@ export async function handlePhase2AdminRoute(params: {
         activeUsers: users.filter((u) => u.status === 'active').length,
         totalUsers: users.length,
         recentSecurityEvents: logs.filter((l) => /auth|user|backup|settings|maintenance|security|home/i.test(l.action)).slice(0, 20),
+      },
+    };
+  }
+
+  if (pathname === '/api/admin/analytics' && method === 'GET') {
+    const rangeParam = (url.searchParams.get('range') || '30d') as AnalyticsRangePreset;
+    const allowed: AnalyticsRangePreset[] = ['today', 'yesterday', '7d', '30d', 'this_month', 'this_year', 'custom'];
+    const range = allowed.includes(rangeParam) ? rangeParam : '30d';
+    const start = url.searchParams.get('start') || undefined;
+    const end = url.searchParams.get('end') || undefined;
+    const summary = await repo.getAnalyticsSummary({ range, start, end });
+    return {
+      status: 200,
+      body: {
+        range,
+        start,
+        end,
+        ...summary,
+      },
+    };
+  }
+
+  // 6. Phase 9: Safe Demonstration Content Scanner & Cleanup
+  const loadDemoData = async () => {
+    const [articles, videos, albums, documents, announcements, comments, messages, subscribers, adItems, adSlots, adCampaigns] =
+      await Promise.all([
+        repo.listArticles(),
+        repo.listVideos(true),
+        repo.listGalleryAlbums(true),
+        repo.listDocuments(true),
+        repo.listAnnouncements(false),
+        repo.listComments(),
+        repo.listMessages(),
+        repo.listSubscribers(),
+        repo.listAdItems(),
+        repo.listAdSlots(),
+        repo.listAdCampaigns(),
+      ]);
+    return { articles, videos, albums, documents, announcements, comments, messages, subscribers, adItems, adSlots, adCampaigns };
+  };
+
+  if (pathname === '/api/admin/demo-cleanup/scan' && method === 'GET') {
+    const data = await loadDemoData();
+    return { status: 200, body: scanDemoCandidates(data) };
+  }
+
+  if (pathname === '/api/admin/demo-cleanup/execute' && method === 'POST') {
+    const body = await readJson<{
+      mode?: 'archive' | 'permanent';
+      items?: Array<{ entityType: DemoEntityType; id: string }>;
+    }>();
+    const mode = body.mode === 'permanent' ? 'permanent' : 'archive';
+    const requested = Array.isArray(body.items) ? body.items : [];
+    if (requested.length === 0) {
+      return { status: 400, body: { error: 'Select at least one demonstration record to clean up.' } };
+    }
+
+    const data = await loadDemoData();
+    const scan = scanDemoCandidates(data);
+    const validKeySet = new Set(scan.candidates.map((c) => `${c.entityType}:${c.id}`));
+    const targets = requested.filter((item) => item && validKeySet.has(`${item.entityType}:${item.id}`));
+
+    if (targets.length === 0) {
+      return { status: 400, body: { error: 'No matching demonstration records were found for cleanup.' } };
+    }
+
+    // Always create an automatic safety backup before mutating/removing content
+    const { record: safetyBackup } = await repo.createPersistedBackup(
+      user.email,
+      'full',
+      `Automatic pre-cleanup safety backup (${mode}, ${targets.length} item(s))`
+    );
+
+    let processedCount = 0;
+    const artMap = new Map(data.articles.map((a) => [a.id, a]));
+    const vidMap = new Map(data.videos.map((v) => [v.id, v]));
+    const albMap = new Map(data.albums.map((al) => [al.id, al]));
+    const docMap = new Map(data.documents.map((d) => [d.id, d]));
+    const annMap = new Map(data.announcements.map((an) => [an.id, an]));
+    const slotMap = new Map(data.adSlots.map((s) => [s.id, s]));
+    const adItemMap = new Map(data.adItems.map((i) => [i.id, i]));
+    const campMap = new Map(data.adCampaigns.map((c) => [c.id, c]));
+
+    for (const item of targets) {
+      if (item.entityType === 'article') {
+        const rec = artMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteArticle(rec.id);
+        else await repo.upsertArticle({ ...rec, status: 'archived', featured: false, updatedAt: new Date().toISOString() });
+        processedCount += 1;
+      } else if (item.entityType === 'video') {
+        const rec = vidMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteVideo(rec.id);
+        else await repo.upsertVideo({ ...rec, status: 'draft' });
+        processedCount += 1;
+      } else if (item.entityType === 'album') {
+        const rec = albMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteGalleryAlbum(rec.id);
+        else await repo.upsertGalleryAlbum({ ...rec, status: 'draft' });
+        processedCount += 1;
+      } else if (item.entityType === 'document') {
+        const rec = docMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteDocument(rec.id);
+        else await repo.upsertDocument({ ...rec, status: 'draft' });
+        processedCount += 1;
+      } else if (item.entityType === 'announcement') {
+        const rec = annMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteAnnouncement(rec.id);
+        else await repo.upsertAnnouncement({ ...rec, active: false });
+        processedCount += 1;
+      } else if (item.entityType === 'comment') {
+        if (mode === 'permanent') await repo.deleteComment(item.id);
+        else await repo.updateComment(item.id, { status: 'trashed' });
+        processedCount += 1;
+      } else if (item.entityType === 'message') {
+        if (mode === 'permanent') await repo.deleteMessage(item.id);
+        else await repo.updateMessage(item.id, { status: 'archived' });
+        processedCount += 1;
+      } else if (item.entityType === 'subscriber') {
+        if (mode === 'permanent') await repo.deleteSubscriber(item.id);
+        else await repo.updateSubscriber(item.id, { status: 'unsubscribed' });
+        processedCount += 1;
+      } else if (item.entityType === 'ad_item') {
+        const rec = adItemMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteAdItem(rec.id);
+        else await repo.upsertAdItem({ ...rec, status: 'paused', updatedAt: new Date().toISOString() });
+        processedCount += 1;
+      } else if (item.entityType === 'ad_slot') {
+        const rec = slotMap.get(item.id);
+        if (!rec) continue;
+        await repo.upsertAdSlot({
+          ...rec,
+          enabled: false,
+          mode: 'disabled',
+          updatedAt: new Date().toISOString(),
+        });
+        processedCount += 1;
+      } else if (item.entityType === 'ad_campaign') {
+        const rec = campMap.get(item.id);
+        if (!rec) continue;
+        if (mode === 'permanent') await repo.deleteAdCampaign(rec.id);
+        else await repo.upsertAdCampaign({ ...rec, status: 'paused', updatedAt: new Date().toISOString() });
+        processedCount += 1;
+      }
+    }
+
+    await repo.appendAuditLog({
+      id: `aud-${Date.now()}`,
+      actorEmail: user.email,
+      actorName: user.name,
+      action: 'demo_cleanup.execute',
+      entityType: 'system',
+      entityId: safetyBackup.id,
+      summary: `Demo cleanup (${mode}) processed ${processedCount} record(s) after saving safety backup ${safetyBackup.id}`,
+      iconType: 'settings',
+      createdAt: new Date().toISOString(),
+    });
+
+    const afterData = await loadDemoData();
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        mode,
+        processedCount,
+        safetyBackupId: safetyBackup.id,
+        scan: scanDemoCandidates(afterData),
       },
     };
   }

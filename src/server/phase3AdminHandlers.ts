@@ -5,6 +5,7 @@ import {
   DEFAULT_AUTO_REPLY_SETTINGS,
   DEFAULT_EMAIL_TEMPLATES,
   OFFICIAL_EMAIL_IDENTITY,
+  buildEmailBrandingOpts,
   mergeCommunicationSettings,
   mergePopupConfig,
   mergeTickerSettings,
@@ -350,10 +351,9 @@ export async function handlePhase3AdminRoute(
         message: 'This is a safe administrator test email triggered from the Administration Console.',
         admin_message_url: `https://admin.${settings.domain || 'salikramtimalsina.com.np'}/messages`,
       },
-      {
+      buildEmailBrandingOpts(settings, comm, {
         allowMessageVariable: tpl.key === 'admin_contact_notification' || tpl.key === 'system_alert',
-        footerText: comm.autoReply.footerText || DEFAULT_AUTO_REPLY_SETTINGS.footerText,
-      }
+      })
     );
     const res = await sendOrDraftManualEmail({
       commRepo,

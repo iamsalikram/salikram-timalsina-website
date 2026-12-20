@@ -7,6 +7,10 @@ import {
   BookOpen,
   Calendar as CalendarIcon,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
   Clock,
   Edit3,
   ExternalLink,
@@ -26,15 +30,29 @@ import {
   Settings,
   Sliders,
   Smartphone,
+  Sparkles,
   Tablet,
   Upload,
   Users,
   Video,
   Wrench,
+  X,
   Zap,
 } from 'lucide-react';
-import type { AdminModuleKey, AdminOverviewData, AdminUiPreferences, SiteSettings } from '../../shared/types';
+import type {
+  AdSlotRecord,
+  AdminModuleKey,
+  AdminOverviewData,
+  AdminUiPreferences,
+  ArticleRecord,
+  DocumentRecord,
+  HomeLayoutDocument,
+  MediaAssetRecord,
+  PageRecord,
+  SiteSettings,
+} from '../../shared/types';
 import { getDefaultAdminUiPreferences } from '../../shared/templateDefaults';
+import { SEEDED_ARTICLE_IDS, SEEDED_DOCUMENT_IDS } from '../../shared/demoCleanup';
 import { useRouter } from '../router';
 import { STLogoMark } from '../components/BrandMark';
 import { getPublicSiteUrl } from '../api';
@@ -53,6 +71,12 @@ type OverviewTabKey = 'overview' | 'content-summary' | 'performance' | 'website-
 export function AdminDashboardView({
   overview,
   settings,
+  articles = [],
+  documents = [],
+  pages = [],
+  mediaAssets = [],
+  adSlots = [],
+  homeLayout,
   preferences,
   activeTab = 'overview',
   onTabChange,
@@ -69,6 +93,12 @@ export function AdminDashboardView({
   overview: AdminOverviewData;
   integrations?: SiteSettings['integrations'];
   settings?: SiteSettings;
+  articles?: ArticleRecord[];
+  documents?: DocumentRecord[];
+  pages?: PageRecord[];
+  mediaAssets?: MediaAssetRecord[];
+  adSlots?: AdSlotRecord[];
+  homeLayout?: HomeLayoutDocument;
   preferences?: AdminUiPreferences;
   activeTab?: string;
   onTabChange?: (tab: string) => void;
@@ -88,6 +118,7 @@ export function AdminDashboardView({
   const [timeframe, setTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [commTab, setCommTab] = useState<'comments' | 'messages'>('comments');
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [checklistExpanded, setChecklistExpanded] = useState(false);
 
   const currentTab: OverviewTabKey =
     activeTab && ['overview', 'content-summary', 'performance', 'website-health', 'recent-activity'].includes(activeTab)
@@ -163,6 +194,230 @@ export function AdminDashboardView({
   const radius = 32;
   const circ = 2 * Math.PI * radius;
   let offset = 0;
+
+  const manualDoneSet = new Set(effectivePrefs.checklistManualDone || []);
+  const toggleChecklistManual = async (id: string) => {
+    const next = new Set(manualDoneSet);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    await onSavePreferences?.({ ...effectivePrefs, checklistManualDone: Array.from(next) });
+  };
+
+  const td = settings?.templateDesign;
+  const isCustomAsset = (u?: string) => Boolean(u && u.trim() && !u.endsWith('/hero_right_scene.png'));
+  const heroBlock = homeLayout?.blocks?.find((b) => b.type === 'hero');
+  const heroPortrait = String((heroBlock?.content as Record<string, unknown> | undefined)?.imageUrl || '');
+  const aboutPage = pages.find((p) => p.id === 'pg-about' || p.slug === 'about');
+  const aboutContent = (aboutPage?.content || {}) as Record<string, unknown>;
+  const hasStructuredAbout = Boolean(
+    aboutContent.detailedBio ||
+      (Array.isArray(aboutContent.experience) && aboutContent.experience.length > 0) ||
+      (Array.isArray(aboutContent.education) && aboutContent.education.length > 0) ||
+      (Array.isArray(aboutContent.skills) && aboutContent.skills.length > 0) ||
+      aboutContent.cvUrl
+  );
+  const bareSocialDefaults = new Set([
+    'https://facebook.com',
+    'https://instagram.com',
+    'https://youtube.com',
+    'https://tiktok.com',
+    'https://linkedin.com',
+    'https://x.com',
+    'https://twitter.com',
+  ]);
+  const hasCustomSocial = (settings?.socialLinks || []).some(
+    (s) => s.visible && s.url && !bareSocialDefaults.has(s.url.replace(/\/+$/, '').toLowerCase())
+  );
+  const emailInt = (settings?.integrations || []).find(
+    (i) => i.id.includes('email') || i.id.includes('resend') || i.provider.toLowerCase().includes('resend')
+  );
+  const turnstileInt = (settings?.integrations || []).find(
+    (i) => i.id.includes('turnstile') || i.provider.toLowerCase().includes('turnstile')
+  );
+  const activeSeededArticles = articles.filter(
+    (a) => SEEDED_ARTICLE_IDS.has(a.id) && a.status !== 'archived' && a.status !== 'trashed'
+  ).length;
+  const activeSeededDocs = documents.filter(
+    (d) => SEEDED_DOCUMENT_IDS.has(d.id) && d.status === 'published'
+  ).length;
+
+  const setupChecklist: Array<{
+    id: string;
+    group: string;
+    title: string;
+    hint: string;
+    autoVerified: boolean;
+    target: AdminModuleKey;
+    tab?: string;
+  }> = [
+    {
+      id: 'site-identity',
+      group: 'Brand & Layout',
+      title: 'Site Identity, Personal Name & Tagline',
+      hint: td?.identity?.personalName ? `Active: ${td.identity.personalName}` : 'Verify site title, tagline & copyright details',
+      autoVerified: Boolean(settings?.siteName && settings?.tagline && td?.identity?.personalName),
+      target: 'template-editor',
+      tab: 'identity',
+    },
+    {
+      id: 'brand-logos',
+      group: 'Brand & Layout',
+      title: 'Upload Custom Light, Dark & Mobile Logos & Favicon',
+      hint: isCustomAsset(td?.identity?.logoUrl)
+        ? 'Custom brand logo asset configured'
+        : 'Still using default placeholder asset — upload custom brand logo & favicon',
+      autoVerified: isCustomAsset(td?.identity?.logoUrl) && isCustomAsset(td?.identity?.faviconUrl),
+      target: 'template-editor',
+      tab: 'identity',
+    },
+    {
+      id: 'hero-portrait',
+      group: 'Brand & Layout',
+      title: 'Hero Headline, Quotation & Personal Portrait',
+      hint: heroPortrait && !heroPortrait.endsWith('/hero_right_scene.png')
+        ? 'Custom hero portrait & framing active'
+        : 'Update hero portrait & focal crop in Home Manager',
+      autoVerified: Boolean(heroPortrait && !heroPortrait.endsWith('/hero_right_scene.png')),
+      target: 'home-manager',
+    },
+    {
+      id: 'about-profile',
+      group: 'Personal Content',
+      title: 'Complete About Me Profile, Journey & CV/Resume',
+      hint: hasStructuredAbout
+        ? 'Structured personal bio/sections detected'
+        : 'Add structured education, experience, skills & CV link without placeholders',
+      autoVerified: hasStructuredAbout,
+      target: 'pages',
+    },
+    {
+      id: 'nav-footer',
+      group: 'Brand & Layout',
+      title: 'Navigation Menu & Dynamic {year} Copyright',
+      hint: settings?.footerCopyright?.includes('{year}') || td?.footer?.autoCopyrightYear
+        ? 'Auto-updating copyright year enabled'
+        : 'Configure navigation items & copyright template',
+      autoVerified: Boolean((settings?.navigation?.length || 0) > 0 && (td?.footer?.autoCopyrightYear || settings?.footerCopyright?.includes('{year}'))),
+      target: 'template-editor',
+      tab: 'navigation',
+    },
+    {
+      id: 'social-urls',
+      group: 'Personal Content',
+      title: 'Connect Official Social Media Profile URLs',
+      hint: hasCustomSocial
+        ? 'Custom social profile link detected'
+        : 'Replace generic platform URLs with your actual social handles',
+      autoVerified: hasCustomSocial,
+      target: 'template-editor',
+      tab: 'social',
+    },
+    {
+      id: 'contact-faqs',
+      group: 'Personal Content',
+      title: 'Official Contact Email & Contact Page FAQs',
+      hint: settings?.contactEmail ? `Contact address: ${settings.contactEmail}` : 'Verify official contact address and FAQ items',
+      autoVerified: Boolean(settings?.contactEmail && (settings?.contactFaqs?.length || 0) > 0),
+      target: 'messages',
+    },
+    {
+      id: 'resend-email',
+      group: 'Integrations & Security',
+      title: 'Verify Resend Transactional Email & Auto-Replies',
+      hint: emailInt && emailInt.status !== 'unconfigured'
+        ? `Provider status: ${emailInt.status}`
+        : 'Check Resend domain verification and test dispatch in Integrations',
+      autoVerified: Boolean(emailInt && emailInt.status !== 'unconfigured'),
+      target: 'integrations',
+    },
+    {
+      id: 'turnstile-bot',
+      group: 'Integrations & Security',
+      title: 'Configure Cloudflare Turnstile Anti-Spam Keys',
+      hint: turnstileInt && turnstileInt.status !== 'unconfigured'
+        ? `Turnstile status: ${turnstileInt.status}`
+        : 'Bind Turnstile site/secret keys for Contact, Comments & Newsletter forms',
+      autoVerified: Boolean(turnstileInt && turnstileInt.status !== 'unconfigured'),
+      target: 'security',
+    },
+    {
+      id: 'seo-verification',
+      group: 'SEO & Growth',
+      title: 'SEO Meta Defaults, JSON-LD & Search Verification',
+      hint: settings?.seoConfig?.googleVerificationCode || settings?.seoConfig?.bingVerificationCode
+        ? 'Search verification code configured'
+        : 'Add Google/Bing verification codes and inspect default OG image',
+      autoVerified: Boolean(
+        settings?.seoConfig?.enableJsonLd !== false &&
+          (settings?.seoConfig?.googleVerificationCode || settings?.seoConfig?.bingVerificationCode)
+      ),
+      target: 'seo',
+    },
+    {
+      id: 'analytics-tags',
+      group: 'SEO & Growth',
+      title: 'Connect Google Analytics 4 or Cloudflare Analytics',
+      hint: settings?.analyticsConfig?.ga4Enabled || settings?.analyticsConfig?.cfWebAnalyticsEnabled
+        ? 'External analytics beacon enabled'
+        : 'Optional: enable GA4 Measurement ID or Cloudflare Web Analytics token',
+      autoVerified: Boolean(
+        (settings?.analyticsConfig?.ga4Enabled && settings?.analyticsConfig?.ga4MeasurementId) ||
+          (settings?.analyticsConfig?.cfWebAnalyticsEnabled && settings?.analyticsConfig?.cfAnalyticsToken)
+      ),
+      target: 'settings',
+    },
+    {
+      id: 'documents-resources',
+      group: 'Personal Content',
+      title: 'Publish Real Educational Documents & Study Files',
+      hint: documents.some((d) => !SEEDED_DOCUMENT_IDS.has(d.id) && d.status === 'published')
+        ? 'Original published study documents detected'
+        : `Upload original PDF/DOCX resources (${mediaAssets.length} media assets uploaded)`,
+      autoVerified: documents.some((d) => !SEEDED_DOCUMENT_IDS.has(d.id) && d.status === 'published'),
+      target: 'documents',
+    },
+    {
+      id: 'ads-readiness',
+      group: 'SEO & Growth',
+      title: 'Disable Demo Ad Placeholders & Configure Real Slots',
+      hint: settings?.demoAdPlaceholders === false
+        ? `Demo placeholders disabled (${adSlots.filter((s) => s.enabled).length} slots enabled)`
+        : 'Turn off demo ad placeholders in Advertisement Manager before launch',
+      autoVerified: settings?.demoAdPlaceholders === false,
+      target: 'ads',
+    },
+    {
+      id: 'demo-cleanup',
+      group: 'Launch Operations',
+      title: 'Archive or Remove Remaining Sample Demo Content',
+      hint: activeSeededArticles === 0 && activeSeededDocs === 0
+        ? 'No active seeded demo articles or documents remaining'
+        : `${activeSeededArticles} seeded articles & ${activeSeededDocs} seeded docs active — review in Cleanup Tool`,
+      autoVerified: activeSeededArticles === 0 && activeSeededDocs === 0,
+      target: 'backup',
+    },
+    {
+      id: 'd1-migration-0007',
+      group: 'Launch Operations',
+      title: 'Apply Remote D1 Migration 0007 (Educational & Payment Columns)',
+      hint: 'Run: npx wrangler d1 migrations apply salikram-cms-db --remote — check off once verified',
+      autoVerified: false,
+      target: 'backup',
+    },
+    {
+      id: 'prelaunch-backup',
+      group: 'Launch Operations',
+      title: 'Create & Verify Pre-Launch Full CMS Backup',
+      hint: overview.latestBackupAt
+        ? `Latest snapshot recorded: ${overview.latestBackupAt}`
+        : 'Generate a full database + media inventory backup before public launch',
+      autoVerified: Boolean(overview.latestBackupAt),
+      target: 'backup',
+    },
+  ];
+
+  const completedChecklistCount = setupChecklist.filter((item) => item.autoVerified || manualDoneSet.has(item.id)).length;
+  const checklistPct = Math.round((completedChecklistCount / setupChecklist.length) * 100);
 
   return (
     <div className="space-y-3.5">
@@ -276,6 +531,153 @@ export function AdminDashboardView({
               <span>Maintenance Centre</span>
             </button>
           </div>
+        </section>
+      )}
+
+      {/* Collapsible 16-Item Personalisation & Launch Readiness Checklist */}
+      {effectivePrefs.checklistDismissed ? (
+        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] text-xs">
+          <div className="flex items-center gap-2 text-[#475467] dark:text-slate-300">
+            <Sparkles className="w-3.5 h-3.5 text-[#155EEF]" />
+            <span>
+              <strong>Personalisation Setup Checklist</strong> ({completedChecklistCount}/{setupChecklist.length} complete)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSavePreferences?.({ ...effectivePrefs, checklistDismissed: false })}
+            className="text-[11.5px] font-semibold text-[#155EEF] hover:underline"
+          >
+            Show Setup Checklist
+          </button>
+        </div>
+      ) : (
+        <section
+          aria-label="Personalisation Setup Checklist"
+          className="rounded-xl bg-white dark:bg-[#041C3A] border border-[#E4E7EC] dark:border-[#123661] shadow-sm overflow-hidden"
+        >
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#F9FAFB] dark:bg-[#03152D] border-b border-[#E4E7EC] dark:border-[#123661]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-[#EFF4FF] dark:bg-blue-950/60 text-[#155EEF] flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display font-bold text-[13.5px] text-[#101828] dark:text-white">
+                    Personalisation &amp; Launch Readiness Checklist
+                  </h2>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#EFF4FF] dark:bg-blue-950/70 text-[#155EEF] dark:text-sky-300 tabular-nums">
+                    {completedChecklistCount} / {setupChecklist.length} ({checklistPct}%)
+                  </span>
+                </div>
+                <p className="text-[11.5px] text-[#667085] dark:text-slate-400">
+                  Live auto-checks combined with manual pre-launch sign-offs so your personal site ships cleanly.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden sm:block w-28 h-2 rounded-full bg-slate-200 dark:bg-[#0D2E54] overflow-hidden">
+                <div
+                  className="h-full bg-[#155EEF] transition-all duration-300"
+                  style={{ width: `${checklistPct}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setChecklistExpanded((v) => !v)}
+                className={CMS_BTN_SECONDARY}
+              >
+                {checklistExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>{checklistExpanded ? 'Collapse' : 'Expand 16 Items'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSavePreferences?.({ ...effectivePrefs, checklistDismissed: true })}
+                title="Dismiss checklist (can be restored anytime)"
+                aria-label="Dismiss Personalisation Checklist"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#0A2547]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {checklistExpanded && (
+            <div className="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {setupChecklist.map((item, idx) => {
+                const isDone = item.autoVerified || manualDoneSet.has(item.id);
+                const statusLabel = item.autoVerified
+                  ? 'Auto-Verified'
+                  : manualDoneSet.has(item.id)
+                    ? 'Marked Done'
+                    : 'Pending';
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-lg border p-2.5 flex items-start justify-between gap-2.5 transition-colors ${
+                      isDone
+                        ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20'
+                        : 'border-[#E4E7EC] dark:border-[#123661] bg-[#F9FAFB]/60 dark:bg-[#03152D]/60'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleChecklistManual(item.id)}
+                        disabled={item.autoVerified}
+                        title={
+                          item.autoVerified
+                            ? 'Automatically verified from saved settings'
+                            : manualDoneSet.has(item.id)
+                              ? 'Unmark completion'
+                              : 'Mark step complete'
+                        }
+                        className="mt-0.5 shrink-0 text-[#155EEF] disabled:cursor-default"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-slate-400 hover:text-[#155EEF]" />
+                        )}
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="text-[12px] font-semibold text-[#101828] dark:text-white">
+                            {item.title}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#667085] dark:text-slate-400 mt-0.5 leading-snug">
+                          {item.hint}
+                        </p>
+                        <div className="mt-1 flex items-center gap-2 text-[10.5px]">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">{item.group}</span>
+                          <span>·</span>
+                          <span
+                            className={`font-semibold ${
+                              isDone ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateModule(item.target, item.tab ? { tab: item.tab } : undefined)}
+                      className="shrink-0 text-[11px] font-semibold text-[#155EEF] dark:text-sky-300 hover:underline whitespace-nowrap pt-0.5"
+                    >
+                      Configure →
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

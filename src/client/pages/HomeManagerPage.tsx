@@ -925,6 +925,49 @@ export function HomeManagerView({
                     className="w-full mt-1 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
                   />
                 </div>
+                {(['hero', 'about_me', 'featured_article', 'custom_section'].includes(selectedBlock.type)) && (
+                  <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                    <div className="font-semibold text-[11px]">Responsive Image Crop &amp; Focal Point</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ['focalPointDesktop', 'Desktop Crop'],
+                          ['focalPointTablet', 'Tablet Crop'],
+                          ['focalPointMobile', 'Mobile Crop'],
+                        ] as const
+                      ).map(([field, lbl]) => (
+                        <div key={field}>
+                          <label className="text-[10px] font-semibold text-slate-500">{lbl}</label>
+                          <select
+                            disabled={lockLevel === 'content'}
+                            value={selectedBlock.style[field] || ''}
+                            onChange={(e) => updateBlockStyle(selectedBlock.id, { [field]: e.target.value || undefined })}
+                            className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] disabled:opacity-50"
+                          >
+                            <option value="">Default</option>
+                            <option value="center top">Top / Face</option>
+                            <option value="center center">Center</option>
+                            <option value="center bottom">Bottom</option>
+                            <option value="left center">Left Center</option>
+                            <option value="right center">Right Center</option>
+                          </select>
+                        </div>
+                      ))}
+                      <div>
+                        <label className="text-[10px] font-semibold text-slate-500">Image Fit</label>
+                        <select
+                          disabled={lockLevel === 'content'}
+                          value={selectedBlock.style.imageFit || 'cover'}
+                          onChange={(e) => updateBlockStyle(selectedBlock.id, { imageFit: e.target.value as 'cover' | 'contain' })}
+                          className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] disabled:opacity-50"
+                        >
+                          <option value="cover">Cover (Fill)</option>
+                          <option value="contain">Contain (No Crop)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {lockLevel === 'content' && (
                   <p className="text-[10px] text-amber-600">Switch lock level to Design Editing or Advanced Layout to edit layout/styles.</p>
                 )}

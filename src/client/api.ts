@@ -5,6 +5,7 @@ import type {
   AdminOverviewData,
   AdminUiPreferences,
   AdvertisementSettings,
+  AnalyticsDateRangeQuery,
   AnnouncementRecord,
   ArticleRecord,
   ArticleRevisionRecord,
@@ -252,6 +253,7 @@ export async function unsubscribeNewsletter(input: string | { email?: string; to
 }
 
 export function trackPublicPageView(payload: {
+  eventType?: 'pageview' | 'video_play' | 'gallery_open' | 'document_download';
   path: string;
   entityType?: string;
   entitySlug?: string;
@@ -265,6 +267,8 @@ export function trackPublicPageView(payload: {
     keepalive: true,
   }).catch(() => {});
 }
+
+export const trackPublicInteraction = trackPublicPageView;
 
 export function trackPublicAdEvent(slotKey: string, eventType: 'impression' | 'click', reqPath: string, adId?: string) {
   if (typeof window === 'undefined') return;
@@ -807,6 +811,20 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
         popupConfig: import('../shared/communication').PopupAnnouncementConfig;
       }>('/api/admin/announcements/ticker-config', { method: 'PUT', body: JSON.stringify(payload) }),
     listSubscribersExtended: () => req<import('../shared/types').SubscriberRecord[]>('/api/admin/newsletter/subscribers-extended'),
+    getAnalyticsSummary: (params?: AnalyticsDateRangeQuery) => {
+      const sp = new URLSearchParams();
+      if (params?.range) sp.set('range', params.range);
+      if (params?.start) sp.set('start', params.start);
+      if (params?.end) sp.set('end', params.end);
+      const qs = sp.toString();
+      return req<{
+        range: string;
+        start?: string;
+        end?: string;
+        analytics: AdminOverviewData['analytics'];
+        earnings: AdminOverviewData['earnings'];
+      }>(`/api/admin/analytics${qs ? `?${qs}` : ''}`);
+    },
     resendSubscriberConfirmation: (id: string) =>
       req<{
         ok: boolean;
@@ -820,6 +838,22 @@ export function createAdminClient(opts: { previewDemo: boolean; token?: string |
       }>(`/api/admin/newsletter/subscribers/${encodeURIComponent(id)}/resend-confirm`, {
         method: 'POST',
         body: '{}',
+      }),
+
+    scanDemoCleanup: () => req<import('../shared/demoCleanup').DemoScanResult>('/api/admin/demo-cleanup/scan'),
+    executeDemoCleanup: (payload: {
+      mode: 'archive' | 'permanent';
+      items: Array<{ entityType: import('../shared/demoCleanup').DemoEntityType; id: string }>;
+    }) =>
+      req<{
+        ok: boolean;
+        mode: 'archive' | 'permanent';
+        processedCount: number;
+        safetyBackupId: string;
+        scan: import('../shared/demoCleanup').DemoScanResult;
+      }>('/api/admin/demo-cleanup/execute', {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }),
   };
 }

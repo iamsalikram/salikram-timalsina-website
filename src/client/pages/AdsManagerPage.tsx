@@ -129,6 +129,11 @@ export function AdsManagerPage({
     notes: '',
     manualSponsorshipAmount: 0,
     currency: 'NPR',
+    contactDetails: '',
+    paymentStatus: 'pending',
+    paymentDate: null,
+    startDate: null,
+    endDate: null,
   });
 
   const loadBundle = async () => {
@@ -732,9 +737,9 @@ export function AdsManagerPage({
 
       {/* Campaigns */}
       {tab === 'campaigns' && (
-        <div className="grid lg:grid-cols-[340px_minmax(0,1fr)] gap-4 items-start">
+        <div className="grid lg:grid-cols-[360px_minmax(0,1fr)] gap-4 items-start">
           <CmsCard title={campaignForm.id ? 'Edit Ad Campaign' : 'New Sponsorship Campaign'}>
-            <div className="space-y-3">
+            <div className="space-y-3 text-xs">
               <input
                 type="text"
                 placeholder="Campaign Name"
@@ -749,23 +754,106 @@ export function AdsManagerPage({
                 onChange={(e) => setCampaignForm((p) => ({ ...p, advertiser: e.target.value }))}
                 className={CMS_INPUT_CLS}
               />
+              <input
+                type="text"
+                placeholder="Sponsor Contact (Email / Phone / Handle)"
+                value={campaignForm.contactDetails || ''}
+                onChange={(e) => setCampaignForm((p) => ({ ...p, contactDetails: e.target.value }))}
+                className={CMS_INPUT_CLS}
+              />
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  placeholder="Manual Fee"
-                  value={campaignForm.manualSponsorshipAmount ?? 0}
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Sponsorship Amount</label>
+                  <input
+                    type="number"
+                    placeholder="Manual Fee"
+                    value={campaignForm.manualSponsorshipAmount ?? 0}
+                    onChange={(e) =>
+                      setCampaignForm((p) => ({ ...p, manualSponsorshipAmount: Number(e.target.value) }))
+                    }
+                    className={CMS_INPUT_CLS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Currency</label>
+                  <input
+                    type="text"
+                    placeholder="NPR / USD"
+                    value={campaignForm.currency || 'NPR'}
+                    onChange={(e) => setCampaignForm((p) => ({ ...p, currency: e.target.value }))}
+                    className={CMS_INPUT_CLS}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Payment Status</label>
+                  <select
+                    value={campaignForm.paymentStatus || 'pending'}
+                    onChange={(e) =>
+                      setCampaignForm((p) => ({
+                        ...p,
+                        paymentStatus: e.target.value as AdCampaignRecord['paymentStatus'],
+                      }))
+                    }
+                    className={CMS_INPUT_CLS}
+                  >
+                    <option value="paid">Paid</option>
+                    <option value="pending">Pending</option>
+                    <option value="partial">Partial</option>
+                    <option value="unpaid">Unpaid</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Payment Date</label>
+                  <input
+                    type="date"
+                    value={(campaignForm.paymentDate || '').slice(0, 10)}
+                    onChange={(e) =>
+                      setCampaignForm((p) => ({ ...p, paymentDate: e.target.value || null }))
+                    }
+                    className={CMS_INPUT_CLS}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Start Date</label>
+                  <input
+                    type="date"
+                    value={(campaignForm.startDate || '').slice(0, 10)}
+                    onChange={(e) =>
+                      setCampaignForm((p) => ({ ...p, startDate: e.target.value || null }))
+                    }
+                    className={CMS_INPUT_CLS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">End Date (Expiry)</label>
+                  <input
+                    type="date"
+                    value={(campaignForm.endDate || '').slice(0, 10)}
+                    onChange={(e) =>
+                      setCampaignForm((p) => ({ ...p, endDate: e.target.value || null }))
+                    }
+                    className={CMS_INPUT_CLS}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Campaign Status</label>
+                <select
+                  value={campaignForm.status || 'active'}
                   onChange={(e) =>
-                    setCampaignForm((p) => ({ ...p, manualSponsorshipAmount: Number(e.target.value) }))
+                    setCampaignForm((p) => ({ ...p, status: e.target.value as AdCampaignRecord['status'] }))
                   }
                   className={CMS_INPUT_CLS}
-                />
-                <input
-                  type="text"
-                  placeholder="NPR / USD"
-                  value={campaignForm.currency || 'NPR'}
-                  onChange={(e) => setCampaignForm((p) => ({ ...p, currency: e.target.value }))}
-                  className={CMS_INPUT_CLS}
-                />
+                >
+                  <option value="active">Active</option>
+                  <option value="paused">Paused</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="completed">Completed</option>
+                </select>
               </div>
               <textarea
                 rows={2}
@@ -774,19 +862,56 @@ export function AdsManagerPage({
                 onChange={(e) => setCampaignForm((p) => ({ ...p, notes: e.target.value }))}
                 className={CMS_TEXTAREA_CLS}
               />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!campaignForm.name?.trim()) return;
-                  await client.saveAdCampaign(campaignForm);
-                  setCampaignForm({ name: '', advertiser: '', status: 'active', notes: '', manualSponsorshipAmount: 0, currency: 'NPR' });
-                  setToast({ type: 'ok', text: 'Campaign saved.' });
-                  await loadBundle();
-                }}
-                className={CMS_BTN_PRIMARY}
-              >
-                Save Campaign
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!campaignForm.name?.trim()) return;
+                    await client.saveAdCampaign(campaignForm);
+                    setCampaignForm({
+                      name: '',
+                      advertiser: '',
+                      status: 'active',
+                      notes: '',
+                      manualSponsorshipAmount: 0,
+                      currency: 'NPR',
+                      contactDetails: '',
+                      paymentStatus: 'pending',
+                      paymentDate: null,
+                      startDate: null,
+                      endDate: null,
+                    });
+                    setToast({ type: 'ok', text: 'Campaign saved.' });
+                    await loadBundle();
+                  }}
+                  className={CMS_BTN_PRIMARY}
+                >
+                  Save Campaign
+                </button>
+                {campaignForm.id && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCampaignForm({
+                        name: '',
+                        advertiser: '',
+                        status: 'active',
+                        notes: '',
+                        manualSponsorshipAmount: 0,
+                        currency: 'NPR',
+                        contactDetails: '',
+                        paymentStatus: 'pending',
+                        paymentDate: null,
+                        startDate: null,
+                        endDate: null,
+                      })
+                    }
+                    className={CMS_BTN_SECONDARY}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
           </CmsCard>
 
@@ -795,37 +920,80 @@ export function AdsManagerPage({
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#F8FAFC] dark:bg-[#03152D] border-b border-[#E4E7EC] dark:border-[#123661]">
                   <tr>
-                    <th className="py-2.5 px-4">Campaign</th>
+                    <th className="py-2.5 px-4">Campaign & Contact</th>
                     <th className="py-2.5 px-3">Advertiser</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Manual Sponsorship</th>
+                    <th className="py-2.5 px-3">Status & Window</th>
+                    <th className="py-2.5 px-3">Sponsorship & Payment</th>
                     <th className="py-2.5 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#123661]">
-                  {campaigns.map((c) => (
-                    <tr key={c.id}>
-                      <td className="py-2.5 px-4 font-semibold">{c.name}</td>
-                      <td className="py-2.5 px-3">{c.advertiser}</td>
-                      <td className="py-2.5 px-3"><StatusText status={c.status} /></td>
-                      <td className="py-2.5 px-3 tabular-nums">
-                        {c.currency} {Number(c.manualSponsorshipAmount || 0).toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-4 text-right space-x-2">
-                        <button type="button" onClick={() => setCampaignForm(c)} className="text-[#155EEF] font-semibold">Edit</button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await client.deleteAdCampaign(c.id);
-                            await loadBundle();
-                          }}
-                          className="text-[#B42318] font-semibold"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {campaigns.map((c) => {
+                    const endMs = c.endDate ? Date.parse(c.endDate) : NaN;
+                    const daysLeft = !Number.isNaN(endMs) ? Math.ceil((endMs - Date.now()) / 86_400_000) : null;
+                    const expiryBadge =
+                      daysLeft !== null && daysLeft < 0
+                        ? 'Expired'
+                        : daysLeft !== null && daysLeft <= 7
+                        ? `Expires in ${daysLeft}d`
+                        : null;
+                    return (
+                      <tr key={c.id}>
+                        <td className="py-2.5 px-4">
+                          <div className="font-semibold">{c.name}</div>
+                          {c.contactDetails && (
+                            <div className="text-[11px] text-[#667085] dark:text-slate-400">{c.contactDetails}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">{c.advertiser}</td>
+                        <td className="py-2.5 px-3 space-y-0.5">
+                          <div><StatusText status={c.status} /></div>
+                          {c.endDate && (
+                            <div className="text-[10.5px] text-slate-500">
+                              Ends {c.endDate.slice(0, 10)}
+                              {expiryBadge && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 font-semibold">
+                                  {expiryBadge}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 tabular-nums space-y-0.5">
+                          <div className="font-semibold">
+                            {c.currency} {Number(c.manualSponsorshipAmount || 0).toLocaleString()}
+                          </div>
+                          <div className="text-[10.5px] capitalize">
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-semibold ${
+                                c.paymentStatus === 'paid'
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : c.paymentStatus === 'partial'
+                                  ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                              }`}
+                            >
+                              {c.paymentStatus || 'pending'}
+                            </span>
+                            {c.paymentDate && <span className="ml-1 text-slate-400">({c.paymentDate.slice(0, 10)})</span>}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-right space-x-2">
+                          <button type="button" onClick={() => setCampaignForm(c)} className="text-[#155EEF] font-semibold">Edit</button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await client.deleteAdCampaign(c.id);
+                              await loadBundle();
+                            }}
+                            className="text-[#B42318] font-semibold"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -892,34 +1060,74 @@ export function AdsManagerPage({
       )}
 
       {/* Performance & Earnings */}
-      {(tab === 'performance' || tab === 'earnings') && (
-        <CmsCard
-          title={tab === 'performance' ? 'Real Advertisement Telemetry' : 'Sponsorship & Revenue Summary'}
-          subtitle="Displays verified D1/SQLite impressions, clicks, and manually entered sponsorship amounts. No synthetic estimates."
-        >
-          <div className="grid sm:grid-cols-3 gap-4 mb-4">
-            <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
-              <div className="text-xs text-[#667085]">Total Impressions</div>
-              <div className="text-xl font-bold mt-1 tabular-nums">{totalImpressions.toLocaleString()}</div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
-              <div className="text-xs text-[#667085]">Total Clicks</div>
-              <div className="text-xl font-bold mt-1 tabular-nums">{totalClicks.toLocaleString()}</div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
-              <div className="text-xs text-[#667085]">AdSense Earnings API</div>
-              <div className="text-base font-bold mt-1">
-                {adsConfig.adsense.enabled ? 'Reported in AdSense Dashboard' : 'Not Configured'}
+      {(tab === 'performance' || tab === 'earnings') && (() => {
+        const totalsByCurrency = new Map<string, { paid: number; pending: number }>();
+        for (const c of campaigns) {
+          const cur = (c.currency || 'NPR').toUpperCase();
+          const entry = totalsByCurrency.get(cur) || { paid: 0, pending: 0 };
+          const amt = Number(c.manualSponsorshipAmount || 0);
+          if (c.paymentStatus === 'paid') entry.paid += amt;
+          else entry.pending += amt;
+          totalsByCurrency.set(cur, entry);
+        }
+        const paidLabel =
+          totalsByCurrency.size > 0
+            ? Array.from(totalsByCurrency.entries())
+                .map(([cur, v]) => `${cur} ${v.paid.toLocaleString()}`)
+                .join(' · ')
+            : '0';
+        const pendingLabel =
+          totalsByCurrency.size > 0
+            ? Array.from(totalsByCurrency.entries())
+                .map(([cur, v]) => `${cur} ${v.pending.toLocaleString()}`)
+                .join(' · ')
+            : '0';
+        const expiringCampaigns = campaigns.filter((c) => {
+          if (!c.endDate || c.status === 'completed') return false;
+          const days = Math.ceil((Date.parse(c.endDate) - Date.now()) / 86_400_000);
+          return !Number.isNaN(days) && days <= 7;
+        });
+
+        return (
+          <CmsCard
+            title={tab === 'performance' ? 'Real Advertisement Telemetry' : 'Sponsorship & Revenue Summary'}
+            subtitle="Displays verified D1/SQLite impressions, clicks, and manually entered sponsorship amounts. No synthetic estimates."
+          >
+            <div className="grid sm:grid-cols-4 gap-4 mb-4">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
+                <div className="text-xs text-[#667085]">Total Impressions</div>
+                <div className="text-xl font-bold mt-1 tabular-nums">{totalImpressions.toLocaleString()}</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
+                <div className="text-xs text-[#667085]">Total Clicks</div>
+                <div className="text-xl font-bold mt-1 tabular-nums">{totalClicks.toLocaleString()}</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
+                <div className="text-xs text-[#667085]">Paid Direct Sponsorships</div>
+                <div className="text-base font-bold mt-1 tabular-nums text-emerald-700 dark:text-emerald-300">{paidLabel}</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03152D] border border-[#E4E7EC] dark:border-[#123661]">
+                <div className="text-xs text-[#667085]">Pending / Unpaid Sponsorships</div>
+                <div className="text-base font-bold mt-1 tabular-nums text-amber-700 dark:text-amber-300">{pendingLabel}</div>
               </div>
             </div>
-          </div>
-          {adEvents.length > 0 && (
-            <div className="text-xs text-[#667085]">
-              Latest tracked events: {adEvents.slice(0, 5).map((e) => `${e.eventType} (${e.slotKey})`).join(' · ')}
+            <div className="text-xs text-[#667085] mb-2">
+              AdSense Reporting: <strong>{adsConfig.adsense.enabled ? 'Enabled (view finalized payout in AdSense Dashboard)' : 'Not Configured'}</strong>
             </div>
-          )}
-        </CmsCard>
-      )}
+            {expiringCampaigns.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-100 mb-3">
+                <strong>Campaign Expiry Alert:</strong>{' '}
+                {expiringCampaigns.map((c) => `${c.name} (${c.endDate?.slice(0, 10)})`).join(', ')}
+              </div>
+            )}
+            {adEvents.length > 0 && (
+              <div className="text-xs text-[#667085]">
+                Latest tracked events: {adEvents.slice(0, 5).map((e) => `${e.eventType} (${e.slotKey})`).join(' · ')}
+              </div>
+            )}
+          </CmsCard>
+        );
+      })()}
 
       {/* Global Ad Settings */}
       {tab === 'settings' && (

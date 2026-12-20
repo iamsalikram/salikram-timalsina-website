@@ -115,7 +115,7 @@ export function getDefaultAdvertisementSettings(): AdvertisementSettings {
     },
     showSponsoredLabels: true,
     defaultLabelText: 'Advertisement',
-    showDemoPlaceholders: true,
+    showDemoPlaceholders: false,
     collapseEmptyContainers: true,
     autoInArticle: {
       enabled: false,

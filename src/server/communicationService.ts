@@ -5,6 +5,7 @@ import {
   AUTOMATED_EMAIL_IDENTITY,
   DEFAULT_EMAIL_TEMPLATES,
   OFFICIAL_EMAIL_IDENTITY,
+  buildEmailBrandingOpts,
   canRetryEmailStatus,
   computeBackoffIso,
   formatKathmanduTimestamp,
@@ -288,7 +289,7 @@ export async function handlePublicContactSubmission(params: {
         message,
         admin_message_url: adminMessageUrl,
       },
-      { allowMessageVariable: true, footerText: comm.autoReply.footerText, showHeader: comm.autoReply.brandHeaderEnabled }
+      buildEmailBrandingOpts(settings, comm, { allowMessageVariable: true })
     );
 
     const outStatus = shouldAttemptQueue ? 'queued' : 'blocked_by_config';
@@ -359,7 +360,7 @@ export async function handlePublicContactSubmission(params: {
         official_email: OFFICIAL_EMAIL_IDENTITY.email,
         // Never pass unrestricted visitor message into acknowledgment
       },
-      { allowMessageVariable: false, footerText: comm.autoReply.footerText, showHeader: comm.autoReply.brandHeaderEnabled }
+      buildEmailBrandingOpts(settings, comm, { allowMessageVariable: false })
     );
 
     const outStatus = shouldAttemptQueue ? 'queued' : 'blocked_by_config';
@@ -894,7 +895,7 @@ export async function sendNewsletterConfirmationEmail(params: {
       website_url: websiteUrl,
       official_email: OFFICIAL_EMAIL_IDENTITY.email,
     },
-    { allowMessageVariable: false, footerText: comm.autoReply.footerText, showHeader: comm.autoReply.brandHeaderEnabled }
+    buildEmailBrandingOpts(settings, comm, { allowMessageVariable: false })
   );
 
   const nowIso = new Date().toISOString();

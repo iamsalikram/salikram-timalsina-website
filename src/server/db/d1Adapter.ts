@@ -12,6 +12,7 @@ import { evaluateMaintenanceState, getDefaultMaintenanceConfig, isAnnouncementVi
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AnalyticsDateRangeQuery,
   AnnouncementRecord,
   ArticleRecord,
   AuditLogRecord,
@@ -31,6 +32,11 @@ import type {
   UserRecord,
   VideoRecord,
 } from '../../shared/types';
+
+function isMissingColumnError(err: unknown, columnName: string): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return msg.toLowerCase().includes('no such column') && msg.toLowerCase().includes(columnName.toLowerCase());
+}
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
 import {
   jobToHistoryEntry,
@@ -45,7 +51,8 @@ import {
   type TemplateValidationReport,
 } from '../../shared/homeImport';
 import { mergeAdvertisementSettings } from '../../shared/adsLogic';
-import { getDefaultAdminUiPreferences, getDefaultTemplateDesign } from '../../shared/templateDefaults';
+import { extractDocumentMeta, normalizeDocumentRecord, serializeDocumentMeta } from '../../shared/documentMeta';
+import { getDefaultAdminUiPreferences, getDefaultTemplateDesign, mergeTemplateDesign } from '../../shared/templateDefaults';
 import type {
   AdCampaignRecord,
   AdItemRecord,
@@ -222,13 +229,8 @@ export class D1CmsAdapter implements CmsRepository {
       footerQuickLinks: parsed.footerQuickLinks || DEFAULT_SITE_SETTINGS.footerQuickLinks,
       footerInfoLinks: parsed.footerInfoLinks || DEFAULT_SITE_SETTINGS.footerInfoLinks,
       adsConfig: mergeAdvertisementSettings(parsed.adsConfig),
-      templateDesign: {
-        ...getDefaultTemplateDesign(parsed),
-        ...(parsed.templateDesign || {}),
-      },
-      templateDraft: parsed.templateDraft
-        ? { ...getDefaultTemplateDesign(parsed), ...parsed.templateDraft }
-        : { ...getDefaultTemplateDesign(parsed), ...(parsed.templateDesign || {}) },
+      templateDesign: mergeTemplateDesign(parsed.templateDesign, parsed),
+      templateDraft: mergeTemplateDesign(parsed.templateDraft || parsed.templateDesign, parsed),
       templateHistory: Array.isArray(parsed.templateHistory) ? parsed.templateHistory : [],
       integrations: Array.isArray(parsed.integrations) && parsed.integrations.length ? parsed.integrations : DEFAULT_SITE_SETTINGS.integrations,
     };
@@ -626,94 +628,131 @@ export class D1CmsAdapter implements CmsRepository {
     await this.db.prepare('DELETE FROM gallery_photos WHERE id = ?').bind(id).run();
   }
 
+  private mapDocRow(r: Record<string, unknown>): DocumentRecord {
+    const meta = extractDocumentMeta(r.meta_json);
+    return normalizeDocumentRecord({
+      id: String(r.id),
+      slug: String(r.slug),
+      title: String(r.title),
+      fileName: String(r.file_name),
+      fileType: r.file_type as DocumentRecord['fileType'],
+      fileSize: String(r.file_size),
+      fileUrl: String(r.file_url),
+      description: String(r.description),
+      category: String(r.category),
+      downloads: Number(r.downloads || 0),
+      allowPreview: Boolean(r.allow_preview),
+      allowDownload: Boolean(r.allow_download),
+      version: String(r.version),
+      status: r.status as DocumentRecord['status'],
+      publishedAt: String(r.published_at),
+      createdAt: String(r.created_at),
+      ...meta,
+    });
+  }
+
   async listDocuments(includeDrafts = false): Promise<DocumentRecord[]> {
     const sql = includeDrafts
       ? 'SELECT * FROM documents ORDER BY created_at DESC'
       : "SELECT * FROM documents WHERE status = 'published' ORDER BY created_at DESC";
     const { results } = await this.db.prepare(sql).all<Record<string, unknown>>();
-    return results.map((r) => ({
-      id: String(r.id),
-      slug: String(r.slug),
-      title: String(r.title),
-      fileName: String(r.file_name),
-      fileType: r.file_type as DocumentRecord['fileType'],
-      fileSize: String(r.file_size),
-      fileUrl: String(r.file_url),
-      description: String(r.description),
-      category: String(r.category),
-      downloads: Number(r.downloads || 0),
-      allowPreview: Boolean(r.allow_preview),
-      allowDownload: Boolean(r.allow_download),
-      version: String(r.version),
-      status: r.status as DocumentRecord['status'],
-      publishedAt: String(r.published_at),
-      createdAt: String(r.created_at),
-    }));
+    return results.map((r) => this.mapDocRow(r));
   }
 
   async getDocumentBySlug(slug: string, includeDrafts = false): Promise<DocumentRecord | null> {
     const sql = includeDrafts ? 'SELECT * FROM documents WHERE slug = ?' : "SELECT * FROM documents WHERE slug = ? AND status = 'published'";
     const r = await this.db.prepare(sql).bind(slug).first<Record<string, unknown>>();
-    if (!r) return null;
-    return {
-      id: String(r.id),
-      slug: String(r.slug),
-      title: String(r.title),
-      fileName: String(r.file_name),
-      fileType: r.file_type as DocumentRecord['fileType'],
-      fileSize: String(r.file_size),
-      fileUrl: String(r.file_url),
-      description: String(r.description),
-      category: String(r.category),
-      downloads: Number(r.downloads || 0),
-      allowPreview: Boolean(r.allow_preview),
-      allowDownload: Boolean(r.allow_download),
-      version: String(r.version),
-      status: r.status as DocumentRecord['status'],
-      publishedAt: String(r.published_at),
-      createdAt: String(r.created_at),
-    };
+    return r ? this.mapDocRow(r) : null;
   }
 
   async upsertDocument(d: DocumentRecord): Promise<DocumentRecord> {
-    await this.db
-      .prepare(
-        `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
-           file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
-           category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
-           version=excluded.version, status=excluded.status`
-      )
-      .bind(
-        d.id,
-        d.slug,
-        d.title,
-        d.fileName,
-        d.fileType,
-        d.fileSize,
-        d.fileUrl,
-        d.description,
-        d.category,
-        d.downloads,
-        d.allowPreview ? 1 : 0,
-        d.allowDownload ? 1 : 0,
-        d.version,
-        d.status,
-        d.publishedAt,
-        d.createdAt
-      )
-      .run();
-    return d;
+    const normalized = normalizeDocumentRecord(d);
+    const metaJson = serializeDocumentMeta(normalized);
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at, meta_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
+             file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
+             category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
+             version=excluded.version, status=excluded.status, published_at=excluded.published_at, meta_json=excluded.meta_json`
+        )
+        .bind(
+          normalized.id,
+          normalized.slug,
+          normalized.title,
+          normalized.fileName,
+          normalized.fileType,
+          normalized.fileSize,
+          normalized.fileUrl,
+          normalized.description,
+          normalized.category,
+          normalized.downloads,
+          normalized.allowPreview ? 1 : 0,
+          normalized.allowDownload ? 1 : 0,
+          normalized.version,
+          normalized.status,
+          normalized.publishedAt,
+          normalized.createdAt,
+          metaJson
+        )
+        .run();
+    } catch {
+      await this.db
+        .prepare(
+          `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
+             file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
+             category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
+             version=excluded.version, status=excluded.status`
+        )
+        .bind(
+          normalized.id,
+          normalized.slug,
+          normalized.title,
+          normalized.fileName,
+          normalized.fileType,
+          normalized.fileSize,
+          normalized.fileUrl,
+          normalized.description,
+          normalized.category,
+          normalized.downloads,
+          normalized.allowPreview ? 1 : 0,
+          normalized.allowDownload ? 1 : 0,
+          normalized.version,
+          normalized.status,
+          normalized.publishedAt,
+          normalized.createdAt
+        )
+        .run();
+    }
+    return normalized;
   }
 
   async deleteDocument(id: string): Promise<void> {
     await this.db.prepare('DELETE FROM documents WHERE id = ?').bind(id).run();
   }
 
-  async incrementDocumentDownloads(slug: string): Promise<void> {
+  async incrementDocumentDownloads(slug: string, fileId?: string): Promise<void> {
     await this.db.prepare('UPDATE documents SET downloads = downloads + 1 WHERE slug = ?').bind(slug).run();
+    if (fileId && fileId !== 'primary') {
+      try {
+        const existing = await this.getDocumentBySlug(slug, true);
+        if (existing?.files?.length) {
+          const updatedFiles = existing.files.map((f) =>
+            f.id === fileId ? { ...f, downloads: Number(f.downloads || 0) + 1 } : f
+          );
+          const metaJson = serializeDocumentMeta({ ...existing, files: updatedFiles });
+          await this.db.prepare('UPDATE documents SET meta_json = ? WHERE slug = ?').bind(metaJson, slug).run();
+        }
+      } catch {
+        // Ignore if meta_json column has not yet been applied
+      }
+    }
   }
 
   async listMedia(): Promise<MediaAssetRecord[]> {
@@ -876,6 +915,10 @@ export class D1CmsAdapter implements CmsRepository {
     return all.find((x) => x.id === id) ?? null;
   }
 
+  async deleteMessage(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM messages WHERE id = ?').bind(id).run();
+  }
+
   async listSubscribers(): Promise<SubscriberRecord[]> {
     const { results } = await this.db.prepare('SELECT * FROM newsletter_subscribers ORDER BY created_at DESC').all<Record<string, unknown>>();
     return results.map((r) => ({
@@ -939,6 +982,10 @@ export class D1CmsAdapter implements CmsRepository {
     if (patch.status) {
       await this.db.prepare('UPDATE newsletter_subscribers SET status = ? WHERE id = ?').bind(patch.status, id).run();
     }
+  }
+
+  async deleteSubscriber(id: string): Promise<void> {
+    await this.db.prepare('DELETE FROM newsletter_subscribers WHERE id = ?').bind(id).run();
   }
 
   async listNewsletterCampaigns(): Promise<NewsletterCampaignRecord[]> {
@@ -1127,7 +1174,7 @@ export class D1CmsAdapter implements CmsRepository {
       .run();
   }
 
-  async getAnalyticsSummary(): Promise<{
+  async getAnalyticsSummary(range?: AnalyticsDateRangeQuery): Promise<{
     analytics: AdminOverviewData['analytics'];
     earnings: AdminOverviewData['earnings'];
   }> {
@@ -1160,7 +1207,7 @@ export class D1CmsAdapter implements CmsRepository {
     }));
 
     const [adSlots, articles] = await Promise.all([this.listAdSlots(), this.listArticles()]);
-    return aggregateRealAnalytics(events, adSlots, articles, adEvents);
+    return aggregateRealAnalytics(events, adSlots, articles, adEvents, Date.now(), range);
   }
 
   async listUsers(): Promise<UserRecord[]> {
@@ -2091,41 +2138,83 @@ export class D1CmsAdapter implements CmsRepository {
 
   async upsertDocumentsBatch(docs: DocumentRecord[]): Promise<void> {
     if (!docs.length) return;
-    for (const chunk of chunkArray(docs, 5)) {
-      const tuples = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-      const params: unknown[] = [];
-      for (const d of chunk) {
-        params.push(
-          d.id,
-          d.slug,
-          d.title,
-          d.fileName,
-          d.fileType,
-          d.fileSize,
-          d.fileUrl,
-          d.description,
-          d.category,
-          d.downloads,
-          d.allowPreview ? 1 : 0,
-          d.allowDownload ? 1 : 0,
-          d.version,
-          d.status,
-          d.publishedAt,
-          d.createdAt
-        );
+    const normalizedDocs = docs.map((d) => normalizeDocumentRecord(d));
+    try {
+      for (const chunk of chunkArray(normalizedDocs, 5)) {
+        const tuples = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const params: unknown[] = [];
+        for (const d of chunk) {
+          params.push(
+            d.id,
+            d.slug,
+            d.title,
+            d.fileName,
+            d.fileType,
+            d.fileSize,
+            d.fileUrl,
+            d.description,
+            d.category,
+            d.downloads,
+            d.allowPreview ? 1 : 0,
+            d.allowDownload ? 1 : 0,
+            d.version,
+            d.status,
+            d.publishedAt,
+            d.createdAt,
+            serializeDocumentMeta(d)
+          );
+        }
+        await this.db
+          .prepare(
+            `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at, meta_json)
+             VALUES ${tuples}
+             ON CONFLICT(id) DO UPDATE SET
+               slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
+               file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
+               category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
+               version=excluded.version, status=excluded.status, meta_json=excluded.meta_json`
+          )
+          .bind(...params)
+          .run();
       }
-      await this.db
-        .prepare(
-          `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
-           VALUES ${tuples}
-           ON CONFLICT(id) DO UPDATE SET
-             slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
-             file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
-             category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
-             version=excluded.version, status=excluded.status`
-        )
-        .bind(...params)
-        .run();
+    } catch (err) {
+      if (!isMissingColumnError(err, 'meta_json')) throw err;
+      for (const chunk of chunkArray(normalizedDocs, 5)) {
+        const tuples = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const params: unknown[] = [];
+        for (const d of chunk) {
+          params.push(
+            d.id,
+            d.slug,
+            d.title,
+            d.fileName,
+            d.fileType,
+            d.fileSize,
+            d.fileUrl,
+            d.description,
+            d.category,
+            d.downloads,
+            d.allowPreview ? 1 : 0,
+            d.allowDownload ? 1 : 0,
+            d.version,
+            d.status,
+            d.publishedAt,
+            d.createdAt
+          );
+        }
+        await this.db
+          .prepare(
+            `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
+             VALUES ${tuples}
+             ON CONFLICT(id) DO UPDATE SET
+               slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
+               file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
+               category=excluded.category, allow_preview=excluded.allow_preview, allow_download=excluded.allow_download,
+               version=excluded.version, status=excluded.status`
+          )
+          .bind(...params)
+          .run();
+      }
     }
   }
 
@@ -2929,6 +3018,9 @@ export class D1CmsAdapter implements CmsRepository {
         notes: String(r.notes || ''),
         manualSponsorshipAmount: Number(r.manual_sponsorship_amount || 0),
         currency: String(r.currency || 'USD'),
+        contactDetails: r.contact_details ? String(r.contact_details) : '',
+        paymentStatus: (r.payment_status as AdCampaignRecord['paymentStatus']) || 'pending',
+        paymentDate: r.payment_date ? String(r.payment_date) : null,
         createdAt: String(r.created_at),
         updatedAt: String(r.updated_at),
       }));
@@ -2939,30 +3031,70 @@ export class D1CmsAdapter implements CmsRepository {
 
   async upsertAdCampaign(c: AdCampaignRecord): Promise<AdCampaignRecord> {
     const now = new Date().toISOString();
-    const record: AdCampaignRecord = { ...c, updatedAt: now, createdAt: c.createdAt || now };
-    await this.db
-      .prepare(
-        `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           name=excluded.name, advertiser=excluded.advertiser, status=excluded.status, start_date=excluded.start_date,
-           end_date=excluded.end_date, notes=excluded.notes, manual_sponsorship_amount=excluded.manual_sponsorship_amount,
-           currency=excluded.currency, updated_at=excluded.updated_at`
-      )
-      .bind(
-        record.id,
-        record.name,
-        record.advertiser,
-        record.status,
-        record.startDate ?? null,
-        record.endDate ?? null,
-        record.notes,
-        record.manualSponsorshipAmount || 0,
-        record.currency || 'USD',
-        record.createdAt,
-        record.updatedAt
-      )
-      .run();
+    const record: AdCampaignRecord = {
+      ...c,
+      contactDetails: c.contactDetails || '',
+      paymentStatus: c.paymentStatus || 'pending',
+      paymentDate: c.paymentDate ?? null,
+      updatedAt: now,
+      createdAt: c.createdAt || now,
+    };
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, contact_details, payment_status, payment_date, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name=excluded.name, advertiser=excluded.advertiser, status=excluded.status, start_date=excluded.start_date,
+             end_date=excluded.end_date, notes=excluded.notes, manual_sponsorship_amount=excluded.manual_sponsorship_amount,
+             currency=excluded.currency, contact_details=excluded.contact_details, payment_status=excluded.payment_status,
+             payment_date=excluded.payment_date, updated_at=excluded.updated_at`
+        )
+        .bind(
+          record.id,
+          record.name,
+          record.advertiser,
+          record.status,
+          record.startDate ?? null,
+          record.endDate ?? null,
+          record.notes,
+          record.manualSponsorshipAmount || 0,
+          record.currency || 'USD',
+          record.contactDetails || '',
+          record.paymentStatus || 'pending',
+          record.paymentDate ?? null,
+          record.createdAt,
+          record.updatedAt
+        )
+        .run();
+    } catch (err) {
+      if (!isMissingColumnError(err, 'contact_details') && !isMissingColumnError(err, 'payment_status')) {
+        throw err;
+      }
+      await this.db
+        .prepare(
+          `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             name=excluded.name, advertiser=excluded.advertiser, status=excluded.status, start_date=excluded.start_date,
+             end_date=excluded.end_date, notes=excluded.notes, manual_sponsorship_amount=excluded.manual_sponsorship_amount,
+             currency=excluded.currency, updated_at=excluded.updated_at`
+        )
+        .bind(
+          record.id,
+          record.name,
+          record.advertiser,
+          record.status,
+          record.startDate ?? null,
+          record.endDate ?? null,
+          record.notes,
+          record.manualSponsorshipAmount || 0,
+          record.currency || 'USD',
+          record.createdAt,
+          record.updatedAt
+        )
+        .run();
+    }
     return record;
   }
 

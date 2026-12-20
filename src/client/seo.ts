@@ -1,11 +1,18 @@
+import type { ResolvedSeoMeta } from '../shared/seoServer';
+
 export interface SeoHeadConfig {
   title: string;
   description: string;
   canonicalPath?: string;
+  canonicalUrl?: string;
   domain?: string;
   robots?: string;
-  ogType?: 'website' | 'article';
+  ogType?: 'website' | 'article' | 'video.other';
   ogImage?: string;
+  siteName?: string;
+  twitterHandle?: string;
+  faviconUrl?: string;
+  rssUrl?: string;
   jsonLd?: Record<string, unknown>;
 }
 
@@ -19,13 +26,20 @@ function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
   el.setAttribute('content', content);
 }
 
-export function applyRouteSeo(cfg: SeoHeadConfig) {
+function removeMeta(attr: 'name' | 'property', key: string) {
+  const el = document.head.querySelector(`meta[${attr}="${key}"]`);
+  if (el) el.remove();
+}
+
+export function applyRouteSeo(cfg: SeoHeadConfig | ResolvedSeoMeta) {
   if (typeof document === 'undefined') return;
   document.title = cfg.title;
 
-  const domain = cfg.domain || 'salikramtimalsina.com.np';
-  const baseUrl = `https://${domain}`;
-  const canonicalUrl = cfg.canonicalPath
+  const domain = ('domain' in cfg && cfg.domain) || 'salikramtimalsina.com.np';
+  const baseUrl = `https://${domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+  const canonicalUrl = cfg.canonicalUrl
+    ? cfg.canonicalUrl
+    : 'canonicalPath' in cfg && cfg.canonicalPath
     ? cfg.canonicalPath.startsWith('http')
       ? cfg.canonicalPath
       : `${baseUrl}${cfg.canonicalPath.startsWith('/') ? cfg.canonicalPath : `/${cfg.canonicalPath}`}`
@@ -34,11 +48,12 @@ export function applyRouteSeo(cfg: SeoHeadConfig) {
   const ogImg = cfg.ogImage
     ? cfg.ogImage.startsWith('http')
       ? cfg.ogImage
-      : `${baseUrl}${cfg.ogImage}`
+      : `${baseUrl}${cfg.ogImage.startsWith('/') ? cfg.ogImage : `/${cfg.ogImage}`}`
     : `${baseUrl}/assets/extracted/hero_right_scene.png`;
 
   upsertMeta('name', 'description', cfg.description);
   upsertMeta('name', 'robots', cfg.robots || 'index, follow');
+  upsertMeta('property', 'og:site_name', cfg.siteName || 'Salikram Timalsina');
   upsertMeta('property', 'og:title', cfg.title);
   upsertMeta('property', 'og:description', cfg.description);
   upsertMeta('property', 'og:type', cfg.ogType || 'website');
@@ -47,6 +62,13 @@ export function applyRouteSeo(cfg: SeoHeadConfig) {
   upsertMeta('name', 'twitter:card', 'summary_large_image');
   upsertMeta('name', 'twitter:title', cfg.title);
   upsertMeta('name', 'twitter:description', cfg.description);
+  upsertMeta('name', 'twitter:image', ogImg);
+
+  if (cfg.twitterHandle) {
+    upsertMeta('name', 'twitter:site', cfg.twitterHandle.startsWith('@') ? cfg.twitterHandle : `@${cfg.twitterHandle}`);
+  } else {
+    removeMeta('name', 'twitter:site');
+  }
 
   let link = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
   if (!link) {
@@ -56,14 +78,36 @@ export function applyRouteSeo(cfg: SeoHeadConfig) {
   }
   link.href = canonicalUrl;
 
-  if (cfg.jsonLd) {
-    let script = document.head.querySelector('script[data-cms-jsonld="1"]') as HTMLScriptElement | null;
-    if (!script) {
-      script = document.createElement('script');
-      script.type = 'application/ld+json';
-      script.setAttribute('data-cms-jsonld', '1');
-      document.head.appendChild(script);
+  if (cfg.faviconUrl) {
+    let iconLink = document.head.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      document.head.appendChild(iconLink);
     }
+    iconLink.href = cfg.faviconUrl;
+  }
+
+  if (cfg.rssUrl) {
+    let rssLink = document.head.querySelector('link[rel="alternate"][type="application/rss+xml"]') as HTMLLinkElement | null;
+    if (!rssLink) {
+      rssLink = document.createElement('link');
+      rssLink.rel = 'alternate';
+      rssLink.type = 'application/rss+xml';
+      document.head.appendChild(rssLink);
+    }
+    rssLink.title = `${cfg.siteName || 'Salikram Timalsina'} RSS Feed`;
+    rssLink.href = cfg.rssUrl;
+  }
+
+  const existingScript = document.head.querySelector('script[data-cms-jsonld="1"]') as HTMLScriptElement | null;
+  if (cfg.jsonLd) {
+    const script = existingScript || document.createElement('script');
+    script.type = 'application/ld+json';
+    script.setAttribute('data-cms-jsonld', '1');
     script.textContent = JSON.stringify(cfg.jsonLd);
+    if (!existingScript) document.head.appendChild(script);
+  } else if (existingScript) {
+    existingScript.remove();
   }
 }

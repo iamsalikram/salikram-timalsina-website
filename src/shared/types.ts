@@ -39,6 +39,8 @@ export interface AdminUiPreferences {
   }[];
   dashboardDensity: 'comfortable' | 'compact';
   editorAutoSaveSeconds?: number;
+  checklistDismissed?: boolean;
+  checklistManualDone?: string[];
 }
 
 export interface HomeBlock {
@@ -104,6 +106,10 @@ export interface HomeBlock {
     width?: string;
     height?: string;
     focalPoint?: string;
+    focalPointDesktop?: string;
+    focalPointTablet?: string;
+    focalPointMobile?: string;
+    imageFit?: 'cover' | 'contain';
     [key: string]: unknown;
   };
   advanced: {
@@ -311,6 +317,21 @@ export interface GalleryAlbumRecord {
   photoCount?: number;
 }
 
+export interface EducationalFileItem {
+  id: string;
+  title: string;
+  language?: string;
+  fileType: 'PDF' | 'DOCX' | 'PPTX' | 'XLSX' | 'ZIP';
+  fileSize: string;
+  fileName: string;
+  fileUrl: string;
+  allowPreview: boolean;
+  allowDownload: boolean;
+  downloads?: number;
+  order: number;
+  visible: boolean;
+}
+
 export interface DocumentRecord {
   id: string;
   slug: string;
@@ -328,6 +349,16 @@ export interface DocumentRecord {
   status: 'published' | 'draft' | 'trashed';
   publishedAt: string;
   createdAt: string;
+  educationLevel?: string;
+  grade?: string;
+  subject?: string;
+  unit?: string;
+  chapter?: string;
+  topic?: string;
+  academicYear?: string;
+  resourceType?: string;
+  language?: string;
+  files?: EducationalFileItem[];
 }
 
 export interface MediaAssetRecord {
@@ -528,6 +559,9 @@ export interface AdCampaignRecord {
   notes: string;
   manualSponsorshipAmount: number;
   currency: string;
+  contactDetails?: string;
+  paymentStatus?: 'paid' | 'pending' | 'partial' | 'unpaid';
+  paymentDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -584,9 +618,16 @@ export interface TemplateDesignConfig {
   updatedBy: string;
   identity: {
     siteName: string;
+    personalName?: string;
+    shortName?: string;
+    initials?: string;
     tagline: string;
+    personalQuotation?: string;
+    shortIntro?: string;
+    optionalPhone?: string;
     logoUrl: string;
     darkLogoUrl: string;
+    mobileLogoUrl?: string;
     faviconUrl: string;
     socialPreviewImage: string;
     authorPhotoUrl: string;
@@ -621,6 +662,7 @@ export interface TemplateDesignConfig {
     quickLinksHeading: string;
     infoLinksHeading: string;
     copyrightText: string;
+    autoCopyrightYear?: boolean;
     creditText: string;
     backgroundColor: string;
     darkBackgroundColor: string;
@@ -894,6 +936,30 @@ export interface SiteSettings {
   communication?: import('./communication').CommunicationSettings;
   tickerConfig?: import('./communication').TickerSettings;
   popupConfig?: import('./communication').PopupAnnouncementConfig;
+  seoConfig?: {
+    defaultTitleSuffix?: string;
+    defaultDescription?: string;
+    defaultOgImage?: string;
+    googleVerificationCode?: string;
+    bingVerificationCode?: string;
+    twitterHandle?: string;
+    enableJsonLd?: boolean;
+    noindexPaths?: string[];
+  };
+  analyticsConfig?: {
+    ga4Enabled?: boolean;
+    ga4MeasurementId?: string;
+    cfWebAnalyticsEnabled?: boolean;
+    cfAnalyticsToken?: string;
+    respectDoNotTrack?: boolean;
+    requireConsentBanner?: boolean;
+    consentBannerText?: string;
+  };
+  backupConfig?: {
+    autoScheduleFrequency?: 'manual' | 'daily' | 'weekly';
+    retentionCount?: number;
+    retentionDays?: number;
+  };
   integrations: {
     id: string;
     name: string;
@@ -1007,6 +1073,21 @@ export interface ContentSummaryRow {
   diagnosticNote?: string;
 }
 
+export type AnalyticsRangePreset =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'this_month'
+  | 'this_year'
+  | 'custom';
+
+export interface AnalyticsDateRangeQuery {
+  range?: AnalyticsRangePreset;
+  start?: string;
+  end?: string;
+}
+
 export interface AdminOverviewData {
   isDemoMode: boolean;
   kpis: {
@@ -1037,6 +1118,12 @@ export interface AdminOverviewData {
     uniqueVisitors: string;
     pageViews: string;
     avgEngagement: string;
+    rangeLabel?: string;
+    interactionCounts?: {
+      videoPlays: number;
+      galleryOpens: number;
+      documentDownloads: number;
+    };
     trafficSeries: Record<'daily' | 'weekly' | 'monthly', { label: string; current: number; previous: number }[]>;
     sources: { name: string; percent: number; color: string }[];
     devices: { name: string; percent: number; color: string }[];

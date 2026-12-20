@@ -4,6 +4,7 @@ const LazyTiptapPageEditor = React.lazy(() =>
 );
 import {
   Activity,
+  AlertTriangle,
   Archive,
   ArrowDown,
   ArrowUp,
@@ -49,6 +50,8 @@ import { getPublicSiteUrl } from '../api';
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AnalyticsDateRangeQuery,
+  AnalyticsRangePreset,
   AnnouncementRecord,
   ArticleRecord,
   AuditLogRecord,
@@ -77,6 +80,7 @@ import type {
 } from '../../shared/types';
 import { DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
 import type { BackupConflictSummary } from '../../shared/cmsLogic';
+import type { DemoEntityType, DemoScanResult } from '../../shared/demoCleanup';
 import { sanitizeRichArticleHtml } from '../../shared/htmlSanitizer';
 import { ALL_SIDEBAR_WIDGETS, SIDEBAR_TEMPLATE_LABELS, resolveSidebarTemplate } from '../../shared/homeLayout';
 import type { createAdminClient } from '../api';
@@ -151,6 +155,8 @@ const BTN_PRIMARY =
   'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#155EEF] hover:bg-[#0F4CD6] text-white text-xs font-semibold transition-colors disabled:opacity-50';
 const BTN_SECONDARY =
   'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#CBD5E1] dark:border-[#1E497A] bg-white dark:bg-[#03162D] hover:bg-slate-50 dark:hover:bg-[#0A2547] text-xs font-semibold transition-colors';
+const BTN_DANGER =
+  'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-50';
 
 function slugify(s: string) {
   return s
@@ -984,10 +990,19 @@ function PagesModule({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold mb-1">Hero Subtitle</label>
+                    <label className="block text-[11px] font-semibold mb-1">Hero Subtitle / Role</label>
                     <input
                       value={String(parsedEditingContent.subtitle || '')}
                       onChange={(e) => updateContentObj((p) => ({ ...p, subtitle: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Location</label>
+                    <input
+                      value={String(parsedEditingContent.location || '')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, location: e.target.value }))}
+                      placeholder="Kathmandu, Nepal"
                       className={INPUT_CLS}
                     />
                   </div>
@@ -999,21 +1014,81 @@ function PagesModule({
                       className={INPUT_CLS}
                     />
                   </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Optional Cover Banner URL</label>
+                    <input
+                      value={String(parsedEditingContent.coverPhotoUrl || '')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, coverPhotoUrl: e.target.value }))}
+                      placeholder="Leave empty to omit cover banner"
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Personal Quotation</label>
+                    <input
+                      value={String(parsedEditingContent.personalQuotation || '')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, personalQuotation: e.target.value }))}
+                      placeholder="Overrides site tagline on About hero"
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">CV / Resume URL (Optional)</label>
+                    <input
+                      value={String(parsedEditingContent.resumeUrl || '')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, resumeUrl: e.target.value }))}
+                      placeholder="https://media.salikramtimalsina.com.np/..."
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">CV / Resume Button Label</label>
+                    <input
+                      value={String(parsedEditingContent.resumeLabel || 'View / Download CV')}
+                      onChange={(e) => updateContentObj((p) => ({ ...p, resumeLabel: e.target.value }))}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div className="flex items-end pb-1.5">
+                    <label className="inline-flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={parsedEditingContent.showSocialProfiles !== false}
+                        onChange={(e) => updateContentObj((p) => ({ ...p, showSocialProfiles: e.target.checked }))}
+                      />
+                      <span>Show Social Profile Buttons</span>
+                    </label>
+                  </div>
                 </div>
+
                 <div>
                   <label className="block text-[11px] font-semibold mb-1">Introduction (Visual Editor)</label>
                   <Suspense fallback={tiptapFallback}>
                     <LazyTiptapPageEditor
                       value={String(parsedEditingContent.intro || '<p></p>')}
                       allowAdInsert={false}
-                      minHeightPx={180}
+                      minHeightPx={160}
                       client={client}
                       onChange={(html) => updateContentObj((p) => ({ ...p, intro: html }))}
                     />
                   </Suspense>
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1">Journey Section Title</label>
+                  <label className="block text-[11px] font-semibold mb-1">Detailed Biography (Optional — leave empty to hide)</label>
+                  <Suspense fallback={tiptapFallback}>
+                    <LazyTiptapPageEditor
+                      value={String(parsedEditingContent.detailedBio || '<p></p>')}
+                      allowAdInsert={false}
+                      minHeightPx={160}
+                      client={client}
+                      onChange={(html) => updateContentObj((p) => ({ ...p, detailedBio: html }))}
+                    />
+                  </Suspense>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Journey Section Title & Narrative (leave empty to hide)</label>
                   <input
                     value={String(parsedEditingContent.journeyTitle || 'My Journey')}
                     onChange={(e) => updateContentObj((p) => ({ ...p, journeyTitle: e.target.value }))}
@@ -1023,14 +1098,469 @@ function PagesModule({
                     <LazyTiptapPageEditor
                       value={String(parsedEditingContent.journeyText || '<p></p>')}
                       allowAdInsert={false}
-                      minHeightPx={200}
+                      minHeightPx={170}
                       client={client}
                       onChange={(html) => updateContentObj((p) => ({ ...p, journeyText: html }))}
                     />
                   </Suspense>
                 </div>
+
+                {/* Experience Builder */}
+                {(() => {
+                  const experienceList = Array.isArray(parsedEditingContent.experience)
+                    ? (parsedEditingContent.experience as Array<{ id: string; role: string; organization: string; period?: string; location?: string; description?: string }>)
+                    : [];
+                  const educationList = Array.isArray(parsedEditingContent.education)
+                    ? (parsedEditingContent.education as Array<{ id: string; degree: string; institution: string; period?: string; location?: string; description?: string }>)
+                    : [];
+                  const achievementsList = Array.isArray(parsedEditingContent.achievements)
+                    ? (parsedEditingContent.achievements as Array<{ id: string; title: string; year?: string; detail?: string }>)
+                    : [];
+                  const certsList = Array.isArray(parsedEditingContent.certifications)
+                    ? (parsedEditingContent.certifications as Array<{ id: string; title: string; issuer?: string; year?: string; credentialUrl?: string }>)
+                    : [];
+                  const pubsList = Array.isArray(parsedEditingContent.publications)
+                    ? (parsedEditingContent.publications as Array<{ id: string; title: string; venue?: string; year?: string; url?: string }>)
+                    : [];
+                  const skillsCsv = Array.isArray(parsedEditingContent.skills)
+                    ? (parsedEditingContent.skills as Array<string | { name: string }>).map((s) => (typeof s === 'string' ? s : s.name)).join(', ')
+                    : '';
+                  const interestsCsv = Array.isArray(parsedEditingContent.interests)
+                    ? (parsedEditingContent.interests as string[]).join(', ')
+                    : '';
+
+                  return (
+                    <div className="space-y-4 pt-2 border-t border-[#E4E7EC] dark:border-[#123661]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold mb-1">Skills (comma-separated, leave blank to hide)</label>
+                          <input
+                            value={skillsCsv}
+                            onChange={(e) =>
+                              updateContentObj((p) => ({
+                                ...p,
+                                skills: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                              }))
+                            }
+                            placeholder="Editorial Writing, Productivity Systems, Photography..."
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold mb-1">Interests / Topics (comma-separated, leave blank to hide)</label>
+                          <input
+                            value={interestsCsv}
+                            onChange={(e) =>
+                              updateContentObj((p) => ({
+                                ...p,
+                                interests: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                              }))
+                            }
+                            placeholder="Education, Himalayan Travel, Public Policy..."
+                            className={INPUT_CLS}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Experience entries */}
+                      <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold">Experience Entries ({experienceList.length})</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateContentObj((p) => ({
+                                ...p,
+                                experience: [...experienceList, { id: `exp-${Date.now()}`, role: '', organization: '', period: '', location: '', description: '' }],
+                              }))
+                            }
+                            className={BTN_SECONDARY}
+                          >
+                            <Plus className="w-3 h-3" /> Add Role
+                          </button>
+                        </div>
+                        {experienceList.map((item, idx) => (
+                          <div key={item.id} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center p-2 rounded-lg bg-[#F9FAFB] dark:bg-[#02162E]">
+                            <input
+                              placeholder="Role / Title"
+                              value={item.role}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  experience: experienceList.map((x, i) => (i === idx ? { ...x, role: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Organization"
+                              value={item.organization}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  experience: experienceList.map((x, i) => (i === idx ? { ...x, organization: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Period (e.g. 2022–Present)"
+                              value={item.period || ''}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  experience: experienceList.map((x, i) => (i === idx ? { ...x, period: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Short description"
+                              value={item.description || ''}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  experience: experienceList.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  experience: experienceList.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className={BTN_DANGER}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Education entries */}
+                      <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold">Education Entries ({educationList.length})</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateContentObj((p) => ({
+                                ...p,
+                                education: [...educationList, { id: `edu-${Date.now()}`, degree: '', institution: '', period: '', location: '', description: '' }],
+                              }))
+                            }
+                            className={BTN_SECONDARY}
+                          >
+                            <Plus className="w-3 h-3" /> Add Education
+                          </button>
+                        </div>
+                        {educationList.map((item, idx) => (
+                          <div key={item.id} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center p-2 rounded-lg bg-[#F9FAFB] dark:bg-[#02162E]">
+                            <input
+                              placeholder="Degree / Program"
+                              value={item.degree}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  education: educationList.map((x, i) => (i === idx ? { ...x, degree: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Institution"
+                              value={item.institution}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  education: educationList.map((x, i) => (i === idx ? { ...x, institution: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Period"
+                              value={item.period || ''}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  education: educationList.map((x, i) => (i === idx ? { ...x, period: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <input
+                              placeholder="Notes"
+                              value={item.description || ''}
+                              onChange={(e) =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  education: educationList.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)),
+                                }))
+                              }
+                              className={INPUT_CLS}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  education: educationList.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className={BTN_DANGER}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Achievements, Certifications & Publications */}
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                        <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold">Achievements ({achievementsList.length})</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  achievements: [...achievementsList, { id: `ach-${Date.now()}`, title: '', year: '', detail: '' }],
+                                }))
+                              }
+                              className={BTN_SECONDARY}
+                            >
+                              <Plus className="w-3 h-3" /> Add
+                            </button>
+                          </div>
+                          {achievementsList.map((item, idx) => (
+                            <div key={item.id} className="space-y-1.5 p-2 rounded-lg bg-[#F9FAFB] dark:bg-[#02162E]">
+                              <div className="flex gap-1.5">
+                                <input
+                                  placeholder="Title"
+                                  value={item.title}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      achievements: achievementsList.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={INPUT_CLS}
+                                />
+                                <input
+                                  placeholder="Year"
+                                  value={item.year || ''}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      achievements: achievementsList.map((x, i) => (i === idx ? { ...x, year: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={`${INPUT_CLS} w-20`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      achievements: achievementsList.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className={BTN_DANGER}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <input
+                                placeholder="Detail"
+                                value={item.detail || ''}
+                                onChange={(e) =>
+                                  updateContentObj((p) => ({
+                                    ...p,
+                                    achievements: achievementsList.map((x, i) => (i === idx ? { ...x, detail: e.target.value } : x)),
+                                  }))
+                                }
+                                className={INPUT_CLS}
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold">Certifications ({certsList.length})</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  certifications: [...certsList, { id: `cert-${Date.now()}`, title: '', issuer: '', year: '', credentialUrl: '' }],
+                                }))
+                              }
+                              className={BTN_SECONDARY}
+                            >
+                              <Plus className="w-3 h-3" /> Add
+                            </button>
+                          </div>
+                          {certsList.map((item, idx) => (
+                            <div key={item.id} className="space-y-1.5 p-2 rounded-lg bg-[#F9FAFB] dark:bg-[#02162E]">
+                              <div className="flex gap-1.5">
+                                <input
+                                  placeholder="Certificate title"
+                                  value={item.title}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      certifications: certsList.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={INPUT_CLS}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      certifications: certsList.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className={BTN_DANGER}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <div className="flex gap-1.5">
+                                <input
+                                  placeholder="Issuer"
+                                  value={item.issuer || ''}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      certifications: certsList.map((x, i) => (i === idx ? { ...x, issuer: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={INPUT_CLS}
+                                />
+                                <input
+                                  placeholder="Year"
+                                  value={item.year || ''}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      certifications: certsList.map((x, i) => (i === idx ? { ...x, year: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={`${INPUT_CLS} w-20`}
+                                />
+                              </div>
+                              <input
+                                placeholder="Credential URL (optional)"
+                                value={item.credentialUrl || ''}
+                                onChange={(e) =>
+                                  updateContentObj((p) => ({
+                                    ...p,
+                                    certifications: certsList.map((x, i) => (i === idx ? { ...x, credentialUrl: e.target.value } : x)),
+                                  }))
+                                }
+                                className={INPUT_CLS}
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold">Publications ({pubsList.length})</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateContentObj((p) => ({
+                                  ...p,
+                                  publications: [...pubsList, { id: `pub-${Date.now()}`, title: '', venue: '', year: '', url: '' }],
+                                }))
+                              }
+                              className={BTN_SECONDARY}
+                            >
+                              <Plus className="w-3 h-3" /> Add
+                            </button>
+                          </div>
+                          {pubsList.map((item, idx) => (
+                            <div key={item.id} className="space-y-1.5 p-2 rounded-lg bg-[#F9FAFB] dark:bg-[#02162E]">
+                              <div className="flex gap-1.5">
+                                <input
+                                  placeholder="Publication title"
+                                  value={item.title}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      publications: pubsList.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={INPUT_CLS}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      publications: pubsList.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className={BTN_DANGER}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <div className="flex gap-1.5">
+                                <input
+                                  placeholder="Journal / Venue"
+                                  value={item.venue || ''}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      publications: pubsList.map((x, i) => (i === idx ? { ...x, venue: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={INPUT_CLS}
+                                />
+                                <input
+                                  placeholder="Year"
+                                  value={item.year || ''}
+                                  onChange={(e) =>
+                                    updateContentObj((p) => ({
+                                      ...p,
+                                      publications: pubsList.map((x, i) => (i === idx ? { ...x, year: e.target.value } : x)),
+                                    }))
+                                  }
+                                  className={`${INPUT_CLS} w-20`}
+                                />
+                              </div>
+                              <input
+                                placeholder="Link URL (optional)"
+                                value={item.url || ''}
+                                onChange={(e) =>
+                                  updateContentObj((p) => ({
+                                    ...p,
+                                    publications: pubsList.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)),
+                                  }))
+                                }
+                                className={INPUT_CLS}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1">Closing Section Title & Content</label>
+                  <label className="block text-[11px] font-semibold mb-1">Closing Section Title & Content (leave empty to hide)</label>
                   <input
                     value={String(parsedEditingContent.closingTitle || 'Philosophy & Looking Ahead')}
                     onChange={(e) => updateContentObj((p) => ({ ...p, closingTitle: e.target.value }))}
@@ -1040,7 +1570,7 @@ function PagesModule({
                     <LazyTiptapPageEditor
                       value={String(parsedEditingContent.closingText || '<p></p>')}
                       allowAdInsert={false}
-                      minHeightPx={180}
+                      minHeightPx={160}
                       client={client}
                       onChange={(html) => updateContentObj((p) => ({ ...p, closingText: html }))}
                     />
@@ -1577,6 +2107,8 @@ function GalleryModule({ client, activeTab, onChanged }: { client: AdminApiClien
           </div>
         </div>
       </Card>
+
+
     </div>
   );
 }
@@ -1587,11 +2119,7 @@ function DocumentsModule({ client, activeTab, onChanged }: { client: AdminApiCli
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'trashed'>(() =>
     ['published', 'draft', 'trashed'].includes(activeTab || '') ? (activeTab as 'published' | 'draft' | 'trashed') : 'all'
   );
-  const [title, setTitle] = useState('');
-  const [fileType, setFileType] = useState<DocumentRecord['fileType']>('PDF');
-  const [fileUrl, setFileUrl] = useState('/files/Life-Productivity-Guide.pdf');
-  const [fileName, setFileName] = useState('New-Resource.pdf');
-  const [fileSize, setFileSize] = useState('1.0 MB');
+  const [editing, setEditing] = useState<DocumentRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -1606,145 +2134,651 @@ function DocumentsModule({ client, activeTab, onChanged }: { client: AdminApiCli
     load().catch(() => {});
   }, []);
 
-  const handleUploadDoc = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const inferFileType = (name: string): DocumentRecord['fileType'] => {
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.docx') || lower.endsWith('.doc')) return 'DOCX';
+    if (lower.endsWith('.pptx') || lower.endsWith('.ppt')) return 'PPTX';
+    return 'PDF';
+  };
+
+  const makeBlankDoc = (): DocumentRecord => ({
+    id: '',
+    slug: '',
+    title: '',
+    fileName: 'Resource.pdf',
+    fileType: 'PDF',
+    fileSize: '1.0 MB',
+    fileUrl: '',
+    description: '',
+    category: 'Study Notes',
+    downloads: 0,
+    allowPreview: true,
+    allowDownload: true,
+    version: '1.0',
+    status: 'published',
+    publishedAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    createdAt: '',
+    educationLevel: '',
+    grade: '',
+    subject: '',
+    unit: '',
+    chapter: '',
+    topic: '',
+    academicYear: '',
+    resourceType: 'Notes',
+    language: 'Nepali / English',
+    files: [],
+  });
+
+  const startEdit = (d: DocumentRecord) => {
+    const files =
+      Array.isArray(d.files) && d.files.length > 0
+        ? d.files
+        : d.fileUrl
+          ? [
+              {
+                id: `file-${Date.now()}`,
+                title: d.title || d.fileName,
+                fileName: d.fileName,
+                fileType: d.fileType,
+                fileSize: d.fileSize,
+                fileUrl: d.fileUrl,
+                allowPreview: d.allowPreview,
+                allowDownload: d.allowDownload,
+                visible: true,
+                order: 1,
+                downloads: d.downloads,
+              },
+            ]
+          : [];
+    setEditing({ ...makeBlankDoc(), ...d, files });
+  };
+
+  const handleUploadAttachments = async (e: React.ChangeEvent<HTMLInputElement>, replaceIndex?: number) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (!selectedFiles.length || !editing) return;
     try {
-      const base64Data = await readFileAsDataUrl(file);
-      const asset = await client.uploadMedia({
-        fileName: file.name,
-        mimeType: file.type,
-        base64Data,
-        folder: 'documents',
-        altText: file.name,
+      const uploadedItems: NonNullable<DocumentRecord['files']> = [];
+      for (const file of selectedFiles) {
+        const base64Data = await readFileAsDataUrl(file);
+        const asset = await client.uploadMedia({
+          fileName: file.name,
+          mimeType: file.type,
+          base64Data,
+          folder: 'documents',
+          altText: file.name,
+        });
+        const fType = inferFileType(file.name);
+        const fSize = `${Math.max(0.1, asset.sizeBytes / 1024 / 1024).toFixed(1)} MB`;
+        uploadedItems.push({
+          id: `file-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          title: file.name.replace(/\.[^.]+$/, ''),
+          fileName: file.name,
+          fileType: fType,
+          fileSize: fSize,
+          fileUrl: asset.url,
+          allowPreview: true,
+          allowDownload: true,
+          visible: true,
+          order: (editing.files?.length || 0) + uploadedItems.length + 1,
+          downloads: 0,
+        });
+      }
+      setEditing((prev) => {
+        if (!prev) return prev;
+        const currentFiles = [...(prev.files || [])];
+        if (typeof replaceIndex === 'number' && uploadedItems[0]) {
+          currentFiles[replaceIndex] = {
+            ...currentFiles[replaceIndex],
+            ...uploadedItems[0],
+            id: currentFiles[replaceIndex].id,
+            title: currentFiles[replaceIndex].title || uploadedItems[0].title,
+            order: currentFiles[replaceIndex].order,
+          };
+        } else {
+          currentFiles.push(...uploadedItems);
+        }
+        const primary = currentFiles[0];
+        return {
+          ...prev,
+          title: prev.title || uploadedItems[0]?.title || '',
+          slug: prev.slug || slugify(prev.title || uploadedItems[0]?.title || ''),
+          fileName: primary?.fileName || prev.fileName,
+          fileType: primary?.fileType || prev.fileType,
+          fileSize: primary?.fileSize || prev.fileSize,
+          fileUrl: primary?.fileUrl || prev.fileUrl,
+          files: currentFiles.map((item, idx) => ({ ...item, order: idx + 1 })),
+        };
       });
-      setFileUrl(asset.url);
-      setFileName(file.name);
-      setFileSize(`${Math.max(0.1, asset.sizeBytes / 1024 / 1024).toFixed(1)} MB`);
-      if (!title) setTitle(file.name);
-      setMsg({ type: 'ok', text: `Uploaded ${file.name}. Fill details & click Add Document.` });
+      setMsg({ type: 'ok', text: `Uploaded ${uploadedItems.length} attachment(s). Click Save Resource to publish changes.` });
+    } catch (err) {
+      setMsg({ type: 'err', text: (err as Error).message });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveDoc = async () => {
+    if (!editing || !editing.title.trim()) {
+      setMsg({ type: 'err', text: 'Document title is required.' });
+      return;
+    }
+    const cleanFiles = (editing.files || []).filter((f) => f.fileUrl?.trim());
+    const primary = cleanFiles.find((f) => f.visible !== false) || cleanFiles[0];
+    const resolvedUrl = primary?.fileUrl || editing.fileUrl.trim();
+    if (!resolvedUrl) {
+      setMsg({ type: 'err', text: 'Attach or enter at least one file URL before saving.' });
+      return;
+    }
+    const payload: DocumentRecord = {
+      ...editing,
+      slug: (editing.slug || slugify(editing.title)).trim(),
+      title: editing.title.trim(),
+      fileName: primary?.fileName || editing.fileName.trim() || `${slugify(editing.title)}.pdf`,
+      fileType: (primary?.fileType || editing.fileType || 'PDF') as DocumentRecord['fileType'],
+      fileSize: primary?.fileSize || editing.fileSize || '1.0 MB',
+      fileUrl: resolvedUrl,
+      files: cleanFiles.map((f, idx) => ({ ...f, order: idx + 1 })),
+    };
+    try {
+      await client.saveDocument(payload);
+      setEditing(null);
+      await load();
+      await onChanged?.();
+      setMsg({ type: 'ok', text: `Saved resource "${payload.title}".` });
     } catch (err) {
       setMsg({ type: 'err', text: (err as Error).message });
     }
   };
 
-  const handleAdd = async () => {
-    if (!title.trim()) return;
-    await client.saveDocument({
-      id: '',
-      slug: slugify(title),
-      title: title.trim(),
-      fileName: fileName.trim() || `${slugify(title)}.${fileType.toLowerCase()}`,
-      fileType,
-      fileSize,
-      fileUrl,
-      description: 'Shared downloadable resource by Salikram Timalsina.',
-      category: 'Guides',
-      downloads: 0,
-      allowPreview: true,
-      allowDownload: true,
-      version: '1.0',
-      status: 'published',
-      publishedAt: 'Dec 16, 2026',
-      createdAt: '',
-    });
-    setTitle('');
-    await load();
-    await onChanged?.();
-    setMsg({ type: 'ok', text: 'Document saved and published.' });
+  const moveAttachment = (idx: number, dir: -1 | 1) => {
+    if (!editing?.files) return;
+    const target = idx + dir;
+    if (target < 0 || target >= editing.files.length) return;
+    const copy = [...editing.files];
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setEditing({ ...editing, files: copy.map((f, i) => ({ ...f, order: i + 1 })) });
   };
 
   return (
     <div className="space-y-3">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
-      <Card title="Documents & Resources" subtitle="Upload and publish PDF, DOCX, PPTX guides and study templates">
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 mb-4 p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#03162D] border border-[#E2E8F0] dark:border-[#123661]">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Document title..." className={INPUT_CLS} />
-          <select value={fileType} onChange={(e) => setFileType(e.target.value as DocumentRecord['fileType'])} className={INPUT_CLS}>
-            <option value="PDF">PDF</option>
-            <option value="DOCX">DOCX</option>
-            <option value="PPTX">PPTX</option>
-          </select>
-          <input value={fileUrl} onChange={(e) => setFileUrl(e.target.value)} placeholder="/files/..." className={INPUT_CLS} />
-          <label className={`${BTN_SECONDARY} justify-center cursor-pointer h-9`}>
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload File</span>
-            <input type="file" className="hidden" onChange={handleUploadDoc} />
-          </label>
-          <button type="button" onClick={handleAdd} className={`${BTN_PRIMARY} justify-center h-9`}>
-            <Plus className="w-3.5 h-3.5" /> Add Document
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5 mb-3">
-          {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
-                statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
-              }`}
-            >
-              {st}
+      <Card
+        title="Documents & Educational Resources"
+        subtitle="Manage multi-file study notes, syllabus PDFs, slides, and Nepali/English academic resources"
+        actions={
+          !editing && (
+            <button type="button" onClick={() => setEditing(makeBlankDoc())} className={BTN_PRIMARY}>
+              <Plus className="w-3.5 h-3.5" /> Add Resource
             </button>
-          ))}
-        </div>
-
-        <div className="space-y-2">
-          {docs
-            .filter((d) => statusFilter === 'all' || d.status === statusFilter)
-            .map((d) => (
-            <div key={d.id} className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-3">
-                <FileTypeBadge fileType={d.fileType} />
-                <div>
-                  <div className="font-semibold">{d.title}</div>
-                  <div className="text-[11px] text-slate-400">
-                    {d.fileName} · {d.fileSize} · v{d.version} · {d.downloads} downloads
-                  </div>
+          )
+        }
+      >
+        {editing ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Resource Title</label>
+                <input
+                  value={editing.title}
+                  onChange={(e) => setEditing({ ...editing, title: e.target.value, slug: editing.id ? editing.slug : slugify(e.target.value) })}
+                  placeholder="e.g. Class 10 Science Unit 1 Notes"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">URL Slug</label>
+                <input
+                  value={editing.slug}
+                  onChange={(e) => setEditing({ ...editing, slug: slugify(e.target.value) })}
+                  placeholder="class-10-science-unit-1"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Category</label>
+                <input
+                  value={editing.category}
+                  onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+                  placeholder="Study Notes / Guides"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Education Level</label>
+                <input
+                  value={editing.educationLevel || ''}
+                  onChange={(e) => setEditing({ ...editing, educationLevel: e.target.value })}
+                  placeholder="e.g. School / +2 / Bachelor"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Grade / Class / Semester</label>
+                <input
+                  value={editing.grade || ''}
+                  onChange={(e) => setEditing({ ...editing, grade: e.target.value })}
+                  placeholder="e.g. Grade 10 / BBS 1st Year"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Subject</label>
+                <input
+                  value={editing.subject || ''}
+                  onChange={(e) => setEditing({ ...editing, subject: e.target.value })}
+                  placeholder="e.g. Science / Economics / नेपाली"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Unit</label>
+                <input
+                  value={editing.unit || ''}
+                  onChange={(e) => setEditing({ ...editing, unit: e.target.value })}
+                  placeholder="Unit 1"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Chapter / Lesson</label>
+                <input
+                  value={editing.chapter || ''}
+                  onChange={(e) => setEditing({ ...editing, chapter: e.target.value })}
+                  placeholder="Chapter 2"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Topic / Keyword</label>
+                <input
+                  value={editing.topic || ''}
+                  onChange={(e) => setEditing({ ...editing, topic: e.target.value })}
+                  placeholder="Specific topic..."
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Resource Type</label>
+                <input
+                  value={editing.resourceType || ''}
+                  onChange={(e) => setEditing({ ...editing, resourceType: e.target.value })}
+                  placeholder="Notes / Question Bank / Syllabus / Slides"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Language</label>
+                <select
+                  value={editing.language || 'English'}
+                  onChange={(e) => setEditing({ ...editing, language: e.target.value })}
+                  className={INPUT_CLS}
+                >
+                  <option value="English">English</option>
+                  <option value="Nepali">Nepali (नेपाली)</option>
+                  <option value="Nepali / English">Nepali / English</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Academic Year / Version</label>
+                <div className="flex gap-2">
+                  <input
+                    value={editing.academicYear || ''}
+                    onChange={(e) => setEditing({ ...editing, academicYear: e.target.value })}
+                    placeholder="2083 BS / 2026"
+                    className={INPUT_CLS}
+                  />
+                  <input
+                    value={editing.version}
+                    onChange={(e) => setEditing({ ...editing, version: e.target.value })}
+                    placeholder="v1.0"
+                    className={`${INPUT_CLS} w-20`}
+                  />
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] flex items-center gap-1">
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={editing.description}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                placeholder="Describe what is included in this document pack..."
+                className={TEXTAREA_CLS}
+              />
+            </div>
+
+            {/* Multi-File Attachments Manager */}
+            <div className="p-3.5 rounded-xl bg-[#F8FAFC] dark:bg-[#03162D] border border-[#E2E8F0] dark:border-[#123661] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold">Attached Files ({editing.files?.length || 0})</div>
+                  <div className="text-[11px] text-[#667085] dark:text-slate-400">
+                    Upload multiple PDF, DOCX, or PPTX files under one resource page, reorder, toggle visibility, preview, or download.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className={`${BTN_SECONDARY} cursor-pointer`}>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload File(s)</span>
+                    <input type="file" multiple className="hidden" onChange={(e) => handleUploadAttachments(e)} />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditing({
+                        ...editing,
+                        files: [
+                          ...(editing.files || []),
+                          {
+                            id: `file-${Date.now()}`,
+                            title: `Attachment ${(editing.files?.length || 0) + 1}`,
+                            fileName: 'document.pdf',
+                            fileType: 'PDF',
+                            fileSize: '1.0 MB',
+                            fileUrl: '/files/',
+                            allowPreview: true,
+                            allowDownload: true,
+                            visible: true,
+                            order: (editing.files?.length || 0) + 1,
+                            downloads: 0,
+                          },
+                        ],
+                      })
+                    }
+                    className={BTN_SECONDARY}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add File URL
+                  </button>
+                </div>
+              </div>
+
+              {(editing.files || []).length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    value={editing.fileUrl}
+                    onChange={(e) => setEditing({ ...editing, fileUrl: e.target.value })}
+                    placeholder="Primary file URL (/files/... or https://media...)"
+                    className={INPUT_CLS}
+                  />
+                  <input
+                    value={editing.fileName}
+                    onChange={(e) => setEditing({ ...editing, fileName: e.target.value })}
+                    placeholder="File name"
+                    className={INPUT_CLS}
+                  />
+                  <select
+                    value={editing.fileType}
+                    onChange={(e) => setEditing({ ...editing, fileType: e.target.value as DocumentRecord['fileType'] })}
+                    className={INPUT_CLS}
+                  >
+                    <option value="PDF">PDF</option>
+                    <option value="DOCX">DOCX</option>
+                    <option value="PPTX">PPTX</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {(editing.files || []).map((att, idx) => (
+                    <div key={att.id} className="p-2.5 rounded-lg bg-white dark:bg-[#041F3E] border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                        <input
+                          value={att.title}
+                          onChange={(e) =>
+                            setEditing({
+                              ...editing,
+                              files: editing.files!.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                            })
+                          }
+                          placeholder="Display title"
+                          className={INPUT_CLS}
+                        />
+                        <input
+                          value={att.fileName}
+                          onChange={(e) =>
+                            setEditing({
+                              ...editing,
+                              files: editing.files!.map((x, i) => (i === idx ? { ...x, fileName: e.target.value } : x)),
+                            })
+                          }
+                          placeholder="File name"
+                          className={INPUT_CLS}
+                        />
+                        <select
+                          value={att.fileType}
+                          onChange={(e) =>
+                            setEditing({
+                              ...editing,
+                              files: editing.files!.map((x, i) => (i === idx ? { ...x, fileType: e.target.value as DocumentRecord['fileType'] } : x)),
+                            })
+                          }
+                          className={INPUT_CLS}
+                        >
+                          <option value="PDF">PDF</option>
+                          <option value="DOCX">DOCX</option>
+                          <option value="PPTX">PPTX</option>
+                        </select>
+                        <input
+                          value={att.fileUrl}
+                          onChange={(e) =>
+                            setEditing({
+                              ...editing,
+                              files: editing.files!.map((x, i) => (i === idx ? { ...x, fileUrl: e.target.value } : x)),
+                            })
+                          }
+                          placeholder="File URL"
+                          className={INPUT_CLS}
+                        />
+                        <input
+                          value={att.fileSize}
+                          onChange={(e) =>
+                            setEditing({
+                              ...editing,
+                              files: editing.files!.map((x, i) => (i === idx ? { ...x, fileSize: e.target.value } : x)),
+                            })
+                          }
+                          placeholder="Size (e.g. 1.2 MB)"
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={att.visible !== false}
+                              onChange={(e) =>
+                                setEditing({
+                                  ...editing,
+                                  files: editing.files!.map((x, i) => (i === idx ? { ...x, visible: e.target.checked } : x)),
+                                })
+                              }
+                            />
+                            <span>Visible</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={att.allowPreview !== false}
+                              onChange={(e) =>
+                                setEditing({
+                                  ...editing,
+                                  files: editing.files!.map((x, i) => (i === idx ? { ...x, allowPreview: e.target.checked } : x)),
+                                })
+                              }
+                            />
+                            <span>Preview</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={att.allowDownload !== false}
+                              onChange={(e) =>
+                                setEditing({
+                                  ...editing,
+                                  files: editing.files!.map((x, i) => (i === idx ? { ...x, allowDownload: e.target.checked } : x)),
+                                })
+                              }
+                            />
+                            <span>Downloadable</span>
+                          </label>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <label className="px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] cursor-pointer hover:border-[#155EEF]">
+                            Replace
+                            <input type="file" className="hidden" onChange={(e) => handleUploadAttachments(e, idx)} />
+                          </label>
+                          <button type="button" onClick={() => moveAttachment(idx, -1)} className="px-1.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B]" title="Move up">
+                            ↑
+                          </button>
+                          <button type="button" onClick={() => moveAttachment(idx, 1)} className="px-1.5 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B]" title="Move down">
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditing({
+                                ...editing,
+                                files: editing.files!.filter((_, i) => i !== idx).map((x, i) => ({ ...x, order: i + 1 })),
+                              })
+                            }
+                            className={BTN_DANGER}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <select
+                  value={editing.status}
+                  onChange={(e) => setEditing({ ...editing, status: e.target.value as DocumentRecord['status'] })}
+                  className={`${INPUT_CLS} w-36`}
+                >
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                  <option value="trashed">Trashed</option>
+                </select>
+                <label className="inline-flex items-center gap-1.5">
                   <input
                     type="checkbox"
-                    checked={d.allowDownload}
-                    onChange={async (e) => {
-                      await client.saveDocument({ ...d, allowDownload: e.target.checked });
-                      await load();
-                      await onChanged?.();
-                    }}
+                    checked={editing.allowPreview}
+                    onChange={(e) => setEditing({ ...editing, allowPreview: e.target.checked })}
                   />
-                  Downloadable
+                  <span>Allow Browser Preview</span>
                 </label>
-                {confirmDeleteId === d.id ? (
-                  <span className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await client.deleteDocument(d.id);
-                        setConfirmDeleteId(null);
-                        await load();
-                        await onChanged?.();
-                      }}
-                      className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px]"
-                    >
-                      Confirm
-                    </button>
-                    <button type="button" onClick={() => setConfirmDeleteId(null)} className="text-[10px] px-1">
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" onClick={() => setConfirmDeleteId(d.id)} className="p-1.5 text-red-600" title="Delete">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={editing.allowDownload}
+                    onChange={(e) => setEditing({ ...editing, allowDownload: e.target.checked })}
+                  />
+                  <span>Allow Downloads</span>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>
+                  Cancel
+                </button>
+                <button type="button" onClick={handleSaveDoc} className={BTN_PRIMARY}>
+                  <Save className="w-3.5 h-3.5" /> Save Resource
+                </button>
               </div>
             </div>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {(['all', 'published', 'draft', 'trashed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize ${
+                    statusFilter === st ? 'bg-[#155EEF] text-white' : 'bg-slate-100 dark:bg-[#0A2547]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              {docs
+                .filter((d) => statusFilter === 'all' || d.status === statusFilter)
+                .map((d) => (
+                  <div key={d.id} className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <FileTypeBadge fileType={d.fileType} />
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{d.title}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {[
+                            d.educationLevel,
+                            d.grade,
+                            d.subject,
+                            d.files?.length ? `${d.files.length} files` : d.fileName,
+                            d.fileSize,
+                            `v${d.version}`,
+                            `${d.downloads} downloads`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={() => startEdit(d)} className={BTN_SECONDARY}>
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <label className="text-[11px] flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={d.allowDownload}
+                          onChange={async (e) => {
+                            await client.saveDocument({ ...d, allowDownload: e.target.checked });
+                            await load();
+                            await onChanged?.();
+                          }}
+                        />
+                        Downloadable
+                      </label>
+                      {confirmDeleteId === d.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await client.deleteDocument(d.id);
+                              setConfirmDeleteId(null);
+                              await load();
+                              await onChanged?.();
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px]"
+                          >
+                            Confirm
+                          </button>
+                          <button type="button" onClick={() => setConfirmDeleteId(null)} className="text-[10px] px-1">
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => setConfirmDeleteId(d.id)} className="p-1.5 text-red-600" title="Delete">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </>
+        )}
       </Card>
     </div>
   );
@@ -2376,7 +3410,8 @@ function SettingsEditorWrapper({
   render: (
     settings: SiteSettings,
     setSettings: React.Dispatch<React.SetStateAction<SiteSettings | null>>,
-    save: (next?: SiteSettings) => Promise<void>
+    save: (next?: SiteSettings) => Promise<void>,
+    setMsg: React.Dispatch<React.SetStateAction<{ type: 'ok' | 'err'; text: string } | null>>
   ) => React.ReactNode;
 }) {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
@@ -2404,7 +3439,7 @@ function SettingsEditorWrapper({
   return (
     <div className="space-y-3">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
-      {render(settings, setSettings, save)}
+      {render(settings, setSettings, save, setMsg)}
     </div>
   );
 }
@@ -2772,26 +3807,162 @@ function AdsModule({ client, onChanged }: { client: AdminApiClient; onChanged?: 
 /* ================= 16. SEO & REDIRECTS MODULE ================= */
 function SeoModule({ client }: { client: AdminApiClient }) {
   const [redirects, setRedirects] = useState<RedirectRecord[]>([]);
+  const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [fromPath, setFromPath] = useState('');
   const [toPath, setToPath] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [savingSeo, setSavingSeo] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const load = async () => setRedirects(await client.listRedirects());
+  const load = async () => {
+    const [reds, st] = await Promise.all([client.listRedirects(), client.getSettings()]);
+    setRedirects(reds);
+    setSettings(st);
+  };
   useEffect(() => {
     load().catch(() => {});
   }, []);
 
+  const seoCfg = settings?.seoConfig || {};
+  const updateSeoCfg = (patch: Partial<NonNullable<SiteSettings['seoConfig']>>) => {
+    if (!settings) return;
+    setSettings({
+      ...settings,
+      seoConfig: {
+        ...seoCfg,
+        ...patch,
+      },
+    });
+  };
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
-      <Card title="SEO Management, Sitemap & Redirects" subtitle="XML Sitemap, robots.txt, and 301/302 URL redirects">
+
+      {settings && (
+        <Card
+          title="Search Engine Verification, Meta Defaults & Structured Data"
+          subtitle="Server-rendered HTML meta tags, canonical URLs, JSON-LD Schema.org, and verification tokens"
+          actions={
+            <button
+              type="button"
+              disabled={savingSeo}
+              onClick={async () => {
+                setSavingSeo(true);
+                try {
+                  const saved = await client.saveSettings(settings);
+                  setSettings(saved);
+                  setMsg({ type: 'ok', text: 'SEO configuration and verification settings saved.' });
+                } catch (err) {
+                  setMsg({ type: 'err', text: (err as Error).message });
+                } finally {
+                  setSavingSeo(false);
+                }
+              }}
+              className={BTN_PRIMARY}
+            >
+              <Save className="w-3.5 h-3.5" /> {savingSeo ? 'Saving...' : 'Save SEO Settings'}
+            </button>
+          }
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Default Title Suffix</label>
+              <input
+                value={seoCfg.defaultTitleSuffix || ''}
+                onChange={(e) => updateSeoCfg({ defaultTitleSuffix: e.target.value })}
+                placeholder={settings.siteName || 'Salikram Timalsina'}
+                className={INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Twitter / X Handle</label>
+              <input
+                value={seoCfg.twitterHandle || ''}
+                onChange={(e) => updateSeoCfg({ twitterHandle: e.target.value })}
+                placeholder="@salikram"
+                className={INPUT_CLS}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-semibold mb-1">Default Meta Description Fallback</label>
+              <textarea
+                rows={2}
+                value={seoCfg.defaultDescription || ''}
+                onChange={(e) => updateSeoCfg({ defaultDescription: e.target.value })}
+                placeholder={settings.bio || 'Official website description...'}
+                className={TEXTAREA_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Default OpenGraph Share Image URL</label>
+              <input
+                value={seoCfg.defaultOgImage || ''}
+                onChange={(e) => updateSeoCfg({ defaultOgImage: e.target.value })}
+                placeholder="/assets/extracted/hero_right_scene.png"
+                className={INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Noindex Paths (comma-separated)</label>
+              <input
+                value={(seoCfg.noindexPaths || []).join(', ')}
+                onChange={(e) =>
+                  updateSeoCfg({
+                    noindexPaths: e.target.value
+                      .split(',')
+                      .map((p) => p.trim())
+                      .filter(Boolean),
+                  })
+                }
+                placeholder="/draft-preview, /internal-notes"
+                className={INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Google Search Console Verification Code</label>
+              <input
+                value={seoCfg.googleVerificationCode || ''}
+                onChange={(e) => updateSeoCfg({ googleVerificationCode: e.target.value })}
+                placeholder="Paste content token for google-site-verification"
+                className={`${INPUT_CLS} font-mono`}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">Bing Webmaster Verification Code</label>
+              <input
+                value={seoCfg.bingVerificationCode || ''}
+                onChange={(e) => updateSeoCfg({ bingVerificationCode: e.target.value })}
+                placeholder="Paste content token for msvalidate.01"
+                className={`${INPUT_CLS} font-mono`}
+              />
+            </div>
+          </div>
+
+          <label className="mt-3 flex items-center gap-2 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={seoCfg.enableJsonLd !== false}
+              onChange={(e) => updateSeoCfg({ enableJsonLd: e.target.checked })}
+            />
+            Emit Schema.org JSON-LD (Person, WebSite, Article, BreadcrumbList, VideoObject, LearningResource)
+          </label>
+        </Card>
+      )}
+
+      <Card title="Sitemaps, Feeds & 301/302 Redirects" subtitle="XML Sitemap, RSS 2.0 Feed, robots.txt, and URL redirects">
         <div className="flex flex-wrap gap-2 mb-4">
           <a href={getPublicSiteUrl('/sitemap.xml')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
             <Globe className="w-3.5 h-3.5" /> Open /sitemap.xml
           </a>
           <a href={getPublicSiteUrl('/robots.txt')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
             <FileText className="w-3.5 h-3.5" /> Open /robots.txt
+          </a>
+          <a href={getPublicSiteUrl('/rss.xml')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+            <Globe className="w-3.5 h-3.5" /> Open /rss.xml
+          </a>
+          <a href={getPublicSiteUrl('/rss')} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+            <FileText className="w-3.5 h-3.5" /> Open /rss Page
           </a>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
@@ -3443,15 +4614,84 @@ function UsersAuditModule({ client }: { client: AdminApiClient }) {
 /* ================= 20. BACKUP & RESTORE ================= */
 function BackupModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
   const [backups, setBackups] = useState<BackupRecord[]>([]);
+  const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [mediaSummary, setMediaSummary] = useState<{ count: number; bytes: number }>({ count: 0, bytes: 0 });
   const [note, setNote] = useState('');
   const [restoreJson, setRestoreJson] = useState<{
     name: string;
     data: Record<string, unknown>;
     inspection: BackupConflictSummary;
   } | null>(null);
+  const [demoScan, setDemoScan] = useState<DemoScanResult | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoSelected, setDemoSelected] = useState<Record<string, boolean>>({});
+  const [demoTypeFilter, setDemoTypeFilter] = useState<string>('all');
+  const [confirmPermanent, setConfirmPermanent] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const load = async () => setBackups(await client.listBackups());
+  const runDemoScan = async () => {
+    setDemoLoading(true);
+    try {
+      const res = await client.scanDemoCleanup();
+      setDemoScan(res);
+      const defaults: Record<string, boolean> = {};
+      for (const c of res.candidates) {
+        defaults[`${c.entityType}:${c.id}`] = !c.alreadyArchived;
+      }
+      setDemoSelected(defaults);
+      setConfirmPermanent(false);
+    } catch (e) {
+      setMsg({ type: 'err', text: (e as Error).message });
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
+  const handleRunCleanup = async (mode: 'archive' | 'permanent') => {
+    if (!demoScan) return;
+    const chosen = demoScan.candidates
+      .filter((c) => demoSelected[`${c.entityType}:${c.id}`])
+      .map((c) => ({ entityType: c.entityType as DemoEntityType, id: c.id }));
+    if (chosen.length === 0) {
+      setMsg({ type: 'err', text: 'Select at least one demonstration item to process.' });
+      return;
+    }
+    setDemoLoading(true);
+    try {
+      const res = await client.executeDemoCleanup({ mode, items: chosen });
+      setDemoScan(res.scan);
+      const nextSelected: Record<string, boolean> = {};
+      for (const c of res.scan.candidates) {
+        nextSelected[`${c.entityType}:${c.id}`] = !c.alreadyArchived;
+      }
+      setDemoSelected(nextSelected);
+      setConfirmPermanent(false);
+      await load();
+      await onChanged?.();
+      setMsg({
+        type: 'ok',
+        text: `${mode === 'archive' ? 'Archived / paused' : 'Permanently deleted'} ${res.processedCount} demonstration record(s). Pre-cleanup safety backup saved (${res.safetyBackupId}).`,
+      });
+    } catch (e) {
+      setMsg({ type: 'err', text: (e as Error).message });
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
+  const load = async () => {
+    const [bList, st, mediaList] = await Promise.all([
+      client.listBackups(),
+      client.getSettings(),
+      client.listMedia().catch(() => []),
+    ]);
+    setBackups(bList);
+    setSettings(st);
+    setMediaSummary({
+      count: mediaList.length,
+      bytes: mediaList.reduce((sum, m) => sum + (m.sizeBytes || 0), 0),
+    });
+  };
   useEffect(() => {
     load().catch(() => {});
   }, []);
@@ -3491,6 +4731,95 @@ function BackupModule({ client, onChanged }: { client: AdminApiClient; onChanged
         subtitle="Create verified SHA-256 JSON snapshots, inspect conflicts, and create automatic pre-restore safety backups"
       >
         <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#03162D] border border-[#E2E8F0] dark:border-[#123661] space-y-1">
+              <div className="font-bold text-[#071A3A] dark:text-white">Database & R2 Media Coverage</div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                <strong>Database Snapshots</strong> export all CMS tables (articles, pages, Home layout, settings, SEO, ads, users, redirects, subscribers).{' '}
+                <strong>Full + Media Snapshots</strong> also embed the full metadata manifest for{' '}
+                <strong>{mediaSummary.count} registered assets ({(mediaSummary.bytes / (1024 * 1024)).toFixed(2)} MB)</strong>; binary files remain stored in Cloudflare R2 bucket <code>salikram-cms-media</code>.
+              </p>
+            </div>
+            {settings && (
+              <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#03162D] border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#071A3A] dark:text-white">Retention & Schedule Policy</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const saved = await client.saveSettings(settings);
+                      setSettings(saved);
+                      setMsg({ type: 'ok', text: 'Backup retention & schedule preferences saved.' });
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#155EEF] text-white text-[11px] font-semibold"
+                  >
+                    Save Policy
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Schedule</label>
+                    <select
+                      value={settings.backupConfig?.autoScheduleFrequency || 'manual'}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          backupConfig: {
+                            ...settings.backupConfig,
+                            autoScheduleFrequency: e.target.value as 'manual' | 'daily' | 'weekly',
+                          },
+                        })
+                      }
+                      className={INPUT_CLS}
+                    >
+                      <option value="manual">Manual</option>
+                      <option value="daily">Daily</option>
+                      <option value="weekly">Weekly</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Keep Snapshots</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={settings.backupConfig?.retentionCount ?? 10}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          backupConfig: {
+                            ...settings.backupConfig,
+                            retentionCount: Number(e.target.value) || 10,
+                          },
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Retention Days</label>
+                    <input
+                      type="number"
+                      min={7}
+                      max={365}
+                      value={settings.backupConfig?.retentionDays ?? 90}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          backupConfig: {
+                            ...settings.backupConfig,
+                            retentionDays: Number(e.target.value) || 90,
+                          },
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input
               value={note}
@@ -3756,91 +5085,7 @@ export function AdminModuleContent({
   }
 
   if (moduleKey === 'analytics') {
-    const exportAnalyticsCsv = () => {
-      const lines = [
-        ['Metric', 'Value'],
-        ['Total Visitors', overview.analytics.totalVisitors],
-        ['Unique Visitors', overview.analytics.uniqueVisitors],
-        ['Page Views', overview.analytics.pageViews],
-        ['Avg Engagement', overview.analytics.avgEngagement],
-        ['', ''],
-        ['Top Pages', 'Views'],
-        ...overview.analytics.topPages.map((p) => [p.path, String(p.views)]),
-        ['', ''],
-        ['Traffic Sources', 'Percent'],
-        ...overview.analytics.sources.map((s) => [s.name, `${s.percent}%`]),
-        ['', ''],
-        ['Devices', 'Percent'],
-        ...overview.analytics.devices.map((d) => [d.name, `${d.percent}%`]),
-      ];
-      const csv = lines.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `salikram-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    };
-
-    return (
-      <Card
-        title="Statistics & Traffic Analytics"
-        subtitle={overview.isDemoMode ? 'Reference preview dataset' : 'Recorded server telemetry & page views'}
-        actions={
-          <button type="button" onClick={exportAnalyticsCsv} className={BTN_PRIMARY}>
-            <Download className="w-3.5 h-3.5" /> Export Analytics CSV
-          </button>
-        }
-      >
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-          <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
-            <div className="text-[11px] text-slate-500 dark:text-slate-300">Total Visitors</div>
-            <div className="text-xl font-extrabold tabular-nums">{overview.analytics.totalVisitors}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
-            <div className="text-[11px] text-slate-500 dark:text-slate-300">Unique Visitors</div>
-            <div className="text-xl font-extrabold tabular-nums">{overview.analytics.uniqueVisitors}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
-            <div className="text-[11px] text-slate-500 dark:text-slate-300">Page Views</div>
-            <div className="text-xl font-extrabold tabular-nums">{overview.analytics.pageViews}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
-            <div className="text-[11px] text-slate-500 dark:text-slate-300">Avg. Engagement</div>
-            <div className="text-xl font-extrabold tabular-nums">{overview.analytics.avgEngagement}</div>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 text-xs">
-          <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-1.5">
-            <div className="font-bold">Traffic Sources</div>
-            {overview.analytics.sources.map((s) => (
-              <div key={s.name} className="flex items-center justify-between">
-                <span>{s.name}</span>
-                <span className="font-bold tabular-nums">{s.percent}%</span>
-              </div>
-            ))}
-          </div>
-          <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-1.5">
-            <div className="font-bold">Device Breakdown</div>
-            {overview.analytics.devices.map((d) => (
-              <div key={d.name} className="flex items-center justify-between">
-                <span>{d.name}</span>
-                <span className="font-bold tabular-nums">{d.percent}%</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="space-y-2 text-xs">
-          {overview.analytics.topPages.map((p) => (
-            <div key={p.path} className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between">
-              <span className="font-medium">{p.path}</span>
-              <span className="font-bold tabular-nums">{p.views.toLocaleString()} views ({p.delta})</span>
-            </div>
-          ))}
-        </div>
-      </Card>
-    );
+    return <AnalyticsModule client={client} overview={overview} />;
   }
 
   if (moduleKey === 'backup') {
@@ -3851,7 +5096,7 @@ export function AdminModuleContent({
     <SettingsEditorWrapper
       client={client}
       onChanged={onDataChanged}
-      render={(settings, setSettings, save) => {
+      render={(settings, setSettings, save, setMsg) => {
         if (modStr === 'appearance') {
           return (
             <Card
@@ -4307,7 +5552,16 @@ export function AdminModuleContent({
                   <button
                     type="button"
                     onClick={async () => {
-                      await client.runScheduledPublish();
+                      try {
+                        const r = await client.runScheduledPublish();
+                        await onDataChanged?.();
+                        setMsg({
+                          type: 'ok',
+                          text: `Scheduled check complete: ${r.articlesPublished} due article(s) published${r.homePublished ? ' and scheduled Home layout promoted live' : ''}.`,
+                        });
+                      } catch (e) {
+                        setMsg({ type: 'err', text: (e as Error).message });
+                      }
                     }}
                     className={BTN_SECONDARY}
                   >
@@ -4353,6 +5607,111 @@ export function AdminModuleContent({
               </div>
             </Card>
 
+            <Card
+              title="Analytics Providers & Visitor Privacy Controls"
+              subtitle="Configure optional Google Analytics 4, Cloudflare Web Analytics, Do Not Track, and Cookie Consent"
+              actions={
+                <button type="button" onClick={() => save()} className={BTN_PRIMARY}>
+                  <Save className="w-3.5 h-3.5" /> Save Analytics Settings
+                </button>
+              }
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                  <label className="flex items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.analyticsConfig?.ga4Enabled)}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          analyticsConfig: { ...settings.analyticsConfig, ga4Enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Enable Google Analytics 4 (GA4)
+                  </label>
+                  <input
+                    value={settings.analyticsConfig?.ga4MeasurementId || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        analyticsConfig: { ...settings.analyticsConfig, ga4MeasurementId: e.target.value },
+                      })
+                    }
+                    placeholder="G-XXXXXXXXXX"
+                    className={`${INPUT_CLS} font-mono`}
+                  />
+                </div>
+                <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                  <label className="flex items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.analyticsConfig?.cfWebAnalyticsEnabled)}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          analyticsConfig: { ...settings.analyticsConfig, cfWebAnalyticsEnabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Enable Cloudflare Web Analytics
+                  </label>
+                  <input
+                    value={settings.analyticsConfig?.cfAnalyticsToken || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        analyticsConfig: { ...settings.analyticsConfig, cfAnalyticsToken: e.target.value },
+                      })
+                    }
+                    placeholder="Cloudflare Web Analytics Beacon Token"
+                    className={`${INPUT_CLS} font-mono`}
+                  />
+                </div>
+                <label className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={settings.analyticsConfig?.respectDoNotTrack !== false}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        analyticsConfig: { ...settings.analyticsConfig, respectDoNotTrack: e.target.checked },
+                      })
+                    }
+                  />
+                  Respect Browser Do Not Track (DNT)
+                </label>
+                <label className="flex items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.analyticsConfig?.requireConsentBanner)}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        analyticsConfig: { ...settings.analyticsConfig, requireConsentBanner: e.target.checked },
+                      })
+                    }
+                  />
+                  Require Analytics Consent Banner on Public Website
+                </label>
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-semibold mb-1">Consent Banner Text</label>
+                  <input
+                    value={settings.analyticsConfig?.consentBannerText || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        analyticsConfig: { ...settings.analyticsConfig, consentBannerText: e.target.value },
+                      })
+                    }
+                    placeholder="This website uses privacy-respecting analytics to improve educational resources."
+                    className={INPUT_CLS}
+                  />
+                </div>
+              </div>
+            </Card>
+
             <MaintenanceManagerCard
               settings={settings}
               setSettings={setSettings}
@@ -4363,5 +5722,206 @@ export function AdminModuleContent({
         );
       }}
     />
+  );
+}
+
+function AnalyticsModule({ client, overview }: { client: AdminApiClient; overview: AdminOverviewData }) {
+  const [range, setRange] = useState<AnalyticsRangePreset>('30d');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [activeAnalytics, setActiveAnalytics] = useState<AdminOverviewData['analytics']>(overview.analytics);
+
+  useEffect(() => {
+    setActiveAnalytics(overview.analytics);
+  }, [overview]);
+
+  const applyRange = async (nextRange: AnalyticsRangePreset, start?: string, end?: string) => {
+    setRange(nextRange);
+    setLoading(true);
+    try {
+      const q: AnalyticsDateRangeQuery = { range: nextRange, ...(start ? { start } : {}), ...(end ? { end } : {}) };
+      const res = await client.getAnalyticsSummary(q);
+      setActiveAnalytics(res.analytics);
+    } catch {
+      // keep current state on network failure
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const exportAnalyticsCsv = () => {
+    const lines = [
+      ['Metric', 'Value'],
+      ['Range (Asia/Kathmandu)', activeAnalytics.rangeLabel || range],
+      ['Total Visitors', activeAnalytics.totalVisitors],
+      ['Unique Visitors', activeAnalytics.uniqueVisitors],
+      ['Page Views', activeAnalytics.pageViews],
+      ['Avg Engagement', activeAnalytics.avgEngagement],
+      ['Video Plays', String(activeAnalytics.interactionCounts?.videoPlays || 0)],
+      ['Gallery Opens', String(activeAnalytics.interactionCounts?.galleryOpens || 0)],
+      ['Document Downloads', String(activeAnalytics.interactionCounts?.documentDownloads || 0)],
+      ['', ''],
+      ['Top Pages', 'Views'],
+      ...activeAnalytics.topPages.map((p) => [p.path, String(p.views)]),
+      ['', ''],
+      ['Traffic Sources', 'Percent'],
+      ...activeAnalytics.sources.map((s) => [s.name, `${s.percent}%`]),
+      ['', ''],
+      ['Devices', 'Percent'],
+      ...activeAnalytics.devices.map((d) => [d.name, `${d.percent}%`]),
+    ];
+    const csv = lines.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `salikram-analytics-${range}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const presets: { id: AnalyticsRangePreset; label: string }[] = [
+    { id: 'today', label: 'Today' },
+    { id: 'yesterday', label: 'Yesterday' },
+    { id: '7d', label: '7 Days' },
+    { id: '30d', label: '30 Days' },
+    { id: 'this_month', label: 'This Month' },
+    { id: 'this_year', label: 'This Year' },
+    { id: 'custom', label: 'Custom' },
+  ];
+
+  return (
+    <Card
+      title="Statistics & Traffic Analytics (Asia/Kathmandu)"
+      subtitle={activeAnalytics.rangeLabel || 'Recorded server telemetry & page views'}
+      actions={
+        <button type="button" onClick={exportAnalyticsCsv} className={BTN_PRIMARY}>
+          <Download className="w-3.5 h-3.5" /> Export Analytics CSV
+        </button>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-1.5 mb-4">
+        {presets.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              if (p.id === 'custom') {
+                setRange('custom');
+                if (customStart && customEnd) applyRange('custom', customStart, customEnd);
+              } else {
+                applyRange(p.id);
+              }
+            }}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+              range === p.id
+                ? 'bg-[#155EEF] text-white border-[#155EEF]'
+                : 'bg-white dark:bg-[#041F3E] border-[#CBD5E1] dark:border-[#183E6B]'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+        {range === 'custom' && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs ml-1">
+            <input
+              type="date"
+              value={customStart}
+              onChange={(e) => setCustomStart(e.target.value)}
+              className="px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#02162E] text-xs"
+            />
+            <span>to</span>
+            <input
+              type="date"
+              value={customEnd}
+              onChange={(e) => setCustomEnd(e.target.value)}
+              className="px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#02162E] text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (customStart && customEnd) applyRange('custom', customStart, customEnd);
+              }}
+              className={BTN_SECONDARY}
+            >
+              Apply
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+        <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-300">Total Visitors</div>
+          <div className="text-xl font-extrabold tabular-nums">{activeAnalytics.totalVisitors}</div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-300">Unique Visitors</div>
+          <div className="text-xl font-extrabold tabular-nums">{activeAnalytics.uniqueVisitors}</div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-300">Page Views</div>
+          <div className="text-xl font-extrabold tabular-nums">{activeAnalytics.pageViews}</div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#EEF4FF] dark:bg-[#0A2547]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-300">Avg. Engagement</div>
+          <div className="text-xl font-extrabold tabular-nums">{activeAnalytics.avgEngagement}</div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3 mb-4 text-xs">
+        <div className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Video Plays</div>
+          <div className="text-base font-bold tabular-nums">{activeAnalytics.interactionCounts?.videoPlays || 0}</div>
+        </div>
+        <div className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Gallery Lightbox Opens</div>
+          <div className="text-base font-bold tabular-nums">{activeAnalytics.interactionCounts?.galleryOpens || 0}</div>
+        </div>
+        <div className="p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#123661]">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Document Downloads</div>
+          <div className="text-base font-bold tabular-nums">{activeAnalytics.interactionCounts?.documentDownloads || 0}</div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 text-xs">
+        <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-1.5">
+          <div className="font-bold">Traffic Sources</div>
+          {activeAnalytics.sources.map((s) => (
+            <div key={s.name} className="flex items-center justify-between">
+              <span>{s.name}</span>
+              <span className="font-bold tabular-nums">{s.percent}%</span>
+            </div>
+          ))}
+        </div>
+        <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-1.5">
+          <div className="font-bold">Device Breakdown</div>
+          {activeAnalytics.devices.map((d) => (
+            <div key={d.name} className="flex items-center justify-between">
+              <span>{d.name}</span>
+              <span className="font-bold tabular-nums">{d.percent}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2 text-xs">
+        {activeAnalytics.topPages.length === 0 ? (
+          <div className="p-4 text-center text-slate-400 border border-dashed border-[#E2E8F0] dark:border-[#123661] rounded-lg">
+            No pageviews recorded in this Asia/Kathmandu date range yet.
+          </div>
+        ) : (
+          activeAnalytics.topPages.map((p) => (
+            <div key={p.path} className="p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between">
+              <span className="font-medium">{p.path}</span>
+              <span className="font-bold tabular-nums">
+                {p.views.toLocaleString()} views ({p.delta})
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </Card>
   );
 }

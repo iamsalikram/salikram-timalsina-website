@@ -99,6 +99,29 @@ export function buildBlockStyle(blk?: HomeBlock, isDark?: boolean): React.CSSPro
   return out;
 }
 
+function buildResponsiveImageStyle(
+  blk: HomeBlock | undefined,
+  fallbackPos: string,
+  editorMode: boolean,
+  viewportMode: 'desktop' | 'tablet' | 'mobile'
+): React.CSSProperties {
+  const s = blk?.style;
+  const desktop = s?.focalPointDesktop || fallbackPos;
+  const tablet = s?.focalPointTablet || desktop;
+  const mobile = s?.focalPointMobile || tablet;
+  const fit = s?.imageFit || 'cover';
+  if (editorMode) {
+    const pos = viewportMode === 'mobile' ? mobile : viewportMode === 'tablet' ? tablet : desktop;
+    return { objectPosition: pos, objectFit: fit };
+  }
+  return {
+    '--focal-desktop': desktop,
+    '--focal-tablet': tablet,
+    '--focal-mobile': mobile,
+    '--focal-fit': fit,
+  } as React.CSSProperties;
+}
+
 function isAdWithinSchedule(slot?: AdSlotRecord): boolean {
   if (!slot) return true;
   const now = new Date().toISOString().slice(0, 10);
@@ -298,6 +321,7 @@ export function HomePageRenderer({
   const [articleTabs, setArticleTabs] = useState<Record<string, 'latest' | 'trending' | 'views'>>({});
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [turnstileTokens, setTurnstileTokens] = useState<Record<string, string>>({});
+  const [turnstileResetKeys, setTurnstileResetKeys] = useState<Record<string, number>>({});
   const [subStates, setSubStates] = useState<Record<string, { type: 'idle' | 'loading' | 'success' | 'error'; msg?: string }>>({});
   const [lightboxPhoto, setLightboxPhoto] = useState<{ imageUrl: string; title: string; altText: string; caption?: string; albumSlug?: string } | null>(null);
 
@@ -360,6 +384,7 @@ export function HomePageRenderer({
   const handleSubscribe = async (blockId: string, e: React.FormEvent) => {
     e.preventDefault();
     if (editorMode) return;
+    if (subStates[blockId]?.type === 'loading') return;
     const email = (emails[blockId] || '').trim();
     if (!email) return;
     setSubStates((prev) => ({ ...prev, [blockId]: { type: 'loading' } }));
@@ -369,10 +394,14 @@ export function HomePageRenderer({
         turnstileToken: turnstileTokens[blockId] || undefined,
       });
       setSubStates((prev) => ({ ...prev, [blockId]: { type: 'success', msg: res.message } }));
-      if (res.status === 'created') {
+      setTurnstileTokens((prev) => ({ ...prev, [blockId]: '' }));
+      setTurnstileResetKeys((prev) => ({ ...prev, [blockId]: (prev[blockId] || 0) + 1 }));
+      if (res.status === 'created' || res.status === 'pending') {
         setEmails((prev) => ({ ...prev, [blockId]: '' }));
       }
     } catch (err) {
+      setTurnstileTokens((prev) => ({ ...prev, [blockId]: '' }));
+      setTurnstileResetKeys((prev) => ({ ...prev, [blockId]: (prev[blockId] || 0) + 1 }));
       setSubStates((prev) => ({
         ...prev,
         [blockId]: { type: 'error', msg: err instanceof Error ? err.message : 'Subscription failed' },
@@ -399,7 +428,8 @@ export function HomePageRenderer({
       case 'hero': {
         const bgImage = (blk.content?.backgroundImage as string) || '';
         const cropMode = (blk.content?.cropMode as string) || 'top';
-        const objectPosClass = cropMode === 'center' ? 'object-center' : cropMode === 'bottom' ? 'object-bottom' : 'object-top';
+        const fallbackCrop = cropMode === 'center' ? 'center center' : cropMode === 'bottom' ? 'center bottom' : 'center top';
+        const heroImgStyle = buildResponsiveImageStyle(blk, fallbackCrop, editorMode, viewportMode);
         const overlayOpacity =
           blk.content?.overlayOpacity !== undefined && blk.content?.overlayOpacity !== ''
             ? Math.max(0, Math.min(0.95, Number(blk.content.overlayOpacity)))
@@ -455,7 +485,10 @@ export function HomePageRenderer({
                 <img
                   src={(blk.content?.portraitImage as string) || '/assets/extracted/hero_right_scene.png'}
                   alt={(blk.content?.portraitAlt as string) || 'Salikram Timalsina'}
-                  className={`w-full h-full object-cover ${objectPosClass}`}
+                  style={heroImgStyle}
+                  fetchPriority="high"
+                  decoding="async"
+                  className="w-full h-full cms-focal-img"
                   referrerPolicy="no-referrer"
                 />
                 <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#EFF6FD] dark:from-[#042347] to-transparent" />
@@ -466,7 +499,10 @@ export function HomePageRenderer({
                   <img
                     src={(blk.content?.portraitImage as string) || '/assets/extracted/hero_right_scene.png'}
                     alt={(blk.content?.portraitAlt as string) || 'Salikram Timalsina'}
-                    className={`w-full h-full object-cover ${objectPosClass}`}
+                    style={heroImgStyle}
+                    fetchPriority="high"
+                    decoding="async"
+                    className="w-full h-full cms-focal-img"
                     referrerPolicy="no-referrer"
                   />
                   <div className="absolute inset-y-0 left-0 w-[22%] bg-gradient-to-r from-[#EFF6FD] via-[#EFF6FD]/65 to-transparent dark:from-[#042347] dark:via-[#042347]/65 dark:to-transparent" />
@@ -672,7 +708,10 @@ export function HomePageRenderer({
                   <img
                     src={(blk.content?.imageOverride as string) || feat.coverImage}
                     alt={feat.title}
-                    className={`w-full ${forceMobile ? 'h-40' : 'h-36 sm:h-full'} object-cover`}
+                    style={buildResponsiveImageStyle(blk, 'center center', editorMode, viewportMode)}
+                    loading="lazy"
+                    decoding="async"
+                    className={`w-full ${forceMobile ? 'h-40' : 'h-36 sm:h-full'} cms-focal-img`}
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -731,7 +770,10 @@ export function HomePageRenderer({
               <img
                 src={(blk.content?.portraitImage as string) || '/assets/extracted/about_portrait.png'}
                 alt="Salikram Timalsina"
-                className="w-24 h-28 rounded-xl object-cover object-top shrink-0 border border-[#E2E8F0] dark:border-[#183E6B]"
+                style={buildResponsiveImageStyle(blk, 'center top', editorMode, viewportMode)}
+                loading="lazy"
+                decoding="async"
+                className="w-24 h-28 rounded-xl cms-focal-img shrink-0 border border-[#E2E8F0] dark:border-[#183E6B]"
                 referrerPolicy="no-referrer"
               />
               <div className="flex-1 space-y-3">
@@ -870,6 +912,8 @@ export function HomePageRenderer({
                     <img
                       src={art.coverImage}
                       alt={art.title}
+                      loading="lazy"
+                      decoding="async"
                       className={`${cardLayout === 'grid' ? 'w-full h-28' : 'w-24 h-14'} rounded-lg object-cover shrink-0 bg-slate-100`}
                       referrerPolicy="no-referrer"
                     />
@@ -977,6 +1021,8 @@ export function HomePageRenderer({
                     <img
                       src={vid.thumbnailUrl}
                       alt={vid.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover opacity-90"
                       referrerPolicy="no-referrer"
                     />
@@ -1100,6 +1146,8 @@ export function HomePageRenderer({
                     <img
                       src={ph.imageUrl}
                       alt={ph.altText}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       referrerPolicy="no-referrer"
                     />
@@ -1121,6 +1169,8 @@ export function HomePageRenderer({
                     <img
                       src={ph.imageUrl}
                       alt={ph.altText}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       referrerPolicy="no-referrer"
                     />
@@ -1275,49 +1325,63 @@ export function HomePageRenderer({
                 </div>
               </div>
 
-              <form
-                onSubmit={(e) => handleSubscribe(blk.id, e)}
-                className={`flex flex-col gap-2 ${forceMobile ? '' : 'md:min-w-[390px]'}`}
-              >
-                <div className={`flex ${forceMobile ? 'flex-col' : 'flex-col sm:flex-row items-stretch sm:items-center'} gap-2`}>
-                  <input
-                    type="email"
-                    required
-                    value={emails[blk.id] || ''}
-                    onChange={(e) => setEmails((prev) => ({ ...prev, [blk.id]: e.target.value }))}
-                    placeholder={(blk.content?.placeholder as string) || 'Enter your email address'}
-                    aria-label="Email address for newsletter"
-                    className="flex-1 px-3.5 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-[13px] text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0667FD]"
-                  />
+              {curState.type === 'success' ? (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-4 py-2.5">
+                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 flex-1">{curState.msg}</p>
                   <button
-                    type="submit"
-                    disabled={curState.type === 'loading'}
-                    style={{
-                      backgroundColor: (blk.content?.buttonBg as string) || undefined,
-                      color: (blk.content?.buttonColor as string) || undefined,
+                    type="button"
+                    onClick={() => {
+                      setSubStates((prev) => ({ ...prev, [blk.id]: { type: 'idle' } }));
+                      setTurnstileTokens((prev) => ({ ...prev, [blk.id]: '' }));
+                      setTurnstileResetKeys((prev) => ({ ...prev, [blk.id]: (prev[blk.id] || 0) + 1 }));
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] text-white text-[13px] font-semibold transition-colors whitespace-nowrap"
+                    className="text-xs font-semibold text-[#0667FD] dark:text-[#38BDF8] hover:underline whitespace-nowrap text-left sm:text-right"
                   >
-                    <span>{(blk.content?.buttonLabel as string) || 'Subscribe'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    Subscribe Another Email
                   </button>
                 </div>
-                {!editorMode && turnstileSiteKey && (
-                  <TurnstileWidget
-                    action="newsletter"
-                    siteKey={turnstileSiteKey}
-                    theme={isDark ? 'dark' : 'light'}
-                    onVerify={(tok: string) => setTurnstileTokens((prev) => ({ ...prev, [blk.id]: tok }))}
-                  />
-                )}
-              </form>
+              ) : (
+                <form
+                  onSubmit={(e) => handleSubscribe(blk.id, e)}
+                  className={`flex flex-col gap-2 ${forceMobile ? '' : 'md:min-w-[390px]'}`}
+                >
+                  <div className={`flex ${forceMobile ? 'flex-col' : 'flex-col sm:flex-row items-stretch sm:items-center'} gap-2`}>
+                    <input
+                      type="email"
+                      required
+                      value={emails[blk.id] || ''}
+                      onChange={(e) => setEmails((prev) => ({ ...prev, [blk.id]: e.target.value }))}
+                      placeholder={(blk.content?.placeholder as string) || 'Enter your email address'}
+                      aria-label="Email address for newsletter"
+                      className="flex-1 px-3.5 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#02162E] border border-[#CBD5E1] dark:border-[#183E6B] text-[13px] text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0667FD]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={curState.type === 'loading'}
+                      style={{
+                        backgroundColor: (blk.content?.buttonBg as string) || undefined,
+                        color: (blk.content?.buttonColor as string) || undefined,
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#0667FD] hover:bg-[#0555D4] disabled:opacity-60 text-white text-[13px] font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <span>{curState.type === 'loading' ? 'Subscribing...' : ((blk.content?.buttonLabel as string) || 'Subscribe')}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {!editorMode && turnstileSiteKey && (
+                    <TurnstileWidget
+                      action="newsletter"
+                      siteKey={turnstileSiteKey}
+                      theme={isDark ? 'dark' : 'light'}
+                      resetKey={turnstileResetKeys[blk.id] || 0}
+                      onVerify={(tok: string) => setTurnstileTokens((prev) => ({ ...prev, [blk.id]: tok }))}
+                    />
+                  )}
+                </form>
+              )}
             </div>
-            {curState.type !== 'idle' && curState.msg && (
-              <p
-                className={`mt-2 text-xs font-medium ${
-                  curState.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
-                }`}
-              >
+            {curState.type === 'error' && curState.msg && (
+              <p className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">
                 {curState.msg}
               </p>
             )}

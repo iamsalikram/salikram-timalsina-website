@@ -21,7 +21,9 @@ import {
   verifyTurnstileToken,
 } from '../shared/securityHelpers';
 import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
+import { documentMatchesSearch, resolveDocumentDownloadTarget } from '../shared/documentMeta';
 import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
+import { injectSeoIntoHtml, resolveServerRouteSeoMeta } from '../shared/seoServer';
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './phase2AdminHandlers';
 import { handlePhase3AdminRoute } from './phase3AdminHandlers';
 import {
@@ -292,6 +294,7 @@ async function checkPublicRouteExists(repo: CmsRepository, pathname: string): Pr
     '/privacy-policy',
     '/terms-of-service',
     '/sitemap',
+    '/rss',
     '/newsletter/confirm',
     '/newsletter/unsubscribe',
   ]);
@@ -702,21 +705,24 @@ export async function handleWorkerRequest(
   if (pathname.startsWith('/api/documents/') && pathname.endsWith('/download')) {
     const slug = decodeURIComponent(pathname.slice('/api/documents/'.length, -'/download'.length));
     const doc = await repo.getDocumentBySlug(slug, false);
-    if (!doc || !doc.allowDownload) return jsonRes({ error: 'File unavailable' }, 404);
-    await repo.incrementDocumentDownloads(doc.slug);
+    const fileId = url.searchParams.get('fileId');
+    const target = doc ? resolveDocumentDownloadTarget(doc, fileId) : null;
+    if (!doc || !target) return jsonRes({ error: 'File unavailable' }, 404);
+    await repo.incrementDocumentDownloads(doc.slug, target.fileId);
 
-    if (doc.fileUrl.startsWith(`https://${mediaDomain}/`) && env.MEDIA_BUCKET) {
-      const r2Key = doc.fileUrl.replace(`https://${mediaDomain}/`, '');
+    if (target.fileUrl.startsWith(`https://${mediaDomain}/`) && env.MEDIA_BUCKET) {
+      const r2Key = target.fileUrl.replace(`https://${mediaDomain}/`, '');
       return serveMediaFromBucket(request, env.MEDIA_BUCKET, r2Key);
     }
-    if (env.ASSETS && doc.fileUrl.startsWith('/files/')) {
-      return env.ASSETS.fetch(new Request(new URL(doc.fileUrl, request.url)));
+    if (env.ASSETS && target.fileUrl.startsWith('/files/')) {
+      return env.ASSETS.fetch(new Request(new URL(target.fileUrl, request.url)));
     }
-    return Response.redirect(new URL(sanitizeUrl(doc.fileUrl), request.url).toString(), 302);
+    return Response.redirect(new URL(sanitizeUrl(target.fileUrl), request.url).toString(), 302);
   }
 
   if (pathname === '/api/public/search') {
-    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const rawQ = (url.searchParams.get('q') || '').trim();
+    const q = rawQ.toLocaleLowerCase();
     const type = url.searchParams.get('type') || 'all';
     if (!q) return jsonRes({ query: '', results: [] });
     const [articles, videos, albums, documents, pages] = await Promise.all([
@@ -729,35 +735,42 @@ export async function handleWorkerRequest(
     const results: Array<{ id: string; type: string; title: string; excerpt: string; href: string; thumbnail?: string; meta: string }> = [];
     if (type === 'all' || type === 'articles') {
       for (const a of articles) {
-        if (`${a.title} ${a.excerpt} ${a.category} ${a.tags.join(' ')}`.toLowerCase().includes(q)) {
+        if (`${a.title} ${a.excerpt} ${a.category} ${a.tags.join(' ')}`.toLocaleLowerCase().includes(q)) {
           results.push({ id: a.id, type: 'Article', title: a.title, excerpt: a.excerpt, href: `/articles/${a.slug}`, thumbnail: a.coverImage, meta: `${a.category} · ${a.publishedAt || ''}` });
         }
       }
     }
     if (type === 'all' || type === 'videos') {
       for (const v of videos) {
-        if (`${v.title} ${v.description} ${v.category}`.toLowerCase().includes(q)) {
+        if (`${v.title} ${v.description} ${v.category}`.toLocaleLowerCase().includes(q)) {
           results.push({ id: v.id, type: 'Video', title: v.title, excerpt: v.description, href: `/videos/${v.slug}`, thumbnail: v.thumbnailUrl, meta: `${v.category} · ${v.duration}` });
         }
       }
     }
     if (type === 'all' || type === 'gallery') {
       for (const al of albums) {
-        if (`${al.title} ${al.description} ${al.category}`.toLowerCase().includes(q)) {
+        if (`${al.title} ${al.description} ${al.category}`.toLocaleLowerCase().includes(q)) {
           results.push({ id: al.id, type: 'Gallery', title: al.title, excerpt: al.description, href: `/gallery/${al.slug}`, thumbnail: al.coverImage, meta: `${al.category} · ${al.photoCount || 0} photos` });
         }
       }
     }
     if (type === 'all' || type === 'documents') {
       for (const d of documents) {
-        if (`${d.title} ${d.description} ${d.category} ${d.fileType}`.toLowerCase().includes(q)) {
-          results.push({ id: d.id, type: 'Document', title: d.title, excerpt: d.description, href: `/documents/${d.slug}`, meta: `${d.fileType} · ${d.fileSize}` });
+        if (documentMatchesSearch(d, rawQ)) {
+          results.push({
+            id: d.id,
+            type: 'Document',
+            title: d.title,
+            excerpt: d.description,
+            href: `/documents/${d.slug}`,
+            meta: [d.fileType, d.fileSize, d.subject, d.grade].filter(Boolean).join(' · '),
+          });
         }
       }
     }
     if (type === 'all' || type === 'pages') {
       for (const p of pages) {
-        if (`${p.title} ${p.seoDescription || ''}`.toLowerCase().includes(q)) {
+        if (`${p.title} ${p.seoDescription || ''}`.toLocaleLowerCase().includes(q)) {
           results.push({ id: p.id, type: 'Page', title: p.title, excerpt: p.seoDescription || '', href: `/${p.slug}`, meta: 'Page' });
         }
       }
@@ -767,15 +780,19 @@ export async function handleWorkerRequest(
 
   if (pathname === '/api/public/track' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as {
+      eventType?: string;
       path?: string;
       entityType?: string;
       entitySlug?: string;
       referrer?: string;
       durationSeconds?: number;
     };
+    const allowedEvents = new Set(['pageview', 'video_play', 'gallery_open', 'document_download']);
+    const eventType = allowedEvents.has(String(body.eventType || '')) ? String(body.eventType) : 'pageview';
     const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
     const ua = request.headers.get('User-Agent') || '';
     await repo.recordAnalyticsEvent({
+      eventType,
       path: body.path || '/',
       entityType: body.entityType,
       entitySlug: body.entitySlug,
@@ -953,19 +970,24 @@ export async function handleWorkerRequest(
       repo.listDocuments(false),
     ]);
     const base = `https://${settings.domain || siteDomain}`;
-    const urls = [
-      '/',
-      '/articles',
-      '/videos',
-      '/gallery',
-      '/documents',
-      '/sitemap',
-      ...pages.filter((p) => p.showInSitemap).map((p) => `/${p.slug}`),
-      ...articles.map((a) => `/articles/${a.slug}`),
-      ...videos.map((v) => `/videos/${v.slug}`),
-      ...albums.map((al) => `/gallery/${al.slug}`),
-      ...docs.map((d) => `/documents/${d.slug}`),
-    ];
+    const urls = Array.from(
+      new Set([
+        '/',
+        '/about',
+        '/articles',
+        '/videos',
+        '/gallery',
+        '/documents',
+        '/contact',
+        '/rss',
+        '/sitemap',
+        ...pages.filter((p) => p.showInSitemap).map((p) => `/${p.slug}`),
+        ...articles.map((a) => `/articles/${a.slug}`),
+        ...videos.map((v) => `/videos/${v.slug}`),
+        ...albums.map((al) => `/gallery/${al.slug}`),
+        ...docs.map((d) => `/documents/${d.slug}`),
+      ])
+    );
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((u) => `  <url><loc>${escapeXml(`${base}${u}`)}</loc></url>`)
       .join('\n')}\n</urlset>`;
@@ -977,12 +999,12 @@ export async function handleWorkerRequest(
     const base = `https://${settings.domain || siteDomain}`;
     const items = articles
       .slice(0, 20)
-      .map(
-        (a) =>
-          `  <item>\n    <title>${escapeXml(a.title)}</title>\n    <link>${escapeXml(`${base}/articles/${a.slug}`)}</link>\n    <guid>${escapeXml(`${base}/articles/${a.slug}`)}</guid>\n    <description>${escapeXml(a.excerpt)}</description>\n  </item>`
-      )
+      .map((a) => {
+        const pubDate = new Date(a.publishedAt || a.createdAt || Date.now()).toUTCString();
+        return `  <item>\n    <title>${escapeXml(a.title)}</title>\n    <link>${escapeXml(`${base}/articles/${a.slug}`)}</link>\n    <guid>${escapeXml(`${base}/articles/${a.slug}`)}</guid>\n    <pubDate>${escapeXml(pubDate)}</pubDate>\n    <description>${escapeXml(a.excerpt)}</description>\n  </item>`;
+      })
       .join('\n');
-    const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n<channel>\n  <title>${escapeXml(settings.siteName)}</title>\n  <link>${escapeXml(base)}</link>\n  <description>${escapeXml(settings.bio)}</description>\n${items}\n</channel>\n</rss>`;
+    const rss = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n<channel>\n  <title>${escapeXml(settings.siteName)}</title>\n  <link>${escapeXml(base)}</link>\n  <description>${escapeXml(settings.bio)}</description>\n  <lastBuildDate>${escapeXml(new Date().toUTCString())}</lastBuildDate>\n${items}\n</channel>\n</rss>`;
     return withHeaders(new Response(rss, { status: 200, headers: { 'Content-Type': 'application/rss+xml; charset=utf-8' } }), {});
   }
 
@@ -1010,7 +1032,15 @@ export async function handleWorkerRequest(
   if (isAssetFile && env.ASSETS) {
     const assetRes = await env.ASSETS.fetch(request);
     if (assetRes.status !== 404) {
-      return withHeaders(assetRes, {});
+      const cacheHeaders = new Headers(assetRes.headers);
+      if (!cacheHeaders.has('Cache-Control')) {
+        const isHashedBundle = /\/assets\/index-[a-z0-9_-]+\.(js|css)$/i.test(pathname);
+        cacheHeaders.set(
+          'Cache-Control',
+          isHashedBundle ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
+        );
+      }
+      return withHeaders(new Response(assetRes.body, { status: assetRes.status, headers: cacheHeaders }), {});
     }
   }
 
@@ -1025,8 +1055,14 @@ export async function handleWorkerRequest(
     const htmlRes = await env.ASSETS.fetch(new Request(new URL('/index.html', request.url), { method: 'GET' }));
     if (htmlRes.ok) {
       const htmlStatus = pathMaint.activeForPath ? 503 : routeCheck.status;
+      const seoMeta = await resolveServerRouteSeoMeta(repo, pathname, settings, htmlStatus);
+      const rawHtml = await htmlRes.text();
+      const seoHtml = injectSeoIntoHtml(rawHtml, seoMeta);
+      const headers = new Headers(htmlRes.headers);
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.delete('Content-Length');
       return withHeaders(
-        new Response(htmlRes.body, { status: htmlStatus, headers: htmlRes.headers }),
+        new Response(seoHtml, { status: htmlStatus, headers }),
         pathMaint.activeForPath ? maintHeaders : {}
       );
     }

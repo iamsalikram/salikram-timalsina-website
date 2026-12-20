@@ -1,6 +1,7 @@
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AnalyticsDateRangeQuery,
   AnnouncementRecord,
   ArticleRecord,
   AuditLogRecord,
@@ -73,7 +74,7 @@ export interface CmsRepository {
   getDocumentBySlug(slug: string, includeDrafts?: boolean): Promise<DocumentRecord | null>;
   upsertDocument(doc: DocumentRecord): Promise<DocumentRecord>;
   deleteDocument(id: string): Promise<void>;
-  incrementDocumentDownloads(slug: string): Promise<void>;
+  incrementDocumentDownloads(slug: string, fileId?: string): Promise<void>;
 
   listMedia(): Promise<MediaAssetRecord[]>;
   upsertMedia(asset: MediaAssetRecord): Promise<MediaAssetRecord>;
@@ -88,11 +89,13 @@ export interface CmsRepository {
   listMessages(): Promise<MessageRecord[]>;
   createMessage(msg: MessageRecord): Promise<MessageRecord>;
   updateMessage(id: string, patch: Partial<MessageRecord>): Promise<MessageRecord | null>;
+  deleteMessage(id: string): Promise<void>;
 
   listSubscribers(): Promise<SubscriberRecord[]>;
   subscribeNewsletter(email: string, name?: string, groupName?: string): Promise<{ status: 'created' | 'duplicate'; subscriber: SubscriberRecord }>;
   unsubscribeNewsletter(email: string): Promise<boolean>;
   updateSubscriber(id: string, patch: Partial<SubscriberRecord>): Promise<void>;
+  deleteSubscriber(id: string): Promise<void>;
   listNewsletterCampaigns(): Promise<NewsletterCampaignRecord[]>;
   upsertNewsletterCampaign(campaign: NewsletterCampaignRecord): Promise<NewsletterCampaignRecord>;
   deleteNewsletterCampaign(id: string): Promise<void>;
@@ -106,7 +109,7 @@ export interface CmsRepository {
   recordAdEvent(slotKey: string, eventType: 'impression' | 'click', path: string, deviceType: string): Promise<void>;
 
   recordAnalyticsEvent(input: AnalyticsTrackInput): Promise<void>;
-  getAnalyticsSummary(): Promise<{
+  getAnalyticsSummary(range?: AnalyticsDateRangeQuery): Promise<{
     analytics: AdminOverviewData['analytics'];
     earnings: AdminOverviewData['earnings'];
   }>;

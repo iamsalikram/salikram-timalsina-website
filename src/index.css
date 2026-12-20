@@ -293,6 +293,21 @@
   border-color: #164075;
 }
 
+.cms-focal-img {
+  object-position: var(--focal-desktop, center top);
+  object-fit: var(--focal-fit, cover);
+}
+@media (max-width: 1024px) {
+  .cms-focal-img {
+    object-position: var(--focal-tablet, var(--focal-desktop, center top));
+  }
+}
+@media (max-width: 640px) {
+  .cms-focal-img {
+    object-position: var(--focal-mobile, var(--focal-tablet, var(--focal-desktop, center top)));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

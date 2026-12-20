@@ -328,7 +328,7 @@ export const DEFAULT_AUTO_REPLY_SETTINGS: AutoReplySettings = {
   brandHeaderEnabled: true,
   brandLogoUrl: 'https://salikramtimalsina.com.np/assets/extracted/logo_mark_white.png',
   signatureText: 'Warm regards,\n\nSalikram Timalsina\nOfficial Website\nhttps://salikramtimalsina.com.np',
-  footerText: 'This is an automatically generated communication from salikramtimalsina.com.np.',
+  footerText: 'Official correspondence from salikramtimalsina.com.np.',
   includeSocialLinks: true,
 };
 
@@ -562,8 +562,7 @@ export const DEFAULT_EMAIL_TEMPLATES: EmailTemplateRecord[] = [
   <tr><td style="padding:10px 14px;font-size:13px;color:#475569;border-top:1px solid #E2E8F0;"><strong>Subject:</strong> {{subject}}</td></tr>
 </table>
 <p>You can also reach me directly at <a href="mailto:{{official_email}}" style="color:#0667FD;">{{official_email}}</a>.</p>
-<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Official Website<br/><a href="{{website_url}}" style="color:#0667FD;">{{website_url}}</a></p>
-<p style="font-size:12px;color:#64748B;margin-top:16px;">This is an automatically generated acknowledgment.</p>`,
+<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Official Website<br/><a href="{{website_url}}" style="color:#0667FD;">{{website_url}}</a></p>`,
     textBody: `Dear {{visitor_name}},
 
 Thank you for reaching out through my official website.
@@ -581,9 +580,7 @@ Warm regards,
 
 Salikram Timalsina
 Official Website
-{{website_url}}
-
-This is an automatically generated acknowledgment.`,
+{{website_url}}`,
     enabled: true,
     updatedAt: '2026-12-19T00:00:00.000Z',
   },
@@ -839,24 +836,82 @@ export interface TemplateRenderVariables {
   campaign_body?: string;
 }
 
+export interface EmailSocialLink {
+  label: string;
+  url: string;
+}
+
+function resolveSafeEmailUrl(raw: string | undefined | null, baseWebsiteUrl: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return `${baseWebsiteUrl.replace(/\/+$/, '')}${trimmed}`;
+  }
+  return '';
+}
+
 export function buildBrandedEmailHtml(params: {
   title?: string;
   bodyHtml: string;
   websiteName?: string;
+  tagline?: string;
   websiteUrl?: string;
   officialEmail?: string;
   footerText?: string;
   logoUrl?: string;
+  initials?: string;
+  socialLinks?: EmailSocialLink[];
+  includeSocialLinks?: boolean;
   showHeader?: boolean;
   year?: string;
 }): string {
+  const rawSiteUrl = (params.websiteUrl || 'https://salikramtimalsina.com.np').trim();
+  const safeBaseUrl = /^https?:\/\//i.test(rawSiteUrl) ? rawSiteUrl : 'https://salikramtimalsina.com.np';
   const siteName = escapeHtmlForEmail(params.websiteName || 'Salikram Timalsina');
-  const siteUrl = escapeHtmlForEmail(params.websiteUrl || 'https://salikramtimalsina.com.np');
+  const taglineText = escapeHtmlForEmail(params.tagline || 'Official Website');
+  const siteUrl = escapeHtmlForEmail(safeBaseUrl);
   const officialEmail = escapeHtmlForEmail(params.officialEmail || OFFICIAL_EMAIL_IDENTITY.email);
   const year = escapeHtmlForEmail(params.year || String(new Date().getUTCFullYear()));
-  const footer = escapeHtmlForEmail(
-    params.footerText || `© ${year} Salikram Timalsina · ${params.websiteUrl || 'https://salikramtimalsina.com.np'}`
+  const initials = escapeHtmlForEmail(
+    (params.initials ||
+      (params.websiteName || 'ST')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0])
+        .join('')
+        .toUpperCase()) ||
+      'ST'
   );
+  const safeLogoUrl = resolveSafeEmailUrl(params.logoUrl, safeBaseUrl);
+  const footer = escapeHtmlForEmail(
+    params.footerText || `© ${year} ${params.websiteName || 'Salikram Timalsina'} · ${safeBaseUrl}`
+  );
+  const safeSocials =
+    params.includeSocialLinks && Array.isArray(params.socialLinks)
+      ? params.socialLinks
+          .map((s) => ({
+            label: sanitizeHeaderValue(s.label, 40),
+            url: resolveSafeEmailUrl(s.url, safeBaseUrl),
+          }))
+          .filter((s) => s.label && s.url)
+          .slice(0, 6)
+      : [];
+
+  const socialRowHtml = safeSocials.length
+    ? `<div style="margin-top:6px;">${safeSocials
+        .map(
+          (s) =>
+            `<a href="${escapeHtmlForEmail(s.url)}" style="color:#475569;text-decoration:none;font-weight:600;">${escapeHtmlForEmail(s.label)}</a>`
+        )
+        .join(' &middot; ')}</div>`
+    : '';
+
+  const brandBadgeHtml = safeLogoUrl
+    ? `<img src="${escapeHtmlForEmail(safeLogoUrl)}" alt="${siteName}" width="36" height="36" style="display:block;width:36px;height:36px;border-radius:8px;object-fit:cover;background:#0667FD;"/>`
+    : `<div style="width:36px;height:36px;border-radius:8px;background:#0667FD;color:#FFFFFF;font-family:Arial,sans-serif;font-weight:800;font-size:15px;line-height:36px;text-align:center;">${initials}</div>`;
+
   const header =
     params.showHeader === false
       ? ''
@@ -865,11 +920,11 @@ export function buildBrandedEmailHtml(params: {
             <table role="presentation" style="width:100%;border-collapse:collapse;">
               <tr>
                 <td style="width:40px;vertical-align:middle;">
-                  <div style="width:36px;height:36px;border-radius:8px;background:#0667FD;color:#FFFFFF;font-family:Arial,sans-serif;font-weight:800;font-size:15px;line-height:36px;text-align:center;">ST</div>
+                  ${brandBadgeHtml}
                 </td>
                 <td style="vertical-align:middle;padding-left:12px;">
                   <div style="font-family:Arial,sans-serif;font-size:16px;font-weight:700;color:#FFFFFF;line-height:1.2;">${siteName}</div>
-                  <div style="font-family:Arial,sans-serif;font-size:11px;color:#93C5FD;">Official Website</div>
+                  <div style="font-family:Arial,sans-serif;font-size:11px;color:#93C5FD;">${taglineText}</div>
                 </td>
               </tr>
             </table>
@@ -893,7 +948,8 @@ export function buildBrandedEmailHtml(params: {
           <tr>
             <td style="background:#F8FAFC;padding:18px 28px;border-top:1px solid #E2E8F0;border-radius:0 0 12px 12px;font-size:12px;color:#64748B;line-height:1.5;">
               <div>${footer}</div>
-              <div style="margin-top:4px;"><a href="${siteUrl}" style="color:#0667FD;text-decoration:none;">${siteUrl}</a> · <a href="mailto:${officialEmail}" style="color:#0667FD;text-decoration:none;">${officialEmail}</a></div>
+              <div style="margin-top:4px;"><a href="${siteUrl}" style="color:#0667FD;text-decoration:none;">${siteUrl}</a> &middot; <a href="mailto:${officialEmail}" style="color:#0667FD;text-decoration:none;">${officialEmail}</a></div>
+              ${socialRowHtml}
             </td>
           </tr>
         </table>
@@ -902,6 +958,39 @@ export function buildBrandedEmailHtml(params: {
   </table>
 </body>
 </html>`;
+}
+
+export function buildEmailBrandingOpts(
+  settings: import('./types').SiteSettings,
+  comm: CommunicationSettings,
+  extra?: { allowMessageVariable?: boolean; allowRawHtmlCampaign?: boolean; wrapBranded?: boolean }
+) {
+  const identity = settings.templateDesign?.identity;
+  const domain = settings.domain || 'salikramtimalsina.com.np';
+  const websiteUrl = `https://${domain}`;
+  const candidateLogo = comm.autoReply.brandLogoUrl || identity?.darkLogoUrl || identity?.logoUrl || '';
+  const logoUrl = candidateLogo.endsWith('/hero_right_scene.png') ? '' : candidateLogo;
+  const currentYear = String(new Date().getUTCFullYear());
+  const rawFooter = comm.autoReply.footerText || settings.footerCopyright || DEFAULT_AUTO_REPLY_SETTINGS.footerText;
+  const resolvedFooter = rawFooter.replace(/\{year\}/gi, currentYear);
+  const visibleSocials = Array.isArray(settings.socialLinks)
+    ? settings.socialLinks
+        .filter((s) => s.visible && s.url)
+        .map((s) => ({ label: s.label || s.platform, url: s.url }))
+    : [];
+
+  return {
+    allowMessageVariable: extra?.allowMessageVariable,
+    allowRawHtmlCampaign: extra?.allowRawHtmlCampaign,
+    wrapBranded: extra?.wrapBranded,
+    footerText: resolvedFooter,
+    showHeader: comm.autoReply.brandHeaderEnabled,
+    tagline: identity?.personalQuotation || settings.tagline || identity?.authorRoleTitle || 'Official Website',
+    logoUrl: resolveSafeEmailUrl(logoUrl, websiteUrl),
+    initials: identity?.initials,
+    socialLinks: visibleSocials,
+    includeSocialLinks: comm.autoReply.includeSocialLinks,
+  };
 }
 
 export function renderEmailTemplate(
@@ -913,6 +1002,11 @@ export function renderEmailTemplate(
     wrapBranded?: boolean;
     footerText?: string;
     showHeader?: boolean;
+    tagline?: string;
+    logoUrl?: string;
+    initials?: string;
+    socialLinks?: EmailSocialLink[];
+    includeSocialLinks?: boolean;
   }
 ): { subject: string; htmlBody: string; textBody: string } {
   const year = vars.current_year || String(new Date().getUTCFullYear());
@@ -962,9 +1056,14 @@ export function renderEmailTemplate(
           title: subject,
           bodyHtml: rawHtmlBody,
           websiteName: baseVars.website_name,
+          tagline: opts?.tagline,
           websiteUrl: baseVars.website_url,
           officialEmail: baseVars.official_email,
           footerText: opts?.footerText,
+          logoUrl: opts?.logoUrl,
+          initials: opts?.initials,
+          socialLinks: opts?.socialLinks,
+          includeSocialLinks: opts?.includeSocialLinks,
           showHeader: opts?.showHeader,
           year,
         });
@@ -1119,6 +1218,28 @@ export function serializePublicSiteSettings(
     sidebarConfig: opts?.maintenanceMinimal ? undefined : settings.sidebarConfig,
     templateDesign: settings.templateDesign,
     adsConfig: opts?.maintenanceMinimal ? undefined : settings.adsConfig,
+    seoConfig: settings.seoConfig
+      ? {
+          defaultTitleSuffix: settings.seoConfig.defaultTitleSuffix,
+          defaultDescription: settings.seoConfig.defaultDescription,
+          defaultOgImage: settings.seoConfig.defaultOgImage,
+          twitterHandle: settings.seoConfig.twitterHandle,
+          enableJsonLd: settings.seoConfig.enableJsonLd !== false,
+          noindexPaths: Array.isArray(settings.seoConfig.noindexPaths) ? settings.seoConfig.noindexPaths : [],
+        }
+      : undefined,
+    analyticsConfig:
+      opts?.maintenanceMinimal || !settings.analyticsConfig
+        ? undefined
+        : {
+            ga4Enabled: Boolean(settings.analyticsConfig.ga4Enabled),
+            ga4MeasurementId: settings.analyticsConfig.ga4Enabled ? settings.analyticsConfig.ga4MeasurementId : '',
+            cfWebAnalyticsEnabled: Boolean(settings.analyticsConfig.cfWebAnalyticsEnabled),
+            cfAnalyticsToken: settings.analyticsConfig.cfWebAnalyticsEnabled ? settings.analyticsConfig.cfAnalyticsToken : '',
+            respectDoNotTrack: settings.analyticsConfig.respectDoNotTrack !== false,
+            requireConsentBanner: Boolean(settings.analyticsConfig.requireConsentBanner),
+            consentBannerText: settings.analyticsConfig.consentBannerText,
+          },
   };
 
   return base;

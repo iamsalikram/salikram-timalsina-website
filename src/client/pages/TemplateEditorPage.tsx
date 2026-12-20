@@ -381,11 +381,52 @@ export function TemplateEditorPage({
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold mb-1">Personal Full Name</label>
+              <input
+                type="text"
+                value={draftDesign.identity.personalName || ''}
+                onChange={(e) => updateSection('identity', { personalName: e.target.value })}
+                placeholder="Salikram Timalsina"
+                className={CMS_INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Mobile Short Name</label>
+              <input
+                type="text"
+                value={draftDesign.identity.shortName || ''}
+                onChange={(e) => updateSection('identity', { shortName: e.target.value })}
+                placeholder="Short label shown on small screens (optional)"
+                className={CMS_INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Monogram Initials (Fallback Mark)</label>
+              <input
+                type="text"
+                maxLength={4}
+                value={draftDesign.identity.initials || 'ST'}
+                onChange={(e) => updateSection('identity', { initials: e.target.value.toUpperCase() })}
+                placeholder="ST"
+                className={CMS_INPUT_CLS}
+              />
+            </div>
+            <div>
               <label className="block text-xs font-semibold mb-1">Brand Tagline</label>
               <input
                 type="text"
                 value={draftDesign.identity.tagline}
                 onChange={(e) => updateSection('identity', { tagline: e.target.value })}
+                className={CMS_INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Personal Quotation</label>
+              <input
+                type="text"
+                value={draftDesign.identity.personalQuotation || ''}
+                onChange={(e) => updateSection('identity', { personalQuotation: e.target.value })}
+                placeholder="Displayed in header/footer/emails when set"
                 className={CMS_INPUT_CLS}
               />
             </div>
@@ -407,10 +448,31 @@ export function TemplateEditorPage({
                 className={CMS_INPUT_CLS}
               />
             </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Optional Public Phone</label>
+              <input
+                type="text"
+                value={draftDesign.identity.optionalPhone || ''}
+                onChange={(e) => updateSection('identity', { optionalPhone: e.target.value })}
+                placeholder="Leave blank to keep hidden"
+                className={CMS_INPUT_CLS}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Short Personal Introduction (Footer & Author Box)</label>
+              <textarea
+                rows={2}
+                value={draftDesign.identity.shortIntro || ''}
+                onChange={(e) => updateSection('identity', { shortIntro: e.target.value })}
+                placeholder="Concise bio shown in footer and author profiles..."
+                className={CMS_TEXTAREA_CLS}
+              />
+            </div>
             {(
               [
                 ['logoUrl', 'Header Logo (Light)'],
                 ['darkLogoUrl', 'Header Logo (Dark Mode)'],
+                ['mobileLogoUrl', 'Mobile Compact Logo (Optional)'],
                 ['faviconUrl', 'Favicon / Browser Icon'],
                 ['authorPhotoUrl', 'Author Avatar Photo'],
                 ['socialPreviewImage', 'Default Social Share Image'],
@@ -426,13 +488,25 @@ export function TemplateEditorPage({
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-bold">{label}</div>
-                    <div className="text-[11px] text-[#667085] truncate">{draftDesign.identity[field]}</div>
+                    <div className="text-[11px] text-[#667085] truncate">{draftDesign.identity[field] || 'Not set (default)'}</div>
                   </div>
                 </div>
-                <button type="button" onClick={() => setMediaTarget(field)} className={CMS_BTN_SECONDARY}>
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Select</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {draftDesign.identity[field] && (
+                    <button
+                      type="button"
+                      onClick={() => updateSection('identity', { [field]: '' })}
+                      className="px-2 py-1 text-[11px] rounded border border-[#E4E7EC] dark:border-[#123661] text-[#667085] hover:text-[#B42318]"
+                      title="Clear custom image"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setMediaTarget(field)} className={CMS_BTN_SECONDARY}>
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Select</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -640,13 +714,21 @@ export function TemplateEditorPage({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Copyright Notice</label>
+                <label className="block text-xs font-semibold mb-1">Copyright Notice (supports {'{year}'})</label>
                 <input
                   type="text"
                   value={draftDesign.footer.copyrightText}
                   onChange={(e) => updateSection('footer', { copyrightText: e.target.value })}
                   className={CMS_INPUT_CLS}
                 />
+                <label className="inline-flex items-center gap-2 mt-1.5 text-[11px] text-[#667085] dark:text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={draftDesign.footer.autoCopyrightYear !== false}
+                    onChange={(e) => updateSection('footer', { autoCopyrightYear: e.target.checked })}
+                  />
+                  <span>Automatically update {'{year}'} / copyright year</span>
+                </label>
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Quick Links Heading</label>

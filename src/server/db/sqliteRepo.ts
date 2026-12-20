@@ -22,6 +22,7 @@ import {
 import type {
   AdSlotRecord,
   AdminOverviewData,
+  AnalyticsDateRangeQuery,
   AnnouncementRecord,
   ArticleRecord,
   AuditLogRecord,
@@ -64,7 +65,7 @@ import {
   type TemplateValidationReport,
 } from '../../shared/homeImport';
 import { mergeAdvertisementSettings } from '../../shared/adsLogic';
-import { getDefaultAdminUiPreferences, getDefaultTemplateDesign } from '../../shared/templateDefaults';
+import { getDefaultAdminUiPreferences, getDefaultTemplateDesign, mergeTemplateDesign } from '../../shared/templateDefaults';
 import type {
   AdCampaignRecord,
   AdItemRecord,
@@ -74,6 +75,7 @@ import type {
   CategoryRecord,
   TagRecord,
 } from '../../shared/types';
+import { extractDocumentMeta, normalizeDocumentRecord, serializeDocumentMeta } from '../../shared/documentMeta';
 import { getServerConfig } from '../config';
 import { ensurePhase3SqliteSchema } from './communicationRepo';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
@@ -142,6 +144,22 @@ export class SqliteCmsRepository implements CmsRepository {
         .map((s) => s.trim())
         .filter(Boolean);
       for (const stmt of statements5) {
+        try {
+          this.db.exec(`${stmt};`);
+        } catch {
+          // Safe idempotency for ALTER TABLE ADD COLUMN on existing DBs
+        }
+      }
+    }
+
+    const migration7Path = path.resolve(process.cwd(), 'migrations/0007_phase4_to_9.sql');
+    if (fs.existsSync(migration7Path)) {
+      const sql7 = fs.readFileSync(migration7Path, 'utf8');
+      const statements7 = sql7
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const stmt of statements7) {
         try {
           this.db.exec(`${stmt};`);
         } catch {
@@ -529,13 +547,8 @@ export class SqliteCmsRepository implements CmsRepository {
       },
       sidebarConfig: mergedSidebar as SiteSettings['sidebarConfig'],
       adsConfig: mergeAdvertisementSettings(stored.adsConfig),
-      templateDesign: {
-        ...getDefaultTemplateDesign(stored),
-        ...(stored.templateDesign || {}),
-      },
-      templateDraft: stored.templateDraft
-        ? { ...getDefaultTemplateDesign(stored), ...stored.templateDraft }
-        : { ...getDefaultTemplateDesign(stored), ...(stored.templateDesign || {}) },
+      templateDesign: mergeTemplateDesign(stored.templateDesign, stored),
+      templateDraft: mergeTemplateDesign(stored.templateDraft || stored.templateDesign, stored),
       templateHistory: Array.isArray(stored.templateHistory) ? stored.templateHistory : [],
       integrations: liveIntegrations,
     };
@@ -921,7 +934,8 @@ export class SqliteCmsRepository implements CmsRepository {
   }
 
   private mapDocRow(r: Record<string, unknown>): DocumentRecord {
-    return {
+    const meta = extractDocumentMeta(r.meta_json);
+    return normalizeDocumentRecord({
       id: String(r.id),
       slug: String(r.slug),
       title: String(r.title),
@@ -938,7 +952,8 @@ export class SqliteCmsRepository implements CmsRepository {
       status: r.status as DocumentRecord['status'],
       publishedAt: String(r.published_at),
       createdAt: String(r.created_at),
-    };
+      ...meta,
+    });
   }
 
   async listDocuments(includeDrafts = false): Promise<DocumentRecord[]> {
@@ -954,43 +969,57 @@ export class SqliteCmsRepository implements CmsRepository {
   }
 
   async upsertDocument(d: DocumentRecord): Promise<DocumentRecord> {
+    const normalized = normalizeDocumentRecord(d);
+    const metaJson = serializeDocumentMeta(normalized);
     this.db
       .prepare(
-        `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO documents (id, slug, title, file_name, file_type, file_size, file_url, description, category, downloads, allow_preview, allow_download, version, status, published_at, created_at, meta_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            slug=excluded.slug, title=excluded.title, file_name=excluded.file_name, file_type=excluded.file_type,
            file_size=excluded.file_size, file_url=excluded.file_url, description=excluded.description,
            category=excluded.category, downloads=excluded.downloads, allow_preview=excluded.allow_preview,
-           allow_download=excluded.allow_download, version=excluded.version, status=excluded.status, published_at=excluded.published_at`
+           allow_download=excluded.allow_download, version=excluded.version, status=excluded.status, published_at=excluded.published_at,
+           meta_json=excluded.meta_json`
       )
       .run(
-        d.id,
-        d.slug,
-        d.title,
-        d.fileName,
-        d.fileType,
-        d.fileSize,
-        d.fileUrl,
-        d.description,
-        d.category,
-        d.downloads,
-        d.allowPreview ? 1 : 0,
-        d.allowDownload ? 1 : 0,
-        d.version,
-        d.status,
-        d.publishedAt,
-        d.createdAt
+        normalized.id,
+        normalized.slug,
+        normalized.title,
+        normalized.fileName,
+        normalized.fileType,
+        normalized.fileSize,
+        normalized.fileUrl,
+        normalized.description,
+        normalized.category,
+        normalized.downloads,
+        normalized.allowPreview ? 1 : 0,
+        normalized.allowDownload ? 1 : 0,
+        normalized.version,
+        normalized.status,
+        normalized.publishedAt,
+        normalized.createdAt,
+        metaJson
       );
-    return d;
+    return normalized;
   }
 
   async deleteDocument(id: string): Promise<void> {
     this.db.prepare('DELETE FROM documents WHERE id = ?').run(id);
   }
 
-  async incrementDocumentDownloads(slug: string): Promise<void> {
+  async incrementDocumentDownloads(slug: string, fileId?: string): Promise<void> {
     this.db.prepare('UPDATE documents SET downloads = downloads + 1 WHERE slug = ?').run(slug);
+    if (fileId && fileId !== 'primary') {
+      const existing = await this.getDocumentBySlug(slug, true);
+      if (existing?.files?.length) {
+        const updatedFiles = existing.files.map((f) =>
+          f.id === fileId ? { ...f, downloads: Number(f.downloads || 0) + 1 } : f
+        );
+        const metaJson = serializeDocumentMeta({ ...existing, files: updatedFiles });
+        this.db.prepare('UPDATE documents SET meta_json = ? WHERE slug = ?').run(metaJson, slug);
+      }
+    }
   }
 
   async listMedia(): Promise<MediaAssetRecord[]> {
@@ -1155,6 +1184,10 @@ export class SqliteCmsRepository implements CmsRepository {
     return all.find((x) => x.id === id) ?? null;
   }
 
+  async deleteMessage(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+  }
+
   async listSubscribers(): Promise<SubscriberRecord[]> {
     const rows = this.db.prepare('SELECT * FROM newsletter_subscribers ORDER BY created_at DESC').all() as Record<string, unknown>[];
     return rows.map((r) => ({
@@ -1213,6 +1246,10 @@ export class SqliteCmsRepository implements CmsRepository {
     if (patch.status) {
       this.db.prepare('UPDATE newsletter_subscribers SET status = ? WHERE id = ?').run(patch.status, id);
     }
+  }
+
+  async deleteSubscriber(id: string): Promise<void> {
+    this.db.prepare('DELETE FROM newsletter_subscribers WHERE id = ?').run(id);
   }
 
   async listNewsletterCampaigns(): Promise<NewsletterCampaignRecord[]> {
@@ -1420,7 +1457,7 @@ export class SqliteCmsRepository implements CmsRepository {
       );
   }
 
-  async getAnalyticsSummary(): Promise<{
+  async getAnalyticsSummary(range?: AnalyticsDateRangeQuery): Promise<{
     analytics: AdminOverviewData['analytics'];
     earnings: AdminOverviewData['earnings'];
   }> {
@@ -1453,7 +1490,7 @@ export class SqliteCmsRepository implements CmsRepository {
     }));
 
     const [adSlots, articles] = await Promise.all([this.listAdSlots(), this.listArticles()]);
-    return aggregateRealAnalytics(events, adSlots, articles, adEvents);
+    return aggregateRealAnalytics(events, adSlots, articles, adEvents, Date.now(), range);
   }
 
   async listUsers(): Promise<UserRecord[]> {
@@ -2879,6 +2916,9 @@ export class SqliteCmsRepository implements CmsRepository {
       notes: String(r.notes || ''),
       manualSponsorshipAmount: Number(r.manual_sponsorship_amount || 0),
       currency: String(r.currency || 'USD'),
+      contactDetails: r.contact_details ? String(r.contact_details) : '',
+      paymentStatus: (r.payment_status as AdCampaignRecord['paymentStatus']) || 'pending',
+      paymentDate: r.payment_date ? String(r.payment_date) : null,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     }));
@@ -2886,15 +2926,23 @@ export class SqliteCmsRepository implements CmsRepository {
 
   async upsertAdCampaign(c: AdCampaignRecord): Promise<AdCampaignRecord> {
     const now = new Date().toISOString();
-    const record: AdCampaignRecord = { ...c, updatedAt: now, createdAt: c.createdAt || now };
+    const record: AdCampaignRecord = {
+      ...c,
+      contactDetails: c.contactDetails || '',
+      paymentStatus: c.paymentStatus || 'pending',
+      paymentDate: c.paymentDate ?? null,
+      updatedAt: now,
+      createdAt: c.createdAt || now,
+    };
     this.db
       .prepare(
-        `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO ad_campaigns (id, name, advertiser, status, start_date, end_date, notes, manual_sponsorship_amount, currency, contact_details, payment_status, payment_date, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, advertiser=excluded.advertiser, status=excluded.status, start_date=excluded.start_date,
            end_date=excluded.end_date, notes=excluded.notes, manual_sponsorship_amount=excluded.manual_sponsorship_amount,
-           currency=excluded.currency, updated_at=excluded.updated_at`
+           currency=excluded.currency, contact_details=excluded.contact_details, payment_status=excluded.payment_status,
+           payment_date=excluded.payment_date, updated_at=excluded.updated_at`
       )
       .run(
         record.id,
@@ -2906,6 +2954,9 @@ export class SqliteCmsRepository implements CmsRepository {
         record.notes,
         record.manualSponsorshipAmount || 0,
         record.currency || 'USD',
+        record.contactDetails || '',
+        record.paymentStatus || 'pending',
+        record.paymentDate ?? null,
         record.createdAt,
         record.updatedAt
       );

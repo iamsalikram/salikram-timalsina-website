@@ -11,6 +11,7 @@ import type {
   GalleryAlbumRecord,
   HomeLayoutDocument,
   MediaAssetRecord,
+  PageRecord,
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
@@ -84,6 +85,7 @@ export function AdminContainer({
     documents: DocumentRecord[];
     adSlots: AdSlotRecord[];
     mediaAssets: MediaAssetRecord[];
+    pages: PageRecord[];
   } | null>(null);
 
   const [adminLoading, setAdminLoading] = useState(false);
@@ -176,6 +178,7 @@ export function AdminContainer({
         documentsRes,
         adSlotsRes,
         mediaRes,
+        pagesRes,
         prefsRes,
       ] = await Promise.allSettled([
         client.getOverview(),
@@ -188,6 +191,7 @@ export function AdminContainer({
         client.listDocuments(),
         client.listAds(),
         client.listMedia(),
+        client.listPages(),
         client.fetchAdminPreferences(),
       ]);
 
@@ -229,6 +233,7 @@ export function AdminContainer({
       const documents = documentsRes.status === 'fulfilled' ? documentsRes.value : (warnings.push('Documents'), []);
       const adSlots = adSlotsRes.status === 'fulfilled' ? adSlotsRes.value : (warnings.push('Ad Slots'), []);
       const mediaAssets = mediaRes.status === 'fulfilled' ? mediaRes.value : (warnings.push('Media Assets'), []);
+      const pages = pagesRes.status === 'fulfilled' ? pagesRes.value : (warnings.push('Pages'), []);
       setPartialLoadWarnings(warnings);
 
       if (prefsRes.status === 'fulfilled' && prefsRes.value) {
@@ -248,6 +253,7 @@ export function AdminContainer({
         documents,
         adSlots,
         mediaAssets,
+        pages,
       });
     } catch (e) {
       setAdminError({
@@ -710,6 +716,12 @@ export function AdminContainer({
           overview={overview}
           integrations={homeBundle?.settings.integrations}
           settings={homeBundle?.settings}
+          articles={homeBundle?.articles}
+          documents={homeBundle?.documents}
+          pages={homeBundle?.pages}
+          mediaAssets={homeBundle?.mediaAssets}
+          adSlots={homeBundle?.adSlots}
+          homeLayout={homeBundle?.published}
           preferences={preferences}
           activeTab={activeTab || 'overview'}
           loadWarnings={partialLoadWarnings}

@@ -4,14 +4,18 @@ export function STLogoMark({
   variant = 'navy',
   size = 36,
   className = '',
+  initials = 'ST',
 }: {
   variant?: 'navy' | 'white' | 'circle';
   size?: number;
   className?: string;
+  initials?: string;
 }) {
+  const monogram = (initials || 'ST').trim().slice(0, 4).toUpperCase();
   const textFill = variant === 'navy' ? '#071A3A' : '#FFFFFF';
   const strokeMain = variant === 'navy' ? '#0667FD' : '#38BDF8';
   const strokeSecond = variant === 'navy' ? '#38BDF8' : '#0EA5E9';
+  const fontSize = monogram.length > 2 ? 22 : 29;
 
   if (variant === 'circle') {
     return (
@@ -29,11 +33,11 @@ export function STLogoMark({
             fontFamily="'Plus Jakarta Sans', sans-serif"
             fontWeight="800"
             fontStyle="italic"
-            fontSize="27"
+            fontSize={monogram.length > 2 ? 21 : 27}
             fill="#FFFFFF"
             letterSpacing="-1.5"
           >
-            ST
+            {monogram}
           </text>
         </svg>
       </span>
@@ -46,7 +50,7 @@ export function STLogoMark({
       width={size}
       height={Math.round(size * 0.7)}
       className={`shrink-0 ${className}`}
-      aria-label="ST monogram"
+      aria-label={`${monogram} monogram`}
     >
       <path d="M7 36 C19 44, 50 26, 61 10" fill="none" stroke={strokeMain} strokeWidth="3.4" strokeLinecap="round" />
       <path d="M4 31 C16 47, 52 33, 63 14" fill="none" stroke={strokeSecond} strokeWidth="2.2" strokeLinecap="round" />
@@ -57,11 +61,11 @@ export function STLogoMark({
         fontFamily="'Plus Jakarta Sans', sans-serif"
         fontWeight="800"
         fontStyle="italic"
-        fontSize="29"
+        fontSize={fontSize}
         fill={textFill}
         letterSpacing="-1.8"
       >
-        ST
+        {monogram}
       </text>
     </svg>
   );

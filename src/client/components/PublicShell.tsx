@@ -10,6 +10,7 @@ import {
   Menu,
   Monitor,
   Moon,
+  Phone,
   Search,
   Sun,
   User,
@@ -21,6 +22,9 @@ import type { AnnouncementRecord, SiteSettings, ThemeChoice } from '../../shared
 import { Link, useRouter } from '../router';
 import { useTheme } from '../theme';
 import { SocialIcon, STLogoMark } from './BrandMark';
+
+const isCustomLogoAsset = (url?: string): url is string =>
+  Boolean(url && url.trim() && !url.endsWith('/hero_right_scene.png'));
 
 export function PublicHeader({
   settings,
@@ -79,10 +83,20 @@ export function PublicHeader({
   };
 
   const hdrDesign = settings.templateDesign?.header;
+  const idDesign = settings.templateDesign?.identity;
   const stickyHeader = hdrDesign?.sticky !== false;
+  const showLogo = hdrDesign?.showLogo !== false;
   const showTagline = hdrDesign?.showTagline !== false;
   const showSearchBtn = hdrDesign?.showSearch !== false;
   const showThemeBtn = hdrDesign?.showThemeToggle !== false && settings.templateDesign?.darkMode?.allowVisitorToggle !== false;
+  const desktopLogo =
+    resolved === 'dark' && isCustomLogoAsset(idDesign?.darkLogoUrl)
+      ? idDesign!.darkLogoUrl
+      : isCustomLogoAsset(idDesign?.logoUrl)
+        ? idDesign!.logoUrl
+        : null;
+  const mobileLogo = isCustomLogoAsset(idDesign?.mobileLogoUrl) ? idDesign!.mobileLogoUrl : desktopLogo;
+  const brandQuote = idDesign?.personalQuotation?.trim() || settings.tagline;
 
   return (
     <>
@@ -106,14 +120,47 @@ export function PublicHeader({
             }}
             className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0667FD] rounded-md"
           >
-            <STLogoMark variant={resolved === 'dark' ? 'white' : 'navy'} size={34} />
+            {showLogo && (
+              mobileLogo || desktopLogo ? (
+                <>
+                  {mobileLogo && (
+                    <img
+                      src={mobileLogo}
+                      alt={settings.siteName}
+                      className="sm:hidden w-8 h-8 rounded-lg object-contain shrink-0"
+                    />
+                  )}
+                  {desktopLogo && (
+                    <img
+                      src={desktopLogo}
+                      alt={settings.siteName}
+                      className="hidden sm:block w-[34px] h-[34px] rounded-lg object-contain shrink-0"
+                    />
+                  )}
+                  {!desktopLogo && (
+                    <span className="hidden sm:inline-flex">
+                      <STLogoMark variant={resolved === 'dark' ? 'white' : 'navy'} size={34} initials={idDesign?.initials} />
+                    </span>
+                  )}
+                </>
+              ) : (
+                <STLogoMark variant={resolved === 'dark' ? 'white' : 'navy'} size={34} initials={idDesign?.initials} />
+              )
+            )}
             <div className="leading-none min-w-0">
               <div className="font-display font-extrabold text-[14px] min-[375px]:text-[15.5px] sm:text-[17px] tracking-tight text-[#071A3A] dark:text-white whitespace-nowrap truncate">
-                {settings.siteName}
+                {idDesign?.shortName?.trim() ? (
+                  <>
+                    <span className="sm:hidden">{idDesign.shortName}</span>
+                    <span className="hidden sm:inline">{settings.siteName}</span>
+                  </>
+                ) : (
+                  settings.siteName
+                )}
               </div>
-              {showTagline && (
+              {showTagline && brandQuote && (
                 <div className="text-[9px] min-[375px]:text-[9.5px] sm:text-[10.5px] italic text-[#0667FD] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap truncate max-w-[140px] min-[375px]:max-w-[180px] sm:max-w-none">
-                  &ldquo;{settings.tagline}&rdquo;
+                  &ldquo;{brandQuote}&rdquo;
                 </div>
               )}
             </div>
@@ -298,11 +345,15 @@ export function PublicHeader({
           <div className="fixed inset-0 bg-slate-950/60" onClick={() => setDrawerOpen(false)} />
           <aside className="relative ml-auto w-[285px] max-w-[85vw] h-full bg-gradient-to-b from-[#003975] to-[#011B3D] text-white flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-4 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <STLogoMark variant="white" size={32} />
-                <div>
-                  <div className="font-display font-bold text-sm leading-tight">{settings.siteName}</div>
-                  <div className="text-[10px] italic text-sky-300">&ldquo;{settings.tagline}&rdquo;</div>
+              <div className="flex items-center gap-2 min-w-0">
+                {mobileLogo ? (
+                  <img src={mobileLogo} alt={settings.siteName} className="w-8 h-8 rounded-lg object-contain shrink-0" />
+                ) : (
+                  <STLogoMark variant="white" size={32} initials={idDesign?.initials} />
+                )}
+                <div className="min-w-0">
+                  <div className="font-display font-bold text-sm leading-tight truncate">{idDesign?.shortName?.trim() || settings.siteName}</div>
+                  {brandQuote && <div className="text-[10px] italic text-sky-300 truncate">&ldquo;{brandQuote}&rdquo;</div>}
                 </div>
               </div>
               <button
@@ -606,9 +657,21 @@ export function PublicFooter({
   viewportMode?: 'desktop' | 'tablet' | 'mobile';
 }) {
   const year = new Date().getFullYear();
-  const displayCopyright = settings.footerCopyright.includes('2026') && year > 2026
-    ? settings.footerCopyright.replace('2026', String(year))
-    : settings.footerCopyright;
+  const idDesign = settings.templateDesign?.identity;
+  const ftrDesign = settings.templateDesign?.footer;
+  const rawCopyright = ftrDesign?.copyrightText || settings.footerCopyright || '© {year} Salikram Timalsina. All rights reserved.';
+  const autoYear = ftrDesign?.autoCopyrightYear !== false;
+  const displayCopyright = autoYear
+    ? rawCopyright.replace(/\{year\}/gi, String(year)).replace(/\b20\d{2}\b/, (m) => (year >= Number(m) ? String(year) : m))
+    : rawCopyright.replace(/\{year\}/gi, String(year));
+  const footerLogo = isCustomLogoAsset(idDesign?.darkLogoUrl)
+    ? idDesign!.darkLogoUrl
+    : isCustomLogoAsset(idDesign?.logoUrl)
+      ? idDesign!.logoUrl
+      : null;
+  const brandQuote = idDesign?.personalQuotation?.trim() || settings.tagline;
+  const brandBio = idDesign?.shortIntro?.trim() || settings.bio;
+  const optionalPhone = idDesign?.optionalPhone?.trim();
 
   const gridClass =
     previewMode && viewportMode === 'mobile'
@@ -639,13 +702,17 @@ export function PublicFooter({
         <div className={gridClass}>
           <div className={`${brandSpan} space-y-3`}>
             <div className="flex items-center gap-2.5">
-              <STLogoMark variant="white" size={40} />
+              {footerLogo ? (
+                <img src={footerLogo} alt={settings.siteName} className="w-10 h-10 rounded-lg object-contain shrink-0" />
+              ) : (
+                <STLogoMark variant="white" size={40} initials={idDesign?.initials} />
+              )}
               <div>
                 <div className="font-display font-bold text-lg leading-tight">{settings.siteName}</div>
-                <div className="text-[11px] italic text-sky-300">&ldquo;{settings.tagline}&rdquo;</div>
+                {brandQuote && <div className="text-[11px] italic text-sky-300">&ldquo;{brandQuote}&rdquo;</div>}
               </div>
             </div>
-            <p className="text-xs leading-relaxed text-slate-300 max-w-sm">{settings.bio}</p>
+            {brandBio && <p className="text-xs leading-relaxed text-slate-300 max-w-sm">{brandBio}</p>}
           </div>
 
           <div className={`${col2Span} space-y-2.5`}>
@@ -723,6 +790,18 @@ export function PublicFooter({
                 <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>{settings.location}</span>
               </div>
+              {optionalPhone && (
+                <a
+                  href={previewMode ? '#' : `tel:${optionalPhone.replace(/\s+/g, '')}`}
+                  onClick={(e) => {
+                    if (previewMode) e.preventDefault();
+                  }}
+                  className="flex items-center gap-2 hover:text-white transition-colors"
+                >
+                  <Phone className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>{optionalPhone}</span>
+                </a>
+              )}
             </div>
             <div className="flex items-center gap-2 pt-1 flex-wrap">
               {settings.socialLinks

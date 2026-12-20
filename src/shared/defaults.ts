@@ -35,7 +35,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   defaultTheme: 'light',
   maintenanceMode: false,
   maintenance: getDefaultMaintenanceConfig('info@salikramtimalsina.com.np'),
-  demoAdPlaceholders: true,
+  demoAdPlaceholders: false,
   showTicker: true,
   tickerSpeedSeconds: 28,
   primaryColor: '#0667FD',
@@ -55,7 +55,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     { id: 'fil-privacy', label: 'Privacy Policy', href: '/privacy-policy' },
     { id: 'fil-terms', label: 'Terms of Service', href: '/terms-of-service' },
     { id: 'fil-sitemap', label: 'Sitemap', href: '/sitemap' },
-    { id: 'fil-rss', label: 'RSS Feed', href: '/rss.xml', openInNewTab: true },
+    { id: 'fil-rss', label: 'RSS Feed', href: '/rss' },
   ],
   navigation: [
     { id: 'nav-home', label: 'Home', href: '/', order: 1, visible: true },
@@ -944,9 +944,9 @@ export const SEED_PAGES: PageRecord[] = [
         'My path started with a deep curiosity for how small daily habits shape extraordinary long-term outcomes. Over the years, combining structured self-study, technology, and visual storytelling has allowed me to build practical tools and share ideas that help students and professionals grow with clarity.',
       highlights: [
         { id: 'h-edu', icon: 'graduation', title: 'Education', subtitle: 'Continuous Study', text: 'Grounded in analytical problem-solving, systems thinking, and lifelong self-education.' },
-        { id: 'h-exp', icon: 'briefcase', title: 'Experience', subtitle: 'Content & Digital', text: 'Years of writing, digital publishing, photography curation, and educational resource design.' },
+        { id: 'h-exp', icon: 'briefcase', title: 'Experience', subtitle: 'Content & Digital', text: 'Focused on editorial writing, digital publishing, photography curation, and educational resource design.' },
         { id: 'h-skl', icon: 'sparkles', title: 'Skills', subtitle: 'Writing & Media', text: 'Editorial writing, video storytelling, photography, productivity systems, and web publishing.' },
-        { id: 'h-ach', icon: 'award', title: 'Achievements', subtitle: 'Community Impact', text: 'Published 180+ articles, curated 430+ photographs, and shared open templates downloaded thousands of times.' },
+        { id: 'h-ach', icon: 'award', title: 'Focus', subtitle: 'Public Learning', text: 'Sharing practical essays, study guides, templates, and visual documentation in English and Nepali.' },
       ],
       closingTitle: 'Philosophy & Looking Ahead',
       closingText:
