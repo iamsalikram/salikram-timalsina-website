@@ -2,7 +2,7 @@
 
 Local development runs with zero required secrets (`src/server/config.ts`). Production deployments run on **Cloudflare Workers** (`salikram-timalsina-web`) using Workers Static Assets, D1 (`salikram-cms-db`), R2 (`salikram-cms-media`), Cloudflare Access, Turnstile, and Cron Triggers (`*/5 * * * *`), or optionally on Node.js (`npm run start`) with `NODE_ENV=production`.
 
-> **Current Phase Note**: No live Cloudflare resources, custom domains, or DNS records have been provisioned or deployed during this development phase. Production Worker behavior is implemented and locally tested against SQLite-backed D1/R2 mocks (`tests/unit/d1AndWorker.test.ts`), and awaits live verification once deployed with Cloudflare bindings.
+> **Current Phase Note**: Resend transactional email (`external_transactional` / `external_provider_enabled`) is activated in `wrangler.toml` (using Worker secrets `EXTERNAL_EMAIL_API_KEY` and `EXTERNAL_EMAIL_ENDPOINT`) while keeping CMS `sendingMode`, visitor auto-replies, and local preview sending safely isolated. Live outbound Resend delivery, Cloudflare Access JWKS validation, and Turnstile verification require live Cloudflare Workers traffic after deployment.
 
 ---
 
@@ -17,7 +17,7 @@ Local development runs with zero required secrets (`src/server/config.ts`). Prod
 2. Verify `dist/.assetsignore` is present and `dist/assets/aistudio/` does **not** exist in the built bundle.
 3. Ensure `wrangler.toml` contains the real D1 `database_id` for `salikram-cms-db`.
 4. Provision secrets in Cloudflare Workers (`wrangler secret put <NAME>`), never in Git.
-5. Apply D1 SQL migrations (`0001_initial.sql`, `0002_cms_completion.sql`) before first traffic.
+5. Apply D1 SQL migrations (`0001_initial.sql` through `0006_phase3_communication.sql`) before first traffic.
 6. Confirm `/__preview/admin` returns HTTP `404` and unauthenticated `/api/admin/*` returns HTTP `401`.
 
 ---
@@ -39,8 +39,8 @@ Local development runs with zero required secrets (`src/server/config.ts`). Prod
 | `OFFICIAL_EMAIL_FROM` | `wrangler.toml` `[vars]` | Official correspondence sender (`info@salikramtimalsina.com.np`) |
 | `AUTOMATED_EMAIL_FROM` | `wrangler.toml` `[vars]` | Outbound automated website sender (`website@salikramtimalsina.com.np`) |
 | `EMAIL_REPLY_TO` | `wrangler.toml` `[vars]` | Default Reply-To header (`info@salikramtimalsina.com.np`) |
-| `EMAIL_PROVIDER` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"development_preview"` (local dev only), `"cloudflare_email"`, or `"external_transactional"` |
-| `EMAIL_SENDING_MODE` | `wrangler.toml` `[vars]` | `"disabled"` (default), `"development_preview"` (local dev only), `"verified_admin_only"`, `"transactional_enabled"`, or `"external_provider_enabled"` |
+| `EMAIL_PROVIDER` | `wrangler.toml` `[vars]` | `"external_transactional"` (currently active in `wrangler.toml`), `"disabled"`, `"development_preview"` (local dev only), or `"cloudflare_email"` |
+| `EMAIL_SENDING_MODE` | `wrangler.toml` `[vars]` | `"external_provider_enabled"` (currently active in `wrangler.toml`), `"disabled"`, `"development_preview"` (local dev only), `"verified_admin_only"`, or `"transactional_enabled"` |
 | `ADMIN_NOTIFICATION_EMAIL` | **Worker secret** (`wrangler secret put`) | Verified admin notification destination for alerts & `Test Administrator Email` (never exposed publicly) |
 | `EXTERNAL_EMAIL_API_KEY` | **Worker secret** (`wrangler secret put`) | Optional external transactional email provider API key (alias `EMAIL_PROVIDER_API_KEY` also accepted) |
 | `EXTERNAL_EMAIL_ENDPOINT` | **Worker secret** or `[vars]` | Optional HTTPS endpoint for external transactional email provider |

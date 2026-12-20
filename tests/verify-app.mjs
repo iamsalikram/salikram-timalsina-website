@@ -53,6 +53,7 @@ async function run() {
       '/privacy-policy',
       '/terms-of-service',
       '/sitemap',
+      '/newsletter/confirm',
       '/newsletter/unsubscribe',
       '/sitemap.xml',
       '/rss.xml',

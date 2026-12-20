@@ -43,7 +43,7 @@ The server strictly enforces this sender allowlist and rejects arbitrary unverif
 
 ## 3. All Seven Supported Operating Scenarios
 
-### Scenario 1 — Disabled (Default Safe Production State)
+### Scenario 1 — Disabled (Safe Fail-Closed Fallback)
 - **Where:** `wrangler.toml` `[vars]`
 - **Values:**
   - `EMAIL_PROVIDER = "disabled"`
@@ -75,7 +75,7 @@ The server strictly enforces this sender allowlist and rejects arbitrary unverif
   - Secret: `npx wrangler secret put ADMIN_NOTIFICATION_EMAIL`
 - **Behavior:** Enables native `send_email` delivery for contact acknowledgments, official manual replies, and double opt-in newsletter confirmation emails. Bulk newsletters remain blocked.
 
-### Scenario 5 — External Transactional Email Provider (e.g., Resend / Postmark / Brevo)
+### Scenario 5 — External Transactional Email Provider (Resend — Currently Active in `wrangler.toml`)
 - **Where:** `wrangler.toml` `[vars]` + **Cloudflare Secrets**
 - **Values:**
   - `EMAIL_PROVIDER = "external_transactional"`

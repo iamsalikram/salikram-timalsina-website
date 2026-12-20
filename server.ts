@@ -2093,6 +2093,7 @@ async function startServer() {
       '/privacy-policy',
       '/terms-of-service',
       '/sitemap',
+      '/newsletter/confirm',
       '/newsletter/unsubscribe',
     ]);
     if (staticRoutes.has(clean)) return { status: 200 };

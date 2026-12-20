@@ -263,6 +263,7 @@ export function NewsletterCenterPage({
       const res = await client.saveEmailSettings({
         newsletterDoubleOptIn: commSettings.newsletterDoubleOptIn,
         newsletterSendingEnabled: commSettings.newsletterSendingEnabled,
+        newsletterConfirmationExpiryHours: commSettings.newsletterConfirmationExpiryHours,
       });
       setCommSettings(res.settings);
       setToast({ type: 'ok', text: 'Newsletter settings saved.' });
@@ -651,6 +652,26 @@ export function NewsletterCenterPage({
               />
               Allow automated newsletter confirmation / welcome emails when provider is ready
             </label>
+            <div className="max-w-xs pt-1">
+              <label htmlFor="nl-expiry-hours" className="block font-semibold mb-1">
+                Confirmation Link Expiry (hours)
+              </label>
+              <input
+                id="nl-expiry-hours"
+                type="number"
+                min={1}
+                max={168}
+                value={commSettings.newsletterConfirmationExpiryHours || 48}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(168, Number(e.target.value) || 48));
+                  setCommSettings({ ...commSettings, newsletterConfirmationExpiryHours: val });
+                }}
+                className={CMS_INPUT_CLS}
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Single-use double opt-in confirmation tokens remain valid between 1 and 168 hours (default 48h).
+              </p>
+            </div>
             <p className="text-slate-500">
               Unsubscribe token protection is permanently enforced server-side so visitors cannot unsubscribe other people by guessing an email address.
             </p>

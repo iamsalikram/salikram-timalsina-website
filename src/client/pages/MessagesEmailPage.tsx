@@ -380,10 +380,11 @@ export function MessagesEmailPage({
         message: 'Sample message preview shown only in administrator notifications.',
         confirm_url: 'https://salikramtimalsina.com.np/newsletter/confirm?token=preview',
         unsubscribe_url: 'https://salikramtimalsina.com.np/newsletter/unsubscribe?token=preview',
+        expiry_hours: String(commSettings?.newsletterConfirmationExpiryHours || 48),
       },
       { allowMessageVariable: tplDraft.key === 'admin_contact_notification' || tplDraft.key === 'system_alert' }
     );
-  }, [tplDraft]);
+  }, [tplDraft, commSettings?.newsletterConfirmationExpiryHours]);
 
   if (loading && !commSettings) {
     return <div className="p-10 text-center text-xs text-slate-500">Loading Messages & Email Centre...</div>;
