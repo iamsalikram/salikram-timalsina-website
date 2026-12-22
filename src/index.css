@@ -94,6 +94,102 @@
   }
 }
 
+/* =====================================================================
+   IAMSALIKRAM Administration Console v1.1.0 Design System (Scoped)
+   Does NOT modify public .v2-editorial website styling.
+   ===================================================================== */
+.cms-admin {
+  --cms-sidebar: #081B32;
+  --cms-accent: #FF7000;
+  --cms-accent-hover: #DE5800;
+  --cms-accent-text: #C24900;
+  --cms-bg: #F5F7FA;
+  --cms-surface: #FFFFFF;
+  --cms-surface-muted: #F9FAFB;
+  --cms-text: #101828;
+  --cms-text-secondary: #475467;
+  --cms-border: #E4E7EC;
+  --cms-border-strong: #D0D5DD;
+  --cms-success: #15803D;
+  --cms-warning: #B45309;
+  --cms-error: #DC2626;
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  background-color: var(--cms-bg);
+  color: var(--cms-text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.dark .cms-admin {
+  --cms-bg: #041224;
+  --cms-surface: #0A203B;
+  --cms-surface-muted: #08192E;
+  --cms-text: #F8FAFC;
+  --cms-text-secondary: #CBD5E1;
+  --cms-border: #1B3657;
+  --cms-border-strong: #274870;
+  --cms-accent-text: #FF9C4D;
+}
+
+.cms-admin [lang="ne"],
+.cms-admin [lang="ne"] * {
+  font-family: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+  letter-spacing: 0 !important;
+}
+
+.cms-admin h1,
+.cms-admin h2,
+.cms-admin h3,
+.cms-admin h4 {
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+}
+
+/* Enforce readable CMS minimum font sizing inside legacy sub-modules */
+.cms-admin .text-\[9px\],
+.cms-admin .text-\[9\.5px\],
+.cms-admin .text-\[10px\],
+.cms-admin .text-\[10\.5px\],
+.cms-admin .text-\[11px\],
+.cms-admin .text-\[11\.5px\],
+.cms-admin .text-\[12px\],
+.cms-admin .text-\[12\.5px\],
+.cms-admin .text-\[13px\],
+.cms-admin .text-xs {
+  font-size: 0.875rem; /* 14px minimum helper floor */
+  line-height: 1.45;
+}
+
+.cms-admin .cms-badge-count {
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.cms-admin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+.cms-admin select {
+  min-height: 46px;
+}
+
+.cms-admin table {
+  font-size: 0.9375rem; /* 15px table content */
+}
+
+.cms-admin :focus-visible {
+  outline: 2px solid #FF7000;
+  outline-offset: 2px;
+}
+
+/* Subtle custom scrollbar for dark navy sidebar */
+.cms-sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.cms-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+.cms-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 /* Cinematic Welcome -> Digital Space Entry Transition (~950ms) */
 .ds-welcome-bg {
   transform: scale(1);

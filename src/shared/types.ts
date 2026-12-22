@@ -35,7 +35,9 @@ export type AdminModuleKey =
   | 'social-wall'
   | 'guestbook'
   | 'life-lately'
-  | 'languages';
+  | 'languages'
+  | 'website-designer'
+  | 'help';
 
 export interface AdminUiPreferences {
   sidebarCollapsed: boolean;
@@ -50,6 +52,10 @@ export interface AdminUiPreferences {
   editorAutoSaveSeconds?: number;
   checklistDismissed?: boolean;
   checklistManualDone?: string[];
+  adminMode?: 'simple' | 'advanced';
+  adminLocale?: 'en' | 'ne';
+  tourCompleted?: boolean;
+  keepMultipleGroupsOpen?: boolean;
 }
 
 export interface HomeBlock {

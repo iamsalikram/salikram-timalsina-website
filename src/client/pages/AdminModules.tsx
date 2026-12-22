@@ -25,6 +25,8 @@ import {
   Globe,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
+  List,
   Lock,
   Mail,
   Megaphone,
@@ -46,6 +48,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { MEDIA_COLLECTIONS } from '../../shared/cmsNav';
 import { getPublicSiteUrl } from '../api';
 import type {
   AdSlotRecord,
@@ -2784,10 +2787,15 @@ function DocumentsModule({ client, activeTab, onChanged }: { client: AdminApiCli
   );
 }
 
-/* ================= 6. MEDIA LIBRARY MODULE ================= */
+/* ================= 6. MEDIA LIBRARY MODULE (CMS v1.1.0) ================= */
 function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
   const [media, setMedia] = useState<MediaAssetRecord[]>([]);
   const [search, setSearch] = useState('');
+  const [collection, setCollection] = useState<string>('all');
+  const [uploadFolder, setUploadFolder] = useState<string>('articles');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [dragActive, setDragActive] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [usageConfirm, setUsageConfirm] = useState<{
     asset: MediaAssetRecord;
     refs: { entityType: string; id: string; title: string }[];
@@ -2799,24 +2807,42 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
     load().catch(() => {});
   }, []);
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>, replaceAssetId?: string) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadSingleFile = async (file: File, replaceAssetId?: string) => {
+    setUploading(true);
     try {
       const base64Data = await readFileAsDataUrl(file);
       await client.uploadMedia({
         fileName: file.name,
-        mimeType: file.type,
+        mimeType: file.type || 'application/octet-stream',
         base64Data,
-        folder: 'uploads',
+        folder: replaceAssetId ? 'uploads' : uploadFolder,
         altText: file.name,
         replaceAssetId,
       });
       await load();
       await onChanged?.();
-      setMsg({ type: 'ok', text: replaceAssetId ? `Replaced asset file with "${file.name}".` : `Uploaded "${file.name}".` });
+      setMsg({ type: 'ok', text: replaceAssetId ? `Replaced file with "${file.name}".` : `Uploaded "${file.name}" to ${uploadFolder}.` });
     } catch (err) {
       setMsg({ type: 'err', text: (err as Error).message });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>, replaceAssetId?: string) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await uploadSingleFile(file, replaceAssetId);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+    for (const f of files.slice(0, 5)) {
+      await uploadSingleFile(f);
     }
   };
 
@@ -2829,24 +2855,36 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
     }
   };
 
-  const filtered = media.filter((m) =>
-    !search.trim() ? true : `${m.fileName} ${m.folder} ${m.url}`.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = media.filter((m) => {
+    if (collection !== 'all') {
+      const fld = String(m.folder || '').toLowerCase();
+      const hit =
+        fld === collection ||
+        fld.includes(collection) ||
+        (collection === 'backgrounds' && (fld.includes('banner') || fld.includes('backdrop'))) ||
+        (collection === 'education' && fld.includes('doc')) ||
+        (collection === 'personal' && fld.includes('about'));
+      if (!hit) return false;
+    }
+    if (!search.trim()) return true;
+    return `${m.fileName} ${m.folder} ${m.url} ${m.altText || ''}`.toLowerCase().includes(search.toLowerCase());
+  });
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <StatusBanner msg={msg} onClose={() => setMsg(null)} />
+
       {usageConfirm && (
-        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs space-y-2">
+        <div className="p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-[15px] space-y-3">
           <div className="font-bold text-amber-950 dark:text-amber-100">
             Confirm Delete Media: {usageConfirm.asset.fileName}
           </div>
           {usageConfirm.refs.length > 0 ? (
-            <div className="space-y-1">
-              <div className="text-amber-800 dark:text-amber-200 font-semibold">
-                Warning: This asset is currently referenced by {usageConfirm.refs.length} item(s):
+            <div className="space-y-1.5">
+              <div className="text-amber-900 dark:text-amber-200 font-semibold">
+                This file is currently used in {usageConfirm.refs.length} place(s):
               </div>
-              <ul className="list-disc pl-5 text-amber-900 dark:text-amber-200 space-y-0.5">
+              <ul className="list-disc pl-6 text-amber-900 dark:text-amber-200 space-y-1">
                 {usageConfirm.refs.map((r, i) => (
                   <li key={`${r.id}-${i}`}>
                     <span className="capitalize font-semibold">{r.entityType}</span>: {r.title}
@@ -2855,9 +2893,9 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
               </ul>
             </div>
           ) : (
-            <div className="text-slate-600 dark:text-slate-300">No active article, page, album, or document references found.</div>
+            <div className="text-[#475467] dark:text-slate-300">No active references found. Safe to remove.</div>
           )}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
               onClick={async () => {
@@ -2867,7 +2905,7 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
                 await onChanged?.();
                 setMsg({ type: 'ok', text: `Deleted "${usageConfirm.asset.fileName}".` });
               }}
-              className="px-3 py-1 rounded-lg bg-red-600 text-white font-semibold"
+              className="h-11 px-4 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white text-[15px] font-semibold"
             >
               Confirm Delete Asset
             </button>
@@ -2878,67 +2916,207 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
         </div>
       )}
 
+      {/* Drag-and-Drop Upload Zone */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={handleDrop}
+        className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+          dragActive
+            ? 'border-[#FF7000] bg-[#FFF4EB] dark:bg-[#FF7000]/15'
+            : 'border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#0D223B]'
+        }`}
+      >
+        <div className="max-w-xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 text-left">
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF4EB] text-[#FF7000] flex items-center justify-center shrink-0">
+              <Upload className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-[16px] font-bold text-[#101828] dark:text-white">
+                {uploading ? 'Uploading files...' : 'Drag & drop photos, SVG, PDF, or documents here'}
+              </p>
+              <p className="text-[14px] text-[#475467] dark:text-slate-400">
+                Or choose a collection folder and click Upload Media.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              aria-label="Upload collection folder"
+              value={uploadFolder}
+              onChange={(e) => setUploadFolder(e.target.value)}
+              className="h-11 px-3 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] text-[15px]"
+            >
+              {MEDIA_COLLECTIONS.filter((c) => c.id !== 'all').map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <label className={`${BTN_PRIMARY} h-11 px-4 rounded-xl text-[15px] cursor-pointer`}>
+              <Upload className="w-4 h-4" />
+              <span>{uploading ? 'Uploading...' : 'Upload Media'}</span>
+              <input type="file" accept="image/*,.svg,.ico,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e)} />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* 12 Media Collection Filter Pills */}
+      <div className="flex flex-wrap gap-2">
+        {MEDIA_COLLECTIONS.map((col) => {
+          const active = collection === col.id;
+          return (
+            <button
+              key={col.id}
+              type="button"
+              onClick={() => setCollection(col.id)}
+              className={`h-10 px-3.5 rounded-xl text-[14px] font-semibold transition-colors border ${
+                active
+                  ? 'bg-[#FF7000] border-[#FF7000] text-white'
+                  : 'bg-white dark:bg-[#0D223B] border-[#E4E7EC] dark:border-[#1E3552] text-[#344054] dark:text-slate-200 hover:border-[#FF7000]'
+              }`}
+            >
+              {col.label}
+            </button>
+          );
+        })}
+      </div>
+
       <Card
         title="Media Library"
-        subtitle={`${media.length} uploaded asset(s) · Reference check & non-breaking file replacement enabled`}
+        subtitle={`${filtered.length} shown of ${media.length} uploaded asset(s) · Usage check before delete enabled`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search media..."
-              className="h-8 px-2.5 rounded-lg border border-[#CBD5E1] dark:border-[#123661] bg-white dark:bg-[#03162D] text-xs"
+              placeholder="Search files..."
+              className="h-11 px-3.5 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] text-[15px]"
             />
-            <label className={`${BTN_PRIMARY} cursor-pointer`}>
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload Media</span>
-              <input type="file" accept="image/*,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e)} />
-            </label>
+            <div className="inline-flex rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] overflow-hidden">
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => setViewMode('grid')}
+                className={`w-11 h-11 flex items-center justify-center ${
+                  viewMode === 'grid' ? 'bg-[#FF7000] text-white' : 'bg-white dark:bg-[#081B32] text-[#475467] dark:text-slate-300'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => setViewMode('list')}
+                className={`w-11 h-11 flex items-center justify-center ${
+                  viewMode === 'list' ? 'bg-[#FF7000] text-white' : 'bg-white dark:bg-[#081B32] text-[#475467] dark:text-slate-300'
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         }
       >
         {filtered.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No matching runtime uploads. Built-in assets remain available under /assets/extracted/ and /files/.
+          <p className="py-8 text-center text-[15px] text-[#475467] dark:text-slate-400">
+            No matching files in this collection. Upload a file above or choose &ldquo;All Files&rdquo;.
           </p>
+        ) : viewMode === 'list' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[15px]">
+              <thead>
+                <tr className="text-left text-[14px] font-semibold text-[#475467] dark:text-slate-400 border-b border-[#E4E7EC] dark:border-[#1E3552]">
+                  <th className="pb-3 pr-4">File</th>
+                  <th className="pb-3 pr-4">Collection</th>
+                  <th className="pb-3 pr-4">Size</th>
+                  <th className="pb-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+                {filtered.map((m) => (
+                  <tr key={m.id} className="hover:bg-[#F9FAFB] dark:hover:bg-white/5">
+                    <td className="py-3 pr-4">
+                      <div className="flex items-center gap-3">
+                        {m.mimeType.startsWith('image/') ? (
+                          <img src={m.url} alt={m.altText || m.fileName} className="w-12 h-9 rounded-lg object-cover shrink-0 border border-[#E4E7EC]" />
+                        ) : (
+                          <div className="w-12 h-9 rounded-lg bg-[#F2F4F7] dark:bg-[#081B32] flex items-center justify-center shrink-0">
+                            <FileText className="w-5 h-5 text-[#667085]" />
+                          </div>
+                        )}
+                        <span className="font-semibold text-[#101828] dark:text-white truncate max-w-[260px]">{m.fileName}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 pr-4 capitalize text-[#475467] dark:text-slate-300">{m.folder}</td>
+                    <td className="py-3 pr-4 tabular-nums text-[#475467] dark:text-slate-300">{Math.max(1, Math.round(m.sizeBytes / 1024))} KB</td>
+                    <td className="py-3 text-right whitespace-nowrap space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(m.url).catch(() => {});
+                          setMsg({ type: 'ok', text: `Copied ${m.url}` });
+                        }}
+                        className="text-[14px] font-semibold text-[#FF7000] hover:underline"
+                      >
+                        Copy Link
+                      </button>
+                      <label className="text-[14px] font-semibold text-[#344054] dark:text-slate-200 hover:underline cursor-pointer">
+                        Replace
+                        <input type="file" accept="image/*,.svg,.ico,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e, m.id)} />
+                      </label>
+                      <button type="button" onClick={() => handleRequestDelete(m)} className="text-[14px] font-semibold text-[#DC2626] hover:underline">
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {filtered.map((m) => (
-              <div key={m.id} className="rounded-xl border border-[#E2E8F0] dark:border-[#123661] overflow-hidden text-xs flex flex-col">
+              <div key={m.id} className="rounded-2xl border border-[#E4E7EC] dark:border-[#1E3552] overflow-hidden flex flex-col bg-white dark:bg-[#0D223B]">
                 {m.mimeType.startsWith('image/') ? (
-                  <img src={m.url} alt={m.altText || m.fileName} className="w-full aspect-video object-cover" />
+                  <img src={m.url} alt={m.altText || m.fileName} className="w-full aspect-video object-cover bg-[#F2F4F7]" />
                 ) : (
-                  <div className="w-full aspect-video bg-slate-100 dark:bg-[#03162D] flex items-center justify-center">
-                    <FileText className="w-6 h-6 text-slate-400" />
+                  <div className="w-full aspect-video bg-[#F2F4F7] dark:bg-[#081B32] flex items-center justify-center">
+                    <FileText className="w-8 h-8 text-[#667085]" />
                   </div>
                 )}
-                <div className="p-2 space-y-1.5 flex-1 flex flex-col justify-between">
+                <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
                   <div>
-                    <div className="truncate font-semibold text-[11px]" title={m.url}>{m.fileName}</div>
-                    <div className="text-[10px] text-slate-400">{Math.max(1, Math.round(m.sizeBytes / 1024))} KB · {m.folder}</div>
+                    <div className="truncate font-semibold text-[15px] text-[#101828] dark:text-white" title={m.url}>{m.fileName}</div>
+                    <div className="text-[14px] text-[#475467] dark:text-slate-400">{Math.max(1, Math.round(m.sizeBytes / 1024))} KB · {m.folder}</div>
                   </div>
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#F1F5F9] dark:border-[#0F2F57]">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E4E7EC] dark:border-[#1E3552]">
                     <button
                       type="button"
                       onClick={() => {
                         navigator.clipboard?.writeText(m.url).catch(() => {});
                         setMsg({ type: 'ok', text: `Copied ${m.url}` });
                       }}
-                      className="text-[10px] text-[#155EEF] font-semibold hover:underline"
+                      className="text-[14px] text-[#FF7000] font-semibold hover:underline"
                     >
-                      Copy URL
+                      Copy Link
                     </button>
-                    <label className="text-[10px] text-slate-500 hover:text-[#155EEF] font-semibold cursor-pointer" title="Replace file keeping existing URL">
+                    <label className="text-[14px] text-[#344054] dark:text-slate-200 hover:text-[#FF7000] font-semibold cursor-pointer">
                       Replace
-                      <input type="file" accept="image/*,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e, m.id)} />
+                      <input type="file" accept="image/*,.svg,.ico,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e, m.id)} />
                     </label>
                     <button
                       type="button"
                       onClick={() => handleRequestDelete(m)}
-                      className="text-red-500 shrink-0"
-                      title="Check usage & delete"
+                      aria-label={`Delete ${m.fileName}`}
+                      className="text-[#DC2626] p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

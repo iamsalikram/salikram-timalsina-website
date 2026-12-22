@@ -20,6 +20,26 @@ export interface V2WelcomeConfig {
   showWeather: boolean;
   showSkipOption: boolean;
   showSocials: boolean;
+  quotation?: string;
+  quotationNe?: string;
+  logoImage?: string;
+  mobileBackgroundImage?: string;
+  mobilePortraitImage?: string;
+  textPosition?: 'left' | 'center' | 'right';
+  textColor?: string;
+  textSize?: 'standard' | 'large';
+  imagePosition?: string;
+  overlayColor?: string;
+  overlayOpacity?: number;
+  buttonStyle?: 'solid' | 'outline' | 'pill';
+  showLanguageSelector?: boolean;
+  animationEnabled?: boolean;
+  animationStyle?: 'cinematic' | 'fade' | 'slide' | 'instant';
+  transitionDurationMs?: number;
+  backgroundZoom?: boolean;
+  textFade?: boolean;
+  homeReveal?: boolean;
+  displayMode?: 'first_visit' | 'every_session' | 'disabled';
 }
 
 export interface V2ClockWeatherConfig {
@@ -103,6 +123,30 @@ export interface V2BrandAssetsConfig {
   logoLightUrl?: string;
   logoDarkUrl?: string;
   faviconUrl?: string;
+  primaryLogoUrl?: string;
+  welcomeLogoUrl?: string;
+  mobileLogoUrl?: string;
+  footerLogoUrl?: string;
+  adminLogoUrl?: string;
+  emailLogoUrl?: string;
+  homepagePortrait?: string;
+  contactPhoto?: string;
+  adminAvatar?: string;
+  browserIconUrl?: string;
+  appleTouchIconUrl?: string;
+  socialShareImageUrl?: string;
+}
+
+export interface V2ImageFraming {
+  focalX?: number;
+  focalY?: number;
+  zoom?: number;
+  fit?: 'cover' | 'contain';
+  overlayColor?: string;
+  overlayOpacity?: number;
+  brightness?: number;
+  mobileUrl?: string;
+  altText?: string;
 }
 
 export interface V2SiteConfig {
@@ -116,6 +160,22 @@ export interface V2SiteConfig {
   enableNepaliNumerals: boolean;
   enableDarkModeToggle: boolean;
   publicContactEmail: string;
+  siteDisplayName?: string;
+  personalName?: string;
+  personalNameNe?: string;
+  professionalTitle?: string;
+  tagline?: string;
+  introduction?: string;
+  websiteDescription?: string;
+  publicLocation?: string;
+  copyrightText?: string;
+  accentColor?: string;
+  navyColor?: string;
+  headingFont?: string;
+  bodyFont?: string;
+  imageFraming?: Record<string, V2ImageFraming>;
+  pageVisibility?: Record<string, boolean>;
+  pageUpdatedAt?: Record<string, string>;
 }
 
 export interface WebsiteVersionRecord {

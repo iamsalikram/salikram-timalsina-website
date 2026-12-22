@@ -140,13 +140,7 @@ export function mergeTemplateDesign(
 export function getDefaultAdminUiPreferences(): AdminUiPreferences {
   return {
     sidebarCollapsed: false,
-    expandedGroups: [
-      'core',
-      'content',
-      'audience',
-      'growth',
-      'system',
-    ],
+    expandedGroups: ['dashboard'],
     dashboardWidgets: [
       { id: 'kpis', label: 'Key Performance Metrics', visible: true, order: 1 },
       { id: 'content_summary', label: 'Content Summary Matrix', visible: true, order: 2 },
@@ -157,5 +151,9 @@ export function getDefaultAdminUiPreferences(): AdminUiPreferences {
     ],
     dashboardDensity: 'comfortable',
     editorAutoSaveSeconds: 20,
+    adminMode: 'simple',
+    adminLocale: 'en',
+    tourCompleted: false,
+    keepMultipleGroupsOpen: false,
   };
 }

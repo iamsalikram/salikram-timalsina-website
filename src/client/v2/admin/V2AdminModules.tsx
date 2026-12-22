@@ -37,15 +37,21 @@ import type {
   WebsiteVersionRevisionRecord,
 } from '../../../shared/v2Types';
 import { createV2AdminClient } from '../../v2Api';
+import { VisualImageField } from '../../admin/VisualImageField';
+import {
+  CMS_BTN_PRIMARY,
+  CMS_BTN_SECONDARY,
+  CMS_HELPER_CLS,
+  CMS_INPUT_CLS,
+  CMS_LABEL_CLS,
+  ModuleTabs,
+} from '../../components/admin/CmsUi';
 
-const INPUT_CLS =
-  'w-full px-3 py-2 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#081B32] text-xs sm:text-sm text-[#0B1930] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#FF7000]/40';
-const BTN_PRIMARY =
-  'inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-xs font-semibold transition-colors disabled:opacity-50';
-const BTN_SECONDARY =
-  'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] hover:border-[#FF7000] text-[#0B1930] dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50';
+const INPUT_CLS = CMS_INPUT_CLS;
+const BTN_PRIMARY = CMS_BTN_PRIMARY;
+const BTN_SECONDARY = CMS_BTN_SECONDARY;
 const CARD_CLS =
-  'rounded-xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] p-4 sm:p-5 shadow-xs';
+  'rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] p-5 sm:p-6 shadow-sm';
 
 type V2Api = ReturnType<typeof createV2AdminClient>;
 type FlashFn = (kind: 'ok' | 'err', text: string) => void;
@@ -360,7 +366,7 @@ export function V2AdminModuleView({
   );
 }
 
-/* ==================== 1. WELCOME PAGE, CLOCK & HOMEPAGE ORDER ==================== */
+/* ==================== 1. WELCOME PAGE MANAGER (6 TABS + LIVE PREVIEW) ==================== */
 function WelcomeClockPanel({
   api,
   flash,
@@ -375,6 +381,7 @@ function WelcomeClockPanel({
   const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
   const [revisions, setRevisions] = useState<WebsiteVersionRevisionRecord[]>([]);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<'content' | 'images' | 'appearance' | 'information' | 'animation' | 'behaviour'>('content');
 
   const load = useCallback(() => {
     api
@@ -393,7 +400,7 @@ function WelcomeClockPanel({
   const handleSaveDraft = async () => {
     setSaving(true);
     try {
-      await api.saveSiteDraft(cfg, 'Saved Welcome Page & homepage section draft');
+      await api.saveSiteDraft(cfg, 'Saved Welcome Page draft');
       flash('ok', 'Draft saved. Click Publish Live to update the public website.');
       load();
       onDataChanged();
@@ -407,8 +414,8 @@ function WelcomeClockPanel({
   const handlePublishLive = async () => {
     setSaving(true);
     try {
-      await api.publishSiteConfig(cfg, 'Published Welcome Page & homepage layout live');
-      flash('ok', 'Published live to Salikram Timalsina — Digital Space.');
+      await api.publishSiteConfig(cfg, 'Published Welcome Page live');
+      flash('ok', 'Welcome Page published live.');
       load();
       onDataChanged();
     } catch (e) {
@@ -428,225 +435,455 @@ function WelcomeClockPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <SectionBanner
-        title="Welcome Page, Clock & Weather"
-        subtitle="Customize the full-screen Welcome Page, visitor device-local clock, Bikram Sambat calendar, weather, and homepage section order."
+        title="Welcome Page Manager"
+        subtitle="Customise the opening cover screen, portrait, live clock, Nepali date, weather, entrance animation, and visitor behaviour."
         icon={Globe}
         actions={
           <>
             <button type="button" onClick={onPreviewSite} className={BTN_SECONDARY}>
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-4 h-4" />
               <span>Preview</span>
             </button>
             <button type="button" disabled={saving} onClick={handleSaveDraft} className={BTN_SECONDARY}>
-              <Save className="w-3.5 h-3.5" />
+              <Save className="w-4 h-4" />
               <span>Save Draft</span>
             </button>
             <button type="button" disabled={saving} onClick={handlePublishLive} className={BTN_PRIMARY}>
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-4 h-4" />
               <span>{saving ? 'Publishing...' : 'Publish Live'}</span>
             </button>
           </>
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className={`${CARD_CLS} space-y-3`}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Welcome Cover Copy & Media</h2>
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.welcome.enabled}
-                onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, enabled: e.target.checked } })}
-                className="accent-[#FF7000]"
-              />
-              <span>Enabled</span>
-            </label>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <label className="space-y-1">
-              <span className="font-semibold">Eyebrow (English)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.eyebrow} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrow: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Eyebrow (नेपाली)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.eyebrowNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrowNe: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Headline (English)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.headline} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headline: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Headline (नेपाली)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.headlineNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headlineNe: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Enter Button (EN)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.ctaLabel} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabel: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Enter Button (NE)</span>
-              <input className={INPUT_CLS} value={cfg.welcome.ctaLabelNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabelNe: e.target.value } })} />
-            </label>
-          </div>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Subtitle (English)</span>
-            <textarea rows={2} className={INPUT_CLS} value={cfg.welcome.subtitle} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitle: e.target.value } })} />
-          </label>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Subtitle (नेपाली)</span>
-            <textarea rows={2} className={INPUT_CLS} value={cfg.welcome.subtitleNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitleNe: e.target.value } })} />
-          </label>
-          <MediaUrlUploadField
-            label="Welcome Backdrop Image"
-            value={cfg.welcome.backgroundImage}
-            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, backgroundImage: url } })}
-            api={api}
-            flash={flash}
-            folder="welcome"
-          />
-          <MediaUrlUploadField
-            label="Welcome Portrait Image"
-            value={cfg.welcome.portraitImage}
-            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, portraitImage: url } })}
-            api={api}
-            flash={flash}
-            folder="welcome"
-          />
-          <MediaUrlUploadField
-            label="Signature Graphic (Optional SVG/PNG)"
-            value={cfg.welcome.signatureImage}
-            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, signatureImage: url } })}
-            api={api}
-            flash={flash}
-            folder="branding"
-            accept="image/*,.svg"
-          />
-          <div className="flex flex-wrap gap-4 pt-1 text-xs">
-            {([
-              ['showClock', 'Show Clock'],
-              ['showBsDate', 'Show BS Date'],
-              ['showWeather', 'Show Weather'],
-              ['showSignature', 'Show Signature'],
-              ['showSkipOption', 'Show Skip Option'],
-              ['showSocials', 'Show Social Links'],
-            ] as const).map(([key, label]) => (
-              <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cfg.welcome[key]}
-                  onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [key]: e.target.checked } })}
-                  className="accent-[#FF7000]"
-                />
-                <span>{label}</span>
+      <ModuleTabs
+        activeTab={tab}
+        onChange={(id) => setTab(id as typeof tab)}
+        tabs={[
+          { id: 'content', label: 'Content' },
+          { id: 'images', label: 'Images' },
+          { id: 'appearance', label: 'Appearance' },
+          { id: 'information', label: 'Information' },
+          { id: 'animation', label: 'Entrance Animation' },
+          { id: 'behaviour', label: 'Behaviour' },
+        ]}
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-7 space-y-5">
+          {tab === 'content' && (
+            <div className={`${CARD_CLS} space-y-4`}>
+              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Welcome Text &amp; Greeting</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Eyebrow (English)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.eyebrow} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrow: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Eyebrow (नेपाली)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.eyebrowNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrowNe: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Headline (English)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.headline} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headline: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Headline (नेपाली)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.headlineNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headlineNe: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Enter Button (English)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.ctaLabel} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabel: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Enter Button (नेपाली)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.ctaLabelNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabelNe: e.target.value } })} />
+                </label>
+              </div>
+              <label className="block">
+                <span className={CMS_LABEL_CLS}>Subtitle (English)</span>
+                <textarea rows={2} className={`${INPUT_CLS} py-3 min-h-[84px]`} value={cfg.welcome.subtitle} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitle: e.target.value } })} />
               </label>
-            ))}
-          </div>
+              <label className="block">
+                <span className={CMS_LABEL_CLS}>Subtitle (नेपाली)</span>
+                <textarea rows={2} className={`${INPUT_CLS} py-3 min-h-[84px]`} value={cfg.welcome.subtitleNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitleNe: e.target.value } })} />
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Optional Quotation (English)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.quotation || ''} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, quotation: e.target.value } })} placeholder="Add an inspiring line..." />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Optional Quotation (नेपाली)</span>
+                  <input className={INPUT_CLS} value={cfg.welcome.quotationNe || ''} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, quotationNe: e.target.value } })} />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {tab === 'images' && (
+            <div className={`${CARD_CLS} space-y-6`}>
+              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Welcome Cover Images</h2>
+              <VisualImageField
+                label="Desktop Background Image"
+                whereUsed="Full-screen backdrop behind Welcome Page text"
+                value={cfg.welcome.backgroundImage}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, backgroundImage: url } })}
+                recommendedDimensions="1920 × 1080 px"
+                aspectRatio="16:9"
+                folder="welcome"
+                previewSurface="dark"
+                api={api}
+                flash={flash}
+              />
+              <VisualImageField
+                label="Mobile Background Image (Optional)"
+                whereUsed="Shown on phones for sharper vertical framing"
+                value={cfg.welcome.mobileBackgroundImage || ''}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, mobileBackgroundImage: url } })}
+                recommendedDimensions="1080 × 1920 px"
+                aspectRatio="9:16"
+                folder="welcome"
+                previewSurface="dark"
+                api={api}
+                flash={flash}
+              />
+              <VisualImageField
+                label="Featured Portrait Image"
+                whereUsed="Displayed on the Welcome Page alongside your introduction"
+                value={cfg.welcome.portraitImage}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, portraitImage: url } })}
+                recommendedDimensions="800 × 1000 px"
+                aspectRatio="4:5"
+                folder="personal"
+                previewSurface="dark"
+                api={api}
+                flash={flash}
+              />
+              <VisualImageField
+                label="Mobile Portrait Image (Optional)"
+                whereUsed="Separate portrait crop for phone screens"
+                value={cfg.welcome.mobilePortraitImage || ''}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, mobilePortraitImage: url } })}
+                recommendedDimensions="800 × 800 px"
+                aspectRatio="1:1"
+                folder="personal"
+                previewSurface="dark"
+                api={api}
+                flash={flash}
+              />
+              <VisualImageField
+                label="Welcome Logo (Optional)"
+                whereUsed="Replaces default emblem on the opening Welcome cover"
+                value={cfg.welcome.logoImage || ''}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, logoImage: url } })}
+                recommendedDimensions="480 × 160 px (transparent PNG/SVG)"
+                aspectRatio="3:1"
+                folder="branding"
+                previewSurface="dark"
+                api={api}
+                flash={flash}
+              />
+              <VisualImageField
+                label="Signature Graphic"
+                whereUsed="Shown beneath your portrait when enabled"
+                value={cfg.welcome.signatureImage}
+                onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, signatureImage: url } })}
+                recommendedDimensions="600 × 180 px (transparent SVG/PNG)"
+                aspectRatio="10:3"
+                folder="branding"
+                previewSurface="checker"
+                api={api}
+                flash={flash}
+              />
+            </div>
+          )}
+
+          {tab === 'appearance' && (
+            <div className={`${CARD_CLS} space-y-5`}>
+              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Layout &amp; Visual Style</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Text Position</span>
+                  <select className={INPUT_CLS} value={cfg.welcome.textPosition || 'left'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, textPosition: e.target.value as 'left' | 'center' | 'right' } })}>
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Text Size</span>
+                  <select className={INPUT_CLS} value={cfg.welcome.textSize || 'standard'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, textSize: e.target.value as 'standard' | 'large' } })}>
+                    <option value="standard">Standard</option>
+                    <option value="large">Large Editorial</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Button Style</span>
+                  <select className={INPUT_CLS} value={cfg.welcome.buttonStyle || 'solid'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, buttonStyle: e.target.value as 'solid' | 'outline' | 'pill' } })}>
+                    <option value="solid">Solid Rounded</option>
+                    <option value="pill">Pill</option>
+                    <option value="outline">Outline</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Text Colour</span>
+                  <input type="color" className="w-full h-12 rounded-xl border border-[#D0D5DD] p-1 bg-white cursor-pointer" value={cfg.welcome.textColor || '#FFFFFF'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, textColor: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Overlay Colour</span>
+                  <input type="color" className="w-full h-12 rounded-xl border border-[#D0D5DD] p-1 bg-white cursor-pointer" value={cfg.welcome.overlayColor || '#081B32'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, overlayColor: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Overlay Darkness ({Math.round((cfg.welcome.overlayOpacity ?? 0.55) * 100)}%)</span>
+                  <input type="range" min={0} max={90} value={Math.round((cfg.welcome.overlayOpacity ?? 0.55) * 100)} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, overlayOpacity: Number(e.target.value) / 100 } })} className="w-full accent-[#FF7000] mt-3" />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-2">
+                {(
+                  [
+                    ['showSignature', 'Show Signature'],
+                    ['showSocials', 'Show Social Links'],
+                    ['showLanguageSelector', 'Show Language Selector'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={k === 'showLanguageSelector' ? cfg.welcome.showLanguageSelector !== false : Boolean(cfg.welcome[k])}
+                      onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })}
+                      className="w-5 h-5 accent-[#FF7000]"
+                    />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'information' && (
+            <div className={`${CARD_CLS} space-y-5`}>
+              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Clock, Nepali Date &amp; Weather</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Timezone Mode</span>
+                  <select className={INPUT_CLS} value={cfg.clockWeather.mode} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, mode: e.target.value as 'device' | 'fixed' } })}>
+                    <option value="device">Visitor Device Local (Default)</option>
+                    <option value="fixed">Fixed Timezone Override</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Fixed Timezone</span>
+                  <input className={INPUT_CLS} value={cfg.clockWeather.fixedTimezone} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, fixedTimezone: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Fallback Weather City</span>
+                  <input className={INPUT_CLS} value={cfg.clockWeather.weatherCity} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherCity: e.target.value } })} />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Temperature Unit</span>
+                  <select className={INPUT_CLS} value={cfg.clockWeather.weatherUnit} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherUnit: e.target.value as 'C' | 'F' } })}>
+                    <option value="C">Celsius (°C)</option>
+                    <option value="F">Fahrenheit (°F)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Hour Format</span>
+                  <select className={INPUT_CLS} value={cfg.clockWeather.hourFormat} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, hourFormat: e.target.value as '12' | '24' } })}>
+                    <option value="12">12-hour (AM/PM)</option>
+                    <option value="24">24-hour</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-2">
+                {(
+                  [
+                    ['showClock', 'Show Live Clock'],
+                    ['showBsDate', 'Show Nepali (BS) Date'],
+                    ['showWeather', 'Show Weather Widget'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                    <input type="checkbox" checked={cfg.welcome[k]} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+                <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                  <input type="checkbox" checked={cfg.clockWeather.weatherEnabled} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherEnabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                  <span>Enable Live Weather Feed</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {tab === 'animation' && (
+            <div className={`${CARD_CLS} space-y-5`}>
+              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Entrance Animation</h2>
+              <p className={CMS_HELPER_CLS}>Control how the Welcome Page smoothly transitions into the Homepage.</p>
+              <label className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
+                <span className="text-[16px] font-semibold">Enable Entrance Animation</span>
+                <input type="checkbox" checked={cfg.welcome.animationEnabled !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationEnabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Animation Style</span>
+                  <select className={INPUT_CLS} value={cfg.welcome.animationStyle || 'cinematic'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationStyle: e.target.value as 'cinematic' | 'fade' | 'slide' | 'instant' } })}>
+                    <option value="cinematic">Cinematic Zoom &amp; Fade</option>
+                    <option value="fade">Gentle Fade</option>
+                    <option value="slide">Editorial Slide</option>
+                    <option value="instant">Instant Switch</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>Transition Speed ({cfg.welcome.transitionDurationMs ?? 900} ms)</span>
+                  <input type="range" min={200} max={2000} step={50} value={cfg.welcome.transitionDurationMs ?? 900} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, transitionDurationMs: Number(e.target.value) } })} className="w-full accent-[#FF7000] mt-3" />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-2">
+                {(
+                  [
+                    ['backgroundZoom', 'Subtle Background Zoom'],
+                    ['textFade', 'Text Fade In'],
+                    ['homeReveal', 'Smooth Homepage Reveal'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                    <input type="checkbox" checked={cfg.welcome[k] !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'behaviour' && (
+            <div className="space-y-5">
+              <div className={`${CARD_CLS} space-y-4`}>
+                <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Visitor Behaviour</h2>
+                <label className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
+                  <span className="text-[16px] font-semibold">Enable Welcome Page</span>
+                  <input type="checkbox" checked={cfg.welcome.enabled} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, enabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                </label>
+                <label className="block">
+                  <span className={CMS_LABEL_CLS}>When to show Welcome Page</span>
+                  <select className={INPUT_CLS} value={cfg.welcome.displayMode || 'first_visit'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, displayMode: e.target.value as 'first_visit' | 'every_session' | 'disabled' } })}>
+                    <option value="first_visit">First visit only (Recommended)</option>
+                    <option value="every_session">Once per browser session</option>
+                    <option value="disabled">Never automatically (accessible at /welcome)</option>
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                  <input type="checkbox" checked={cfg.welcome.showSkipOption} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, showSkipOption: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                  <span>Show &ldquo;Skip welcome&rdquo; option</span>
+                </label>
+              </div>
+
+              <div className={`${CARD_CLS} space-y-3`}>
+                <h3 className="text-[18px] font-bold text-[#101828] dark:text-white">Homepage Section Order &amp; Visibility</h3>
+                <div className="space-y-2">
+                  {[...cfg.homeSections].sort((a, b) => a.order - b.order).map((sec, idx) => (
+                    <div key={sec.id} className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] bg-[#F9FAFB] dark:bg-[#081B32]">
+                      <span className="text-[15px] font-semibold text-[#101828] dark:text-white">
+                        {idx + 1}. {sec.label}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => moveSection(idx, -1)} className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000]" aria-label="Move up"><ArrowUp className="w-4 h-4" /></button>
+                        <button type="button" onClick={() => moveSection(idx, 1)} className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000]" aria-label="Move down"><ArrowDown className="w-4 h-4" /></button>
+                        <input
+                          type="checkbox"
+                          checked={sec.visible}
+                          onChange={(e) => {
+                            const next = cfg.homeSections.map((s) => (s.id === sec.id ? { ...s, visible: e.target.checked } : s));
+                            setCfg({ ...cfg, homeSections: next });
+                          }}
+                          className="w-5 h-5 accent-[#FF7000]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="space-y-4">
+        {/* Live Welcome Cover Preview */}
+        <div className="xl:col-span-5 space-y-5 xl:sticky xl:top-24">
           <div className={`${CARD_CLS} space-y-3`}>
-            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Clock & Weather Display</h2>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
-                <span className="font-semibold">Timezone Mode</span>
-                <select
-                  className={INPUT_CLS}
-                  value={cfg.clockWeather.mode}
-                  onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, mode: e.target.value as 'device' | 'fixed' } })}
+            <div className="flex items-center justify-between">
+              <h3 className="text-[17px] font-bold text-[#101828] dark:text-white">Live Welcome Preview</h3>
+              <span className="text-[14px] text-[#475467] dark:text-slate-400">Updates as you edit</span>
+            </div>
+            <div className="relative rounded-2xl overflow-hidden bg-[#081B32] text-white min-h-[360px] flex items-center p-6">
+              {cfg.welcome.backgroundImage && (
+                <img src={cfg.welcome.backgroundImage} alt="Welcome background" className="absolute inset-0 w-full h-full object-cover" />
+              )}
+              <div
+                className="absolute inset-0"
+                style={{ backgroundColor: cfg.welcome.overlayColor || '#081B32', opacity: cfg.welcome.overlayOpacity ?? 0.55 }}
+              />
+              <div className="relative z-10 w-full flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div
+                  className={`space-y-2.5 flex-1 ${
+                    cfg.welcome.textPosition === 'center' ? 'text-center' : cfg.welcome.textPosition === 'right' ? 'text-right' : 'text-left'
+                  }`}
+                  style={{ color: cfg.welcome.textColor || '#FFFFFF' }}
                 >
-                  <option value="device">Visitor Device Local (Default)</option>
-                  <option value="fixed">Fixed Timezone Override</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Fixed Timezone</span>
-                <input className={INPUT_CLS} value={cfg.clockWeather.fixedTimezone} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, fixedTimezone: e.target.value } })} />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Fallback City</span>
-                <input className={INPUT_CLS} value={cfg.clockWeather.weatherCity} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherCity: e.target.value } })} />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Temperature Unit</span>
-                <select className={INPUT_CLS} value={cfg.clockWeather.weatherUnit} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherUnit: e.target.value as 'C' | 'F' } })}>
-                  <option value="C">Celsius (°C)</option>
-                  <option value="F">Fahrenheit (°F)</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Hour Format</span>
-                <select className={INPUT_CLS} value={cfg.clockWeather.hourFormat} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, hourFormat: e.target.value as '12' | '24' } })}>
-                  <option value="12">12-hour (AM/PM)</option>
-                  <option value="24">24-hour</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2 pt-5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cfg.clockWeather.weatherEnabled}
-                  onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherEnabled: e.target.checked } })}
-                  className="accent-[#FF7000]"
-                />
-                <span className="font-semibold">Enable Live Weather</span>
-              </label>
+                  {cfg.welcome.logoImage && <img src={cfg.welcome.logoImage} alt="Welcome logo" className="h-8 object-contain mb-2" />}
+                  <p className="text-[14px] uppercase tracking-[0.14em] opacity-85 font-semibold">{cfg.welcome.eyebrow}</p>
+                  <h4 className={`font-v2-serif font-bold leading-tight ${cfg.welcome.textSize === 'large' ? 'text-[30px]' : 'text-[24px]'}`}>
+                    {cfg.welcome.headline}
+                  </h4>
+                  <p className="text-[14px] opacity-90 line-clamp-3">{cfg.welcome.subtitle}</p>
+                  {cfg.welcome.quotation && <p className="text-[14px] italic opacity-80">“{cfg.welcome.quotation}”</p>}
+                  <div className="pt-2">
+                    <span
+                      className={`inline-block px-5 py-2.5 text-[14px] font-semibold ${
+                        cfg.welcome.buttonStyle === 'outline'
+                          ? 'border-2 border-[#FF7000] rounded-xl'
+                          : cfg.welcome.buttonStyle === 'pill'
+                            ? 'bg-[#FF7000] rounded-full'
+                            : 'bg-[#FF7000] rounded-xl'
+                      }`}
+                    >
+                      {cfg.welcome.ctaLabel || 'Enter Website'}
+                    </span>
+                  </div>
+                </div>
+                {cfg.welcome.portraitImage && (
+                  <img src={cfg.welcome.portraitImage} alt="Portrait" className="w-24 h-32 rounded-xl object-cover border border-white/30 shadow-lg shrink-0" />
+                )}
+              </div>
             </div>
           </div>
 
           <div className={CARD_CLS}>
-            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-2">Homepage Section Order & Visibility</h2>
-            <p className="text-[11px] text-[#64748B] mb-3">Reorder or toggle sections, then click Publish Live to update the homepage immediately.</p>
-            <div className="space-y-2">
-              {[...cfg.homeSections].sort((a, b) => a.order - b.order).map((sec, idx) => (
-                <div key={sec.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] bg-[#FCFBF9] dark:bg-[#081B32]">
-                  <span className="text-xs font-semibold text-[#0B1930] dark:text-white">
-                    {idx + 1}. {sec.label}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => moveSection(idx, -1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
-                    <button type="button" onClick={() => moveSection(idx, 1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
-                    <input
-                      type="checkbox"
-                      checked={sec.visible}
-                      onChange={(e) => {
-                        const next = cfg.homeSections.map((s) => (s.id === sec.id ? { ...s, visible: e.target.checked } : s));
-                        setCfg({ ...cfg, homeSections: next });
-                      }}
-                      className="accent-[#FF7000]"
-                    />
+            <h3 className="text-[17px] font-bold text-[#101828] dark:text-white mb-2">Recent Revisions</h3>
+            {revisions.length === 0 ? (
+              <p className="text-[14px] text-[#475467] dark:text-slate-400">No configuration changes recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552] text-[14px]">
+                {revisions.slice(0, 6).map((r) => (
+                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold uppercase text-[#FF7000] mr-2">{r.action}</span>
+                      <span className="text-[#101828] dark:text-white truncate">{r.note || 'Updated configuration'}</span>
+                    </div>
+                    <span className="text-[#475467] dark:text-slate-400 tabular-nums shrink-0">{r.createdAt.slice(0, 10)}</span>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      </div>
-
-      <div className={CARD_CLS}>
-        <h3 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-2">Configuration Revision History</h3>
-        {revisions.length === 0 ? (
-          <p className="text-xs text-[#64748B]">No configuration changes recorded yet.</p>
-        ) : (
-          <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554] text-xs">
-            {revisions.slice(0, 8).map((r) => (
-              <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-bold uppercase text-[#FF7000] mr-2">{r.action}</span>
-                  <span className="text-[#0B1930] dark:text-white">{r.note || 'Updated configuration'}</span>
-                </div>
-                <span className="text-[#64748B] tabular-nums">{r.createdAt.slice(0, 16).replace('T', ' ')}</span>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
-/* ==================== 2. SITE IDENTITY & BRAND ASSETS ==================== */
+/* ==================== 2. SITE IDENTITY & BRANDING MANAGER (6 TABS) ==================== */
 function SiteIdentityPanel({
   api,
   flash,
@@ -660,6 +897,7 @@ function SiteIdentityPanel({
 }) {
   const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<'basic' | 'logos' | 'personal' | 'signature' | 'icons' | 'social'>('basic');
 
   useEffect(() => {
     api.getSiteConfig().then((res) => setCfg(mergeV2SiteConfig(res.draftConfig))).catch((e) => flash('err', (e as Error).message));
@@ -669,7 +907,7 @@ function SiteIdentityPanel({
     setSaving(true);
     try {
       if (publish) {
-        await api.publishSiteConfig(cfg, 'Published Site Identity & brand assets live');
+        await api.publishSiteConfig(cfg, 'Published Site Identity & branding assets live');
         flash('ok', 'Site Identity published live.');
       } else {
         await api.saveSiteDraft(cfg, 'Saved Site Identity draft');
@@ -683,108 +921,264 @@ function SiteIdentityPanel({
     }
   };
 
-  const assetFields: Array<[keyof V2SiteConfig['assets'], string]> = [
-    ['logoLightUrl', 'Header Logo — Light Background (Optional)'],
-    ['logoDarkUrl', 'Header/Footer Logo — Dark Background (Optional)'],
-    ['faviconUrl', 'Browser Favicon (ICO / PNG / SVG)'],
-    ['signatureSvgUrl', 'Brand Signature Graphic (SVG / PNG)'],
-    ['authorAvatar', 'Author Avatar'],
-    ['welcomeBackdrop', 'Welcome Page Background'],
-    ['homepageHero', 'Homepage Hero Banner'],
-    ['valleyFooterStrip', 'Footer Mountain Strip'],
-    ['literatureBanner', 'Literature Page Banner'],
-    ['travelBanner', 'Travel Diaries Banner'],
-    ['photographyBanner', 'Photography Banner'],
-    ['videosBanner', 'Videos Banner'],
-    ['resourcesBanner', 'Learning Resources Banner'],
-    ['downloadsBanner', 'Downloads Banner'],
-    ['socialBanner', 'Social Wall Banner'],
-    ['lifeLatelyBanner', 'Life Lately Banner'],
-    ['contactBanner', 'Contact & Guestbook Banner'],
-  ];
+  const setAsset = (key: keyof V2SiteConfig['assets'], url: string) =>
+    setCfg((prev) => ({ ...prev, assets: { ...prev.assets, [key]: url } }));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <SectionBanner
-        title="Site Identity & Brand Media"
-        subtitle="Manage official branding, public correspondence email, default language preferences, and page banner uploads."
+        title="Site Identity & Branding"
+        subtitle="Manage your website name, logos for light and dark surfaces, personal photos, signature, browser icons, and social sharing image."
         icon={Sparkles}
         actions={
           <>
             <button type="button" onClick={onPreviewSite} className={BTN_SECONDARY}>
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-4 h-4" />
               <span>Preview</span>
             </button>
             <button type="button" disabled={saving} onClick={() => handleSave(false)} className={BTN_SECONDARY}>
-              <Save className="w-3.5 h-3.5" />
+              <Save className="w-4 h-4" />
               <span>Save Draft</span>
             </button>
             <button type="button" disabled={saving} onClick={() => handleSave(true)} className={BTN_PRIMARY}>
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-4 h-4" />
               <span>{saving ? 'Publishing...' : 'Publish Live'}</span>
             </button>
           </>
         }
       />
 
-      <div className={`${CARD_CLS} space-y-4`}>
-        <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Identity & Preferences</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <label className="space-y-1 sm:col-span-2">
-            <span className="font-semibold">Public Contact Email</span>
-            <input className={INPUT_CLS} value={cfg.publicContactEmail} onChange={(e) => setCfg({ ...cfg, publicContactEmail: e.target.value })} />
-          </label>
-          <label className="space-y-1">
-            <span className="font-semibold">Default Language</span>
-            <select
-              className={INPUT_CLS}
-              value={cfg.defaultLocale}
-              onChange={(e) => setCfg({ ...cfg, defaultLocale: e.target.value as 'en' | 'ne' })}
-            >
-              <option value="en">English</option>
-              <option value="ne">नेपाली (Nepali)</option>
-            </select>
-          </label>
-          <div className="flex flex-col justify-center gap-2 pt-3">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.enableNepaliNumerals}
-                onChange={(e) => setCfg({ ...cfg, enableNepaliNumerals: e.target.checked })}
-                className="accent-[#FF7000]"
-              />
-              <span>Nepali numerals in नेपाली mode</span>
+      <ModuleTabs
+        activeTab={tab}
+        onChange={(id) => setTab(id as typeof tab)}
+        tabs={[
+          { id: 'basic', label: 'Basic Information' },
+          { id: 'logos', label: 'Logos' },
+          { id: 'personal', label: 'Personal Images' },
+          { id: 'signature', label: 'Signature' },
+          { id: 'icons', label: 'Website Icons' },
+          { id: 'social', label: 'Social Sharing' },
+        ]}
+      />
+
+      {tab === 'basic' && (
+        <div className={`${CARD_CLS} space-y-5`}>
+          <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Basic Website Information</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Website Display Name</span>
+              <input className={INPUT_CLS} value={cfg.siteDisplayName || ''} onChange={(e) => setCfg({ ...cfg, siteDisplayName: e.target.value })} placeholder="Salikram Timalsina — Digital Space" />
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.enableDarkModeToggle}
-                onChange={(e) => setCfg({ ...cfg, enableDarkModeToggle: e.target.checked })}
-                className="accent-[#FF7000]"
-              />
-              <span>Allow Dark Mode toggle</span>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Personal Name (English)</span>
+              <input className={INPUT_CLS} value={cfg.personalName || ''} onChange={(e) => setCfg({ ...cfg, personalName: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Personal Name (नेपाली)</span>
+              <input className={INPUT_CLS} value={cfg.personalNameNe || ''} onChange={(e) => setCfg({ ...cfg, personalNameNe: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Professional Title</span>
+              <input className={INPUT_CLS} value={cfg.professionalTitle || ''} onChange={(e) => setCfg({ ...cfg, professionalTitle: e.target.value })} />
+            </label>
+            <label className="block md:col-span-2">
+              <span className={CMS_LABEL_CLS}>Tagline</span>
+              <input className={INPUT_CLS} value={cfg.tagline || ''} onChange={(e) => setCfg({ ...cfg, tagline: e.target.value })} />
+            </label>
+            <label className="block md:col-span-2">
+              <span className={CMS_LABEL_CLS}>Short Introduction</span>
+              <textarea rows={2} className={`${INPUT_CLS} py-3 min-h-[88px]`} value={cfg.introduction || ''} onChange={(e) => setCfg({ ...cfg, introduction: e.target.value })} />
+            </label>
+            <label className="block md:col-span-2">
+              <span className={CMS_LABEL_CLS}>Website Description</span>
+              <textarea rows={2} className={`${INPUT_CLS} py-3 min-h-[88px]`} value={cfg.websiteDescription || ''} onChange={(e) => setCfg({ ...cfg, websiteDescription: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Public Contact Email</span>
+              <input className={INPUT_CLS} value={cfg.publicContactEmail} onChange={(e) => setCfg({ ...cfg, publicContactEmail: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Public Location</span>
+              <input className={INPUT_CLS} value={cfg.publicLocation || ''} onChange={(e) => setCfg({ ...cfg, publicLocation: e.target.value })} placeholder="Kathmandu, Nepal" />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Copyright Text</span>
+              <input className={INPUT_CLS} value={cfg.copyrightText || ''} onChange={(e) => setCfg({ ...cfg, copyrightText: e.target.value })} placeholder="© {year} Salikram Timalsina" />
+            </label>
+            <label className="block">
+              <span className={CMS_LABEL_CLS}>Default Website Language</span>
+              <select className={INPUT_CLS} value={cfg.defaultLocale} onChange={(e) => setCfg({ ...cfg, defaultLocale: e.target.value as 'en' | 'ne' })}>
+                <option value="en">English</option>
+                <option value="ne">नेपाली (Nepali)</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-6 pt-2">
+            <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+              <input type="checkbox" checked={cfg.enableNepaliNumerals} onChange={(e) => setCfg({ ...cfg, enableNepaliNumerals: e.target.checked })} className="w-5 h-5 accent-[#FF7000]" />
+              <span>Use Nepali numerals in नेपाली mode</span>
+            </label>
+            <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+              <input type="checkbox" checked={cfg.enableDarkModeToggle} onChange={(e) => setCfg({ ...cfg, enableDarkModeToggle: e.target.checked })} className="w-5 h-5 accent-[#FF7000]" />
+              <span>Allow visitors to toggle Light/Dark Mode</span>
             </label>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className={`${CARD_CLS} space-y-4`}>
-        <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Brand & Section Banner Uploads</h2>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {assetFields.map(([key, label]) => (
-            <MediaUrlUploadField
-              key={key}
-              label={label}
-              value={cfg.assets[key] || ''}
-              onChange={(url) => setCfg({ ...cfg, assets: { ...cfg.assets, [key]: url } })}
+      {tab === 'logos' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {[
+            { key: 'primaryLogoUrl' as const, label: 'Primary Logo', whereUsed: 'Main brand logo used across the website where no specific variant is set.', surface: 'checker' as const, dim: '520 × 140 px' },
+            { key: 'logoLightUrl' as const, label: 'Light Header Logo', whereUsed: 'Displayed on light backgrounds such as the main white header.', surface: 'light' as const, dim: '520 × 140 px' },
+            { key: 'logoDarkUrl' as const, label: 'Dark Header Logo', whereUsed: 'Displayed on dark navy surfaces and dark mode headers.', surface: 'dark' as const, dim: '520 × 140 px' },
+            { key: 'welcomeLogoUrl' as const, label: 'Welcome Page Logo', whereUsed: 'Optional custom emblem shown on the opening Welcome cover.', surface: 'dark' as const, dim: '480 × 160 px' },
+            { key: 'mobileLogoUrl' as const, label: 'Mobile Logo', whereUsed: 'Compact mark displayed on narrow phone screens.', surface: 'light' as const, dim: '160 × 160 px' },
+            { key: 'footerLogoUrl' as const, label: 'Footer Logo', whereUsed: 'Displayed inside the website footer.', surface: 'dark' as const, dim: '440 × 120 px' },
+            { key: 'adminLogoUrl' as const, label: 'Administration Console Logo', whereUsed: 'Optional custom emblem inside the CMS sidebar.', surface: 'dark' as const, dim: '240 × 80 px' },
+            { key: 'emailLogoUrl' as const, label: 'Email Header Logo', whereUsed: 'Used in outgoing newsletters and automated reply emails.', surface: 'light' as const, dim: '360 × 90 px' },
+          ].map((slot) => (
+            <VisualImageField
+              key={slot.key}
+              label={slot.label}
+              whereUsed={slot.whereUsed}
+              value={cfg.assets[slot.key] || ''}
+              onChange={(url) => setAsset(slot.key, url)}
+              recommendedDimensions={slot.dim}
+              aspectRatio="Transparent PNG / SVG"
+              formats="PNG, SVG, WebP"
+              folder="branding"
+              previewSurface={slot.surface}
               api={api}
               flash={flash}
-              folder={key === 'logoLightUrl' || key === 'logoDarkUrl' || key === 'faviconUrl' || key === 'signatureSvgUrl' ? 'branding' : 'banners'}
-              accept={key === 'faviconUrl' ? 'image/*,.svg,.ico' : 'image/*,.svg'}
             />
           ))}
         </div>
-      </div>
+      )}
+
+      {tab === 'personal' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {[
+            { key: 'homepagePortrait' as const, label: 'Homepage Portrait', whereUsed: 'Main portrait shown inside the Homepage hero section.', dim: '900 × 1100 px', ratio: '4:5', surface: 'light' as const },
+            { key: 'authorAvatar' as const, label: 'Author Profile Photo', whereUsed: 'Shown on article cards, author bio box, and comments.', dim: '400 × 400 px', ratio: '1:1', surface: 'light' as const },
+            { key: 'contactPhoto' as const, label: 'Contact Page Photo', whereUsed: 'Friendly portrait displayed alongside your contact form.', dim: '800 × 1000 px', ratio: '4:5', surface: 'light' as const },
+            { key: 'adminAvatar' as const, label: 'Administrator Avatar', whereUsed: 'Shown in the top-right corner of the CMS console.', dim: '256 × 256 px', ratio: '1:1', surface: 'light' as const },
+            { key: 'welcomeBackdrop' as const, label: 'Default Welcome Backdrop', whereUsed: 'Fallback background photo for the opening Welcome cover.', dim: '1920 × 1080 px', ratio: '16:9', surface: 'dark' as const },
+            { key: 'homepageHero' as const, label: 'Homepage Hero Background', whereUsed: 'Main wide landscape image for Homepage and Articles.', dim: '1920 × 1080 px', ratio: '16:9', surface: 'dark' as const },
+          ].map((slot) => (
+            <VisualImageField
+              key={slot.key}
+              label={slot.label}
+              whereUsed={slot.whereUsed}
+              value={cfg.assets[slot.key] || ''}
+              onChange={(url) => setAsset(slot.key, url)}
+              recommendedDimensions={slot.dim}
+              aspectRatio={slot.ratio}
+              folder="personal"
+              previewSurface={slot.surface}
+              api={api}
+              flash={flash}
+            />
+          ))}
+        </div>
+      )}
+
+      {tab === 'signature' && (
+        <div className="max-w-2xl">
+          <VisualImageField
+            label="Personal Handwritten Signature"
+            whereUsed="Appears on the Welcome Page, About Me page, and article author sign-offs."
+            value={cfg.assets.signatureSvgUrl || ''}
+            onChange={(url) => setAsset('signatureSvgUrl', url)}
+            recommendedDimensions="600 × 180 px (transparent SVG or PNG)"
+            aspectRatio="10:3"
+            formats="SVG, PNG, WebP"
+            folder="branding"
+            previewSurface="checker"
+            api={api}
+            flash={flash}
+          />
+        </div>
+      )}
+
+      {tab === 'icons' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {[
+            { key: 'faviconUrl' as const, label: 'Favicon', whereUsed: 'Tiny icon shown in browser tabs and bookmarks.', dim: '64 × 64 px', accept: 'image/*,.svg,.ico' },
+            { key: 'browserIconUrl' as const, label: 'Browser Icon (High-Res)', whereUsed: 'Sharp square icon for modern desktop browsers.', dim: '192 × 192 px', accept: 'image/png,image/svg+xml,image/webp' },
+            { key: 'appleTouchIconUrl' as const, label: 'Apple Touch Icon', whereUsed: 'Home screen icon when saved on iPhone or iPad.', dim: '180 × 180 px', accept: 'image/png' },
+            { key: 'valleyFooterStrip' as const, label: 'Footer Valley Strip', whereUsed: 'Decorative Himalayan horizon band above the footer.', dim: '1920 × 280 px', accept: 'image/*,.svg' },
+          ].map((slot) => (
+            <VisualImageField
+              key={slot.key}
+              label={slot.label}
+              whereUsed={slot.whereUsed}
+              value={cfg.assets[slot.key] || ''}
+              onChange={(url) => setAsset(slot.key, url)}
+              recommendedDimensions={slot.dim}
+              aspectRatio={slot.key === 'valleyFooterStrip' ? '21:3' : '1:1'}
+              formats="PNG, ICO, SVG"
+              folder="branding"
+              accept={slot.accept}
+              previewSurface="checker"
+              api={api}
+              flash={flash}
+            />
+          ))}
+        </div>
+      )}
+
+      {tab === 'social' && (
+        <div className="space-y-6">
+          <div className="max-w-2xl">
+            <VisualImageField
+              label="Default Social Sharing Image (OpenGraph)"
+              whereUsed="Preview card shown when your website link is shared on Facebook, X, WhatsApp, or LinkedIn."
+              value={cfg.assets.socialShareImageUrl || ''}
+              onChange={(url) => setAsset('socialShareImageUrl', url)}
+              recommendedDimensions="1200 × 630 px"
+              aspectRatio="1.91:1"
+              formats="JPG, PNG, WebP"
+              folder="branding"
+              previewSurface="light"
+              api={api}
+              flash={flash}
+            />
+          </div>
+          <div className={CARD_CLS}>
+            <h3 className="text-[18px] font-bold text-[#101828] dark:text-white mb-4">Page Header Banners</h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {(
+                [
+                  ['literatureBanner', 'Nepali Literature Banner'],
+                  ['travelBanner', 'Travel Diaries Banner'],
+                  ['photographyBanner', 'Photography Banner'],
+                  ['videosBanner', 'Videos Banner'],
+                  ['resourcesBanner', 'Learning Resources Banner'],
+                  ['downloadsBanner', 'Download Centre Banner'],
+                  ['socialBanner', 'Social Wall Banner'],
+                  ['lifeLatelyBanner', 'Life Lately Banner'],
+                  ['contactBanner', 'Contact & Guestbook Banner'],
+                ] as Array<[keyof V2SiteConfig['assets'], string]>
+              ).map(([key, label]) => (
+                <VisualImageField
+                  key={key}
+                  label={label}
+                  whereUsed="Header banner displayed at the top of that section."
+                  value={cfg.assets[key] || ''}
+                  onChange={(url) => setAsset(key, url)}
+                  recommendedDimensions="1920 × 640 px"
+                  aspectRatio="3:1"
+                  folder="backgrounds"
+                  previewSurface="dark"
+                  api={api}
+                  flash={flash}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

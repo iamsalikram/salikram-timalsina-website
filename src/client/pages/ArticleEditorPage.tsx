@@ -13,6 +13,8 @@ import {
   History,
   Image as ImageIcon,
   Layers,
+  Maximize2,
+  Minimize2,
   Monitor,
   Moon,
   MoreHorizontal,
@@ -165,6 +167,7 @@ export function ArticleEditorPage({
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [focusMode, setFocusMode] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     status: true,
     taxonomy: true,
@@ -887,8 +890,20 @@ export function ArticleEditorPage({
 
           <button
             type="button"
+            onClick={() => setFocusMode((v) => !v)}
+            title={focusMode ? 'Exit Distraction-Free Mode' : 'Distraction-Free Fullscreen Writing'}
+            aria-label={focusMode ? 'Exit fullscreen writing mode' : 'Enter fullscreen writing mode'}
+            className={CMS_BTN_SECONDARY}
+          >
+            {focusMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden xl:inline">{focusMode ? 'Exit Focus' : 'Focus'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSidebarOpen((v) => !v)}
             title={sidebarOpen ? 'Hide Settings Sidebar' : 'Show Settings Sidebar'}
+            aria-label={sidebarOpen ? 'Hide Settings Sidebar' : 'Show Settings Sidebar'}
             className={CMS_BTN_SECONDARY}
           >
             {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
@@ -984,9 +999,20 @@ export function ArticleEditorPage({
       )}
 
       {/* Workspace Grid: Centered Docs Canvas + Right Settings Sidebar */}
-      <div className={`grid gap-5 items-start ${sidebarOpen ? 'lg:grid-cols-[minmax(0,1fr)_350px]' : 'grid-cols-1'}`}>
+      <div className={`${focusMode ? 'fixed inset-0 z-50 bg-[#F5F7FA] dark:bg-[#081B32] overflow-y-auto p-6 sm:p-10' : ''} grid gap-5 items-start ${sidebarOpen && !focusMode ? 'lg:grid-cols-[minmax(0,1fr)_350px]' : 'grid-cols-1'}`}>
         {/* Main Editorial Writing Canvas */}
         <div className="space-y-4 min-w-0 max-w-4xl w-full mx-auto">
+          {focusMode && (
+            <div className="flex items-center justify-between gap-3 pb-2">
+              <span className="text-[15px] font-semibold text-[#475467] dark:text-slate-300">
+                Distraction-Free Mode · {stats.words.toLocaleString()} words · {stats.readingTimeLabel} · {autosaveStatus}
+              </span>
+              <button type="button" onClick={() => setFocusMode(false)} className={CMS_BTN_SECONDARY}>
+                <Minimize2 className="w-4 h-4" />
+                <span>Exit Focus Mode</span>
+              </button>
+            </div>
+          )}
           <div className="rounded-2xl border border-[#E4E7EC] dark:border-[#123661] bg-white dark:bg-[#041C3A] p-5 sm:p-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#667085] dark:text-slate-400">
               <span>{form.category || 'Uncategorized'} · {stats.words.toLocaleString()} words · {stats.readingTimeLabel}</span>
@@ -1037,20 +1063,22 @@ export function ArticleEditorPage({
             )}
           </div>
 
-          <TiptapArticleEditor
-            value={form.bodyHtml}
-            onChange={(html) => updateForm((p) => ({ ...p, bodyHtml: html }))}
-            client={client}
-            adItems={adItems}
-            allowAdInsert
-            onEditorReady={(api) => {
-              editorUndoRef.current = api;
-            }}
-          />
+          <div className="text-[18px] leading-relaxed">
+            <TiptapArticleEditor
+              value={form.bodyHtml}
+              onChange={(html) => updateForm((p) => ({ ...p, bodyHtml: html }))}
+              client={client}
+              adItems={adItems}
+              allowAdInsert
+              onEditorReady={(api) => {
+                editorUndoRef.current = api;
+              }}
+            />
+          </div>
         </div>
 
         {/* 12-Section Right Document Settings Sidebar */}
-        {sidebarOpen && (
+        {sidebarOpen && !focusMode && (
           <aside className="rounded-2xl border border-[#E4E7EC] dark:border-[#123661] bg-white dark:bg-[#041C3A] divide-y divide-[#E4E7EC] dark:divide-[#123661] lg:sticky lg:top-16 max-h-[calc(100vh-5rem)] overflow-y-auto">
             {/* 1. Status & Visibility + Schedule */}
             <SidebarAccordion

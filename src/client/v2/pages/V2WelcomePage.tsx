@@ -101,7 +101,7 @@ export function V2WelcomePage({
         <V2BrandLogo
           variant="dark"
           compact
-          logoUrl={v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl}
+          logoUrl={w.logoImage || v2Config.assets.welcomeLogoUrl || v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl || v2Config.assets.primaryLogoUrl}
           name={t('brand.name')}
         />
         <div className="flex items-center gap-3 text-sm">

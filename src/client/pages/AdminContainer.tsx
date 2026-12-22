@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import { findGroupForModule } from '../../shared/cmsNav';
 import { getDefaultAdminUiPreferences } from '../../shared/templateDefaults';
 import type {
   AdSlotRecord,
@@ -24,6 +25,7 @@ import {
 } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
 import { NotificationCenterModal } from '../components/admin/NotificationCenter';
+import { FirstUseTourModal } from '../admin/HelpCenterPage';
 import type { AdminNotificationRecord } from '../../shared/communication';
 import { useRouter } from '../router';
 import { AdminDashboardView } from './AdminDashboard';
@@ -44,6 +46,12 @@ const MaintenanceCenterPage = React.lazy(() =>
 );
 const V2AdminModuleView = React.lazy(() =>
   import('../v2/admin/V2AdminModules').then((m) => ({ default: m.V2AdminModuleView }))
+);
+const WebsiteDesignerPage = React.lazy(() =>
+  import('../admin/WebsiteDesignerPage').then((m) => ({ default: m.WebsiteDesignerPage }))
+);
+const HelpCenterPage = React.lazy(() =>
+  import('../admin/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage }))
 );
 
 interface AuthStatusResponse {
@@ -103,6 +111,7 @@ export function AdminContainer({
   const [toast, setToast] = useState<string | null>(null);
   const [authSitePreview, setAuthSitePreview] = useState(false);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [persistedNotifications, setPersistedNotifications] = useState<AdminNotificationRecord[]>([]);
   const [persistedUnreadCount, setPersistedUnreadCount] = useState<number>(0);
 
@@ -131,6 +140,18 @@ export function AdminContainer({
 
   const activeModule = resolvedRoute.module;
   const activeTab = query.get('tab') || resolvedRoute.defaultTab || '';
+
+  useEffect(() => {
+    const targetGroup = findGroupForModule(activeModule);
+    setPreferences((prev) => {
+      if (prev.keepMultipleGroupsOpen) {
+        if (prev.expandedGroups.includes(targetGroup)) return prev;
+        return { ...prev, expandedGroups: [...prev.expandedGroups, targetGroup] };
+      }
+      if (prev.expandedGroups.length === 1 && prev.expandedGroups[0] === targetGroup) return prev;
+      return { ...prev, expandedGroups: [targetGroup] };
+    });
+  }, [activeModule]);
 
   const isAuthorized = (previewDemo && import.meta.env.DEV) || Boolean(token) || Boolean(authStatus?.authenticated);
 
@@ -343,6 +364,14 @@ export function AdminContainer({
   const selectModule = useCallback(
     (mod: AdminModuleKey, opts?: { fromHomeManager?: boolean; tab?: string }) => {
       setReturnedFromHomeManager(Boolean(opts?.fromHomeManager) && mod !== 'home-manager');
+      const targetGroup = findGroupForModule(mod);
+      setPreferences((prev) => {
+        if (prev.keepMultipleGroupsOpen) {
+          if (prev.expandedGroups.includes(targetGroup)) return prev;
+          return { ...prev, expandedGroups: [...prev.expandedGroups, targetGroup] };
+        }
+        return { ...prev, expandedGroups: [targetGroup] };
+      });
       navigate(buildModuleUrl(mod, opts?.tab));
     },
     [buildModuleUrl, navigate]
@@ -373,6 +402,9 @@ export function AdminContainer({
         case 'article':
           setStartCreatingArticle(true);
           selectModule('articles', { tab: 'all' });
+          break;
+        case 'literature':
+          selectModule('literature');
           break;
         case 'advertisement':
           setStartCreatingAd(true);
@@ -631,23 +663,42 @@ export function AdminContainer({
       }}
       sidebarCollapsed={preferences.sidebarCollapsed}
       expandedGroups={preferences.expandedGroups}
+      keepMultipleGroupsOpen={Boolean(preferences.keepMultipleGroupsOpen)}
+      onToggleKeepMultipleGroups={() =>
+        savePreferences({
+          ...preferences,
+          keepMultipleGroupsOpen: !preferences.keepMultipleGroupsOpen,
+          expandedGroups: !preferences.keepMultipleGroupsOpen
+            ? preferences.expandedGroups
+            : [findGroupForModule(activeModule)],
+        })
+      }
       onToggleCollapse={() =>
         savePreferences({ ...preferences, sidebarCollapsed: !preferences.sidebarCollapsed })
       }
       onToggleGroup={(groupId) => {
         const exists = preferences.expandedGroups.includes(groupId);
-        const expandedGroups = exists
-          ? preferences.expandedGroups.filter((g) => g !== groupId)
-          : [...preferences.expandedGroups, groupId];
+        const expandedGroups = preferences.keepMultipleGroupsOpen
+          ? exists
+            ? preferences.expandedGroups.filter((g) => g !== groupId)
+            : [...preferences.expandedGroups, groupId]
+          : exists
+            ? []
+            : [groupId];
         savePreferences({ ...preferences, expandedGroups });
       }}
+      adminMode={preferences.adminMode || 'simple'}
+      onChangeAdminMode={(adminMode) => savePreferences({ ...preferences, adminMode })}
+      adminLocale={preferences.adminLocale || 'en'}
+      onChangeAdminLocale={(adminLocale) => savePreferences({ ...preferences, adminLocale })}
+      onOpenTour={() => setTourOpen(true)}
       userName={authStatus?.user?.name || 'Salikram Timalsina'}
       userRole={authStatus?.user?.role || 'Owner'}
     >
       {toast && (
-        <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#15803D] text-[15px] font-semibold flex items-center justify-between gap-3">
           <span>{toast}</span>
-          <button type="button" onClick={() => setToast(null)} className="text-[11px] underline">
+          <button type="button" onClick={() => setToast(null)} className="text-[14px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -758,6 +809,23 @@ export function AdminContainer({
             onPublicDataChanged();
           }}
         />
+      ) : activeModule === 'website-designer' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <WebsiteDesignerPage
+            previewDemo={previewDemo}
+            token={token}
+            onNavigateModule={selectModule}
+            onOpenPreview={() => setAuthSitePreview(true)}
+            onDataChanged={async () => {
+              await loadOverviewAndHome();
+              onPublicDataChanged();
+            }}
+          />
+        </Suspense>
+      ) : activeModule === 'help' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <HelpCenterPage onNavigate={(m) => selectModule(m)} onStartTour={() => setTourOpen(true)} />
+        </Suspense>
       ) : activeModule === 'home-manager' && homeBundle ? (
         <HomeManagerView
           initialDraft={homeBundle.draft}
@@ -902,16 +970,26 @@ export function AdminContainer({
         }}
       />
 
+      <FirstUseTourModal
+        open={tourOpen}
+        onClose={() => {
+          setTourOpen(false);
+          if (!preferences.tourCompleted) {
+            savePreferences({ ...preferences, tourCompleted: true });
+          }
+        }}
+      />
+
       {authSitePreview && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">
-          <div className="bg-[#081B32] text-white px-4 py-2.5 flex items-center justify-between text-xs border-b border-white/15">
+          <div className="bg-[#081B32] text-white px-5 py-3 flex items-center justify-between text-[15px] border-b border-white/15">
             <span className="font-semibold">
               Draft Website Preview — Salikram Timalsina — Digital Space
             </span>
             <button
               type="button"
               onClick={() => setAuthSitePreview(false)}
-              className="px-3 py-1 rounded bg-[#FF7000] hover:bg-[#DE5800] text-white font-semibold"
+              className="h-10 px-4 rounded-xl bg-[#FF7000] hover:bg-[#DE5800] text-white font-semibold"
             >
               Close Preview
             </button>
