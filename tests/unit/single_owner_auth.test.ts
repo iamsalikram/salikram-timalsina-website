@@ -848,11 +848,7 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
     assert.ok(await authRepo.resolveActiveSession(cookie));
   });
 
-  it('reads transition mode from wrangler.toml without override and enforces ?authTest=native when Access JWT is present without native session', async () => {
-    const wranglerRaw = fs.readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
-    assert.match(wranglerRaw, /ADMIN_AUTH_MODE\s*=\s*"transition"/);
-    assert.match(wranglerRaw, /ADMIN_OWNER_EMAIL\s*=\s*"iamsalikram2057@gmail\.com"/);
-
+  it('supports explicit transition mode testing via ?authTest=native when Access JWT is present without native session', async () => {
     const { jwks, signJwt } = await createEphemeralRsaAccessSigner();
     const freshJwt = await signJwt({ email: OWNER_EMAIL });
 
@@ -865,7 +861,7 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
       ipHash: '1234',
     });
 
-    // Normal status in transition mode with verified CF Access JWT (no native session)
+    // Normal status in explicit transition mode with verified CF Access JWT (no native session)
     const normalStatus = await handleAdminAuthRoute({
       request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status', {
         headers: { 'CF-Access-Jwt-Assertion': freshJwt },
@@ -884,7 +880,7 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
     assert.equal(normalBody.authMethod, 'cloudflare_access');
     assert.ok(normalBody.user);
 
-    // /?authTest=native with verified CF Access JWT and NO native session -> forces authenticated=false & user=null so native login renders!
+    // /?authTest=native with verified CF Access JWT and NO native session -> forces authenticated=false & user=null so native login renders
     const testNativeStatus = await handleAdminAuthRoute({
       request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native', {
         headers: { 'CF-Access-Jwt-Assertion': freshJwt },
@@ -903,7 +899,7 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
     assert.equal(testBody.authMethod, 'none');
     assert.equal(testBody.user, null);
 
-    // Worker handleWorkerRequest preserves env.ADMIN_AUTH_MODE = 'transition'
+    // Worker handleWorkerRequest preserves explicit ADMIN_AUTH_MODE = 'transition'
     const workerStatusRes = await handleWorkerRequest(
       new Request('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native'),
       { ...workerEnv, ADMIN_AUTH_MODE: 'transition' }
@@ -939,5 +935,283 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
     assert.equal((afterNativeStatus!.body as Record<string, unknown>).authenticated, true);
     assert.equal((afterNativeStatus!.body as Record<string, unknown>).nativeAuthenticated, true);
     assert.equal((afterNativeStatus!.body as Record<string, unknown>).authMethod, 'native_password');
+  });
+
+  it('activates permanent production native mode in wrangler.toml, rejects CF Access alone on all admin & preview routes, and works through maintenance mode & session expiry', async () => {
+    const wranglerRaw = fs.readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
+    assert.match(wranglerRaw, /ADMIN_AUTH_MODE\s*=\s*"native"/);
+    assert.match(wranglerRaw, /ADMIN_OWNER_EMAIL\s*=\s*"iamsalikram2057@gmail\.com"/);
+
+    const nativeWorkerEnv: WorkerEnv = { ...workerEnv, ADMIN_AUTH_MODE: 'native' };
+    const nativeAuthEnv: AuthRuntimeEnv = { ...baseEnv, ADMIN_AUTH_MODE: 'native' };
+
+    const { jwks, signJwt } = await createEphemeralRsaAccessSigner();
+    const freshJwt = await signJwt({ email: OWNER_EMAIL });
+
+    const owner = (await authRepo.resolveSoleActiveOwner(OWNER_EMAIL) as { ok: true; owner: { id: string } }).owner;
+    const hash = await hashOwnerPassword(STRONG_PW_1, { pepper: PEPPER });
+    await authRepo.setInitialPassword({
+      userId: owner.id,
+      passwordHash: hash,
+      passwordVersion: 'pbkdf2_sha256_v1',
+      ipHash: '1234',
+    });
+
+    // 1. Direct admin root with NO query params and NO native session -> SPA shell serves, status returns unauthenticated native mode even if CF Access JWT is present
+    const directRootRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/', {
+        headers: { 'CF-Access-Jwt-Assertion': freshJwt },
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(directRootRes.status, 200);
+
+    const statusNoQuery = await handleAdminAuthRoute({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status', {
+        headers: { 'CF-Access-Jwt-Assertion': freshJwt },
+      }),
+      url: new URL('https://admin.salikramtimalsina.com.np/api/auth/status'),
+      env: nativeAuthEnv,
+      authRepo,
+      cfJwtJwksOverride: jwks,
+    });
+    const statusBody = statusNoQuery!.body as Record<string, unknown>;
+    assert.equal(statusBody.authMode, 'native');
+    assert.equal(statusBody.authenticated, false);
+    assert.equal(statusBody.authMethod, 'none');
+    assert.equal(statusBody.initialPasswordSetupEligible, false);
+    assert.equal(statusBody.user, null);
+
+    const loginAppRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/login-appearance'),
+      nativeWorkerEnv
+    );
+    assert.equal(loginAppRes.status, 200);
+    assert.equal(((await loginAppRes.json()) as { authMode: string }).authMode, 'native');
+
+    // 2. Unauthenticated requests (and requests carrying only CF Access JWT) cannot access private CMS APIs, backups, uploads, settings, or production preview routes
+    const protectedEndpoints: Array<{ method: string; path: string; expectedStatus: number }> = [
+      { method: 'GET', path: '/api/admin/overview', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/settings', expectedStatus: 401 },
+      { method: 'PUT', path: '/api/admin/settings', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/backup', expectedStatus: 401 },
+      { method: 'POST', path: '/api/admin/backup/restore', expectedStatus: 401 },
+      { method: 'POST', path: '/api/admin/upload', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/media', expectedStatus: 401 },
+      { method: 'POST', path: '/api/admin/articles', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/site/config', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/site/preview-bundle', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/public-preview', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/account', expectedStatus: 401 },
+      { method: 'GET', path: '/api/admin/login-appearance', expectedStatus: 401 },
+      { method: 'GET', path: '/admin/preview/site', expectedStatus: 401 },
+      { method: 'GET', path: '/admin/preview/v2', expectedStatus: 401 },
+      { method: 'GET', path: '/__preview/admin', expectedStatus: 404 },
+      { method: 'GET', path: '/__preview/site', expectedStatus: 404 },
+    ];
+    for (const ep of protectedEndpoints) {
+      const blocked = await handleWorkerRequest(
+        new Request(`https://admin.salikramtimalsina.com.np${ep.path}`, {
+          method: ep.method,
+          headers: {
+            'CF-Access-Jwt-Assertion': freshJwt,
+            ...(ep.method !== 'GET' ? { Origin: 'https://admin.salikramtimalsina.com.np', 'Content-Type': 'application/json' } : {}),
+          },
+          body: ep.method !== 'GET' ? '{}' : undefined,
+        }),
+        nativeWorkerEnv
+      );
+      assert.equal(blocked.status, ep.expectedStatus, `Expected ${ep.expectedStatus} for ${ep.method} ${ep.path}, got ${blocked.status}`);
+    }
+
+    // 3. Enroll MFA, sign in via native login + TOTP MFA, verify admin & preview access, then enable maintenance mode
+    const preSess = await authRepo.createSession({
+      userId: owner.id,
+      rememberMe: false,
+      deviceLabel: 'Chrome on Linux',
+      browserLabel: 'Chrome',
+      osLabel: 'Linux',
+      ipHash: '1234',
+      authMethod: 'native_password',
+      mfaVerified: false,
+    });
+    const mfaSetupRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/account/mfa/setup', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://admin.salikramtimalsina.com.np',
+          Cookie: `__Host-st_admin_session=${preSess.rawToken}`,
+        },
+        body: JSON.stringify({ currentPassword: STRONG_PW_1 }),
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(mfaSetupRes.status, 200);
+    const { secret } = (await mfaSetupRes.json()) as { secret: string };
+    const stepNow = Math.floor(Date.now() / 1000 / 30);
+    const code1 = await generateTotpCodeForStep(secret, stepNow);
+    const mfaEnableRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/account/mfa/enable', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://admin.salikramtimalsina.com.np',
+          Cookie: `__Host-st_admin_session=${preSess.rawToken}`,
+        },
+        body: JSON.stringify({ code: code1 }),
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(mfaEnableRes.status, 200);
+    await authRepo.revokeSessionById(preSess.sessionId, 'test_cleanup', owner.id);
+
+    // Native login triggers MFA challenge -> complete with next TOTP step -> valid __Host- session
+    const stepLoginRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://admin.salikramtimalsina.com.np' },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: STRONG_PW_1 }),
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(stepLoginRes.status, 200);
+    const { challengeToken } = (await stepLoginRes.json()) as { challengeToken: string };
+    const code2 = await generateTotpCodeForStep(secret, stepNow + 1);
+    const mfaVerifyRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/mfa/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://admin.salikramtimalsina.com.np' },
+        body: JSON.stringify({ challengeToken, code: code2 }),
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(mfaVerifyRes.status, 200);
+    const nativeCookie = extractSetCookieToken(mfaVerifyRes.headers.get('Set-Cookie'))!;
+    assert.ok(nativeCookie);
+
+    // Authenticated native session unlocks admin APIs, backup export, settings, and /admin/preview/site
+    for (const authedPath of ['/api/admin/overview', '/api/admin/backup', '/api/admin/settings', '/admin/preview/site']) {
+      const okRes = await handleWorkerRequest(
+        new Request(`https://admin.salikramtimalsina.com.np${authedPath}`, {
+          headers: { Cookie: `__Host-st_admin_session=${nativeCookie}` },
+        }),
+        nativeWorkerEnv
+      );
+      assert.equal(okRes.status, 200, `Expected 200 for authenticated ${authedPath}, got ${okRes.status}`);
+    }
+
+    // Activate website maintenance mode -> public apex returns 503, but admin login & password recovery remain accessible!
+    const maintAct = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/maintenance/activate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://admin.salikramtimalsina.com.np',
+          Cookie: `__Host-st_admin_session=${nativeCookie}`,
+        },
+        body: JSON.stringify({ heading: 'Scheduled Auth Check Maintenance' }),
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(maintAct.status, 200);
+
+    const apexDuringMaint = await handleWorkerRequest(new Request('https://salikramtimalsina.com.np/'), nativeWorkerEnv);
+    assert.equal(apexDuringMaint.status, 503);
+
+    for (const recoveryPath of ['/', '/forgot-password', '/reset-password', '/api/auth/status', '/api/auth/login-appearance']) {
+      const adminAvail = await handleWorkerRequest(
+        new Request(`https://admin.salikramtimalsina.com.np${recoveryPath}`),
+        nativeWorkerEnv
+      );
+      assert.equal(adminAvail.status, 200, `Expected ${recoveryPath} accessible during maintenance mode`);
+    }
+
+    // Forgot Password works independently of Cloudflare Access during maintenance mode
+    const forgotDuringMaint = await handleAdminAuthRoute({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://admin.salikramtimalsina.com.np' },
+        body: JSON.stringify({ email: OWNER_EMAIL }),
+      }),
+      url: new URL('https://admin.salikramtimalsina.com.np/api/auth/forgot-password'),
+      env: nativeAuthEnv,
+      authRepo,
+      customEmailProvider: spyEmailProvider,
+    });
+    assert.equal(forgotDuringMaint?.status, 200);
+    assert.equal(sentEmails.length, 1);
+
+    // Disable maintenance mode cleanly
+    await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/maintenance/disable', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://admin.salikramtimalsina.com.np',
+          Cookie: `__Host-st_admin_session=${nativeCookie}`,
+        },
+        body: '{}',
+      }),
+      nativeWorkerEnv
+    );
+
+    // 4. Hard session expiration (expires_at in the past) rejects previously valid native session cookie with 401
+    const sessHash = await (await import('../../src/shared/adminAuth')).sha256Hex(nativeCookie);
+    db.prepare(`UPDATE admin_sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE token_digest = ?`).run(sessHash);
+    const expiredOverview = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/overview', {
+        headers: { Cookie: `__Host-st_admin_session=${nativeCookie}` },
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(expiredOverview.status, 401);
+
+    // 5. Logout clears cookie & revokes active session
+    const sess2 = await authRepo.createSession({
+      userId: owner.id,
+      rememberMe: false,
+      deviceLabel: 'Chrome',
+      browserLabel: 'Chrome',
+      osLabel: 'Linux',
+      ipHash: '1234',
+      authMethod: 'native_password',
+      mfaVerified: true,
+    });
+    const logoutRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://admin.salikramtimalsina.com.np',
+          Cookie: `__Host-st_admin_session=${sess2.rawToken}`,
+        },
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(logoutRes.status, 200);
+    assert.ok((logoutRes.headers.get('Set-Cookie') || '').includes('Max-Age=0'));
+    const afterLogout = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/admin/overview', {
+        headers: { Cookie: `__Host-st_admin_session=${sess2.rawToken}` },
+      }),
+      nativeWorkerEnv
+    );
+    assert.equal(afterLogout.status, 401);
+
+    // 6. Documented rollback to Cloudflare Access preserves credentials & MFA without destructive resets
+    const rollbackCtx = await resolveAuthContext({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status', {
+        headers: { 'CF-Access-Jwt-Assertion': freshJwt },
+      }),
+      env: { ...nativeAuthEnv, ADMIN_AUTH_MODE: 'access' },
+      authRepo,
+      cfJwtJwksOverride: jwks,
+    });
+    assert.equal(rollbackCtx.authMode, 'access');
+    assert.equal(rollbackCtx.authenticated, true);
+    assert.equal(rollbackCtx.authMethod, 'cloudflare_access');
+    const preservedCreds = await authRepo.getCredentials(owner.id);
+    assert.equal(preservedCreds?.mfaEnabled, true);
+    assert.ok(preservedCreds?.passwordHash);
   });
 });

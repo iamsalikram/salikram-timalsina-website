@@ -258,6 +258,11 @@ export function AdminContainer({
 
       if (ovRes.status === 'rejected') {
         const err = ovRes.reason as Error & { status?: number };
+        if (err.status === 401 && !previewDemo) {
+          setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, nativeAuthenticated: false, user: null } : null));
+          setAuthRefreshKey((k) => k + 1);
+          return;
+        }
         setAdminError({
           message: err.message || 'Failed to load administration overview',
           endpoint: '/api/admin/overview',
@@ -268,6 +273,11 @@ export function AdminContainer({
 
       if (hmRes.status === 'rejected') {
         const err = hmRes.reason as Error & { status?: number };
+        if (err.status === 401 && !previewDemo) {
+          setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, nativeAuthenticated: false, user: null } : null));
+          setAuthRefreshKey((k) => k + 1);
+          return;
+        }
         setAdminError({
           message: err.message || 'Failed to load homepage layout and revisions',
           endpoint: '/api/admin/home',
@@ -278,6 +288,11 @@ export function AdminContainer({
 
       if (settingsRes.status === 'rejected') {
         const err = settingsRes.reason as Error & { status?: number };
+        if (err.status === 401 && !previewDemo) {
+          setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, nativeAuthenticated: false, user: null } : null));
+          setAuthRefreshKey((k) => k + 1);
+          return;
+        }
         setAdminError({
           message: err.message || 'Failed to load site settings',
           endpoint: '/api/admin/settings',
@@ -712,13 +727,25 @@ export function AdminContainer({
               <span>{adminLoading ? 'Retrying...' : 'Retry'}</span>
             </button>
 
-            {isAdminHost && (adminError.status === 401 || adminError.status === 403) && (
+            {isAdminHost && (adminError.status === 401 || adminError.status === 403) && authStatus?.authMode === 'access' && (
               <a
                 href="/cdn-cgi/access/logout"
                 className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold"
               >
                 Re-authenticate via Cloudflare Access
               </a>
+            )}
+            {(adminError.status === 401 || adminError.status === 403) && authStatus?.authMode !== 'access' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, nativeAuthenticated: false, user: null } : null));
+                  setAuthRefreshKey((k) => k + 1);
+                }}
+                className="px-4 py-2 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-xs font-semibold"
+              >
+                Sign In Again
+              </button>
             )}
 
             <button

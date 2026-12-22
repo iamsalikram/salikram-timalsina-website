@@ -408,6 +408,7 @@ export function AdminAuthFlow({
   const [appearance, setAppearance] = useState<AdminLoginAppearance>(DEFAULT_ADMIN_LOGIN_APPEARANCE);
   const [tsSiteKey, setTsSiteKey] = useState(turnstileSiteKey);
   const [tsRequired, setTsRequired] = useState(turnstileRequired);
+  const [resolvedAuthMode, setResolvedAuthMode] = useState(authMode);
   const [modeError, setModeError] = useState<string | null>(configError);
 
   // Login form state (NEVER prefill owner email!)
@@ -458,6 +459,7 @@ export function AdminAuthFlow({
         }
         if (data.turnstileSiteKey) setTsSiteKey(data.turnstileSiteKey);
         if (typeof data.turnstileRequired === 'boolean') setTsRequired(data.turnstileRequired);
+        if (data.authMode) setResolvedAuthMode(data.authMode);
         if (data.configError) setModeError(data.configError);
       })
       .catch(() => {});
@@ -682,7 +684,7 @@ export function AdminAuthFlow({
       {view === 'login' && !mfaChallengeToken && (
         <div className="space-y-6">
           <div className="space-y-1.5">
-            {authMode === 'transition' && (
+            {resolvedAuthMode === 'transition' && (
               <div className="inline-block text-[11px] font-semibold uppercase tracking-[0.06em] text-[#9A3412] bg-[#FFF7ED] border border-[#FED7AA] px-2 py-0.5 rounded mb-1">
                 Transition Test Mode
               </div>

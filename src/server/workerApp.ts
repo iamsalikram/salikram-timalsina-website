@@ -233,21 +233,6 @@ async function hashVisitor(ip: string, ua: string): Promise<string> {
     .join('');
 }
 
-async function resolveWorkerAdminUser(request: Request, env: WorkerEnv, repo: CmsRepository): Promise<UserRecord | null> {
-  const jwt = request.headers.get('CF-Access-Jwt-Assertion');
-  const teamDomain = env.CF_ACCESS_TEAM_DOMAIN?.trim() || 'iamsalikram.cloudflareaccess.com';
-  const audience = env.CF_ACCESS_AUDIENCE?.trim() || '';
-  if (!jwt || !audience) return null;
-
-  const verified = await verifyCloudflareAccessJwt(jwt, { teamDomain, audience });
-  if (!verified) return null;
-
-  const user = await repo.getUserByEmail(verified.email);
-  if (!user || user.status !== 'active') return null;
-  const { passwordHash: _ignored, ...safeUser } = user;
-  return safeUser;
-}
-
 function checkPermissionForPath(user: UserRecord, method: string, pathname: string): boolean {
   if (user.role === 'owner') return true;
   if (pathname.startsWith('/api/admin/preferences') || pathname.startsWith('/api/admin/profile')) {
@@ -565,7 +550,12 @@ export async function handleWorkerRequest(
     }
 
     if (!user) {
-      if (pathname.startsWith('/api/admin') || pathname.startsWith('/api/auth/')) {
+      if (
+        pathname.startsWith('/api/admin') ||
+        pathname.startsWith('/api/auth/') ||
+        pathname === '/admin/preview' ||
+        pathname.startsWith('/admin/preview/')
+      ) {
         return jsonRes({ error: 'Authentication required' }, 401, noCacheHeaders);
       }
     }

@@ -43,6 +43,7 @@ import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './src/serv
 import { handlePhase3AdminRoute } from './src/server/phase3AdminHandlers';
 import { AdminAuthRepository } from './src/server/db/adminAuthRepo';
 import { handleAdminAuthRoute, resolveAuthContext } from './src/server/adminAuthHandlers';
+import { resolveAdminAuthMode } from './src/shared/adminAuth';
 import {
   handlePublicContactSubmission,
   handlePublicNewsletterSubscription,
@@ -122,26 +123,34 @@ function getClientIp(req: Request): string {
 }
 
 async function resolveAdminAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  // 1. Check Cloudflare Access JWT
-  const cfJwt = req.headers['cf-access-jwt-assertion'];
-  if (typeof cfJwt === 'string' && cfJwt.length > 0) {
-    const verified = await verifyCloudflareAccessJwt(cfJwt);
-    if (verified) {
-      const user = await repo.getUserByEmail(verified.email);
-      if (user && user.status === 'active') {
-        req.adminSession = {
-          userId: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          exp: Math.floor(Date.now() / 1000) + 3600,
-        };
-        return next();
+  const configuredMode = process.env.ADMIN_AUTH_MODE || 'native';
+  const modeRes = resolveAdminAuthMode(configuredMode);
+  if (modeRes.mode === 'invalid') {
+    return res.status(503).json({ error: 'Authentication mode configuration error. Access paused safely.' });
+  }
+
+  // 1. Check Cloudflare Access JWT ONLY in access/transition modes (never in native mode)
+  if (modeRes.mode === 'access' || modeRes.mode === 'transition') {
+    const cfJwt = req.headers['cf-access-jwt-assertion'];
+    if (typeof cfJwt === 'string' && cfJwt.length > 0) {
+      const verified = await verifyCloudflareAccessJwt(cfJwt);
+      if (verified) {
+        const user = await repo.getUserByEmail(verified.email);
+        if (user && user.status === 'active') {
+          req.adminSession = {
+            userId: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+          };
+          return next();
+        }
       }
     }
   }
 
-  // 2. Check Bearer token
+  // 2. Check Bearer token (for legacy/API clients when not using cookie)
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
@@ -166,7 +175,7 @@ async function resolveAdminAuth(req: AuthedRequest, res: Response, next: NextFun
       request: webReq,
       env: {
         ADMIN_OWNER_EMAIL: process.env.ADMIN_OWNER_EMAIL || (IS_PROD ? undefined : 'iamsalikram2057@gmail.com'),
-        ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'transition'),
+        ADMIN_AUTH_MODE: configuredMode,
         CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
         CF_ACCESS_AUDIENCE: process.env.CF_ACCESS_AUDIENCE,
         isProduction: IS_PROD,
@@ -846,7 +855,7 @@ async function startServer() {
         url: fullUrl,
         env: {
           ADMIN_OWNER_EMAIL: process.env.ADMIN_OWNER_EMAIL || (IS_PROD ? undefined : 'iamsalikram2057@gmail.com'),
-          ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'transition'),
+          ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || 'native',
           ADMIN_DOMAIN: process.env.ADMIN_DOMAIN,
           CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
           CF_ACCESS_AUDIENCE: process.env.CF_ACCESS_AUDIENCE,
@@ -959,7 +968,7 @@ async function startServer() {
           preferredLanguage: 'en',
         },
         security: {
-          authMode: process.env.ADMIN_AUTH_MODE || 'transition',
+          authMode: process.env.ADMIN_AUTH_MODE || 'native',
           authMethod: 'preview_demo',
           passwordSet: Boolean(creds?.passwordHash),
           passwordChangedAt: creds?.passwordChangedAt || null,
@@ -2223,6 +2232,11 @@ async function startServer() {
     res.json(result);
   });
 
+  // Require authentication on production admin preview routes
+  if (!ALLOW_PREVIEW_ADMIN) {
+    app.use('/admin/preview', resolveAdminAuth);
+  }
+
   // Catch unknown /api routes with 404 JSON
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });
@@ -2270,9 +2284,10 @@ async function startServer() {
       '/newsletter/unsubscribe',
     ]);
     if (staticRoutes.has(clean)) return { status: 200 };
-    if (clean === '/__preview/site' || clean.startsWith('/__preview/site/')) return { status: 200 };
-    if (clean === '/admin/preview/site' || clean.startsWith('/admin/preview/site/')) return { status: 200 };
-    if (clean === '/__preview/v2' || clean.startsWith('/__preview/v2/')) return { status: 200 };
+    if (ALLOW_PREVIEW_ADMIN && (clean === '/__preview/site' || clean.startsWith('/__preview/site/'))) return { status: 200 };
+    if (clean === '/admin/preview/site' || clean.startsWith('/admin/preview/site/')) return { status: 200, isAdminUi: true };
+    if (clean === '/admin/preview/v2' || clean.startsWith('/admin/preview/v2/')) return { status: 200, isAdminUi: true };
+    if (ALLOW_PREVIEW_ADMIN && (clean === '/__preview/v2' || clean.startsWith('/__preview/v2/'))) return { status: 200 };
 
     const segs = clean.slice(1).split('/');
     if (segs.length === 2 && segs[0] === 'literature') {

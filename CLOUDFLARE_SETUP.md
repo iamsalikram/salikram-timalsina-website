@@ -65,22 +65,27 @@ npx wrangler secret put CF_ACCESS_AUDIENCE
 ```
 Also set `TURNSTILE_SITE_KEY` in `wrangler.toml` under `[vars]`.
 
-### Safe 3-Phase Transition Plan
-1. **Stage 1 (`ADMIN_AUTH_MODE = "access"`, current live default)**:
+### Production Configuration (`ADMIN_AUTH_MODE = "native"`)
+1. **Stage 1 (`ADMIN_AUTH_MODE = "access"`, Rollback Option)**:
    - Cloudflare Zero Trust protects `admin.salikramtimalsina.com.np`.
    - Apply D1 migration `migrations/0009_single_owner_auth.sql`:
      ```bash
      npx wrangler d1 migrations apply salikram-cms-db --remote
      ```
-   - Deploy Worker & static assets. Verify console loads normally via Cloudflare Access.
-2. **Stage 2 (`ADMIN_AUTH_MODE = "transition"`)**:
-   - Update `ADMIN_AUTH_MODE = "transition"` in `wrangler.toml` and deploy.
-   - Open `https://admin.salikramtimalsina.com.np` (signed in via Cloudflare Access), navigate to **My Account → Security**, complete one-time **Initial Password Setup** (15+ characters), enroll authenticator MFA + save 8 recovery codes.
-   - Test native login directly via `https://admin.salikramtimalsina.com.np?authTest=native` (password + MFA + password reset email via `website@salikramtimalsina.com.np`).
-3. **Stage 3 (`ADMIN_AUTH_MODE = "native"`)**:
-   - Confirm native password login and MFA both succeed cleanly.
-   - Update `ADMIN_AUTH_MODE = "native"` in `wrangler.toml`, deploy Worker, and remove the Cloudflare Access policy covering `admin.salikramtimalsina.com.np` in Zero Trust Dashboard.
-- **Instant Rollback**: Re-enable the Cloudflare Access policy and redeploy with `ADMIN_AUTH_MODE = "access"`.
+2. **Stage 2 (`ADMIN_AUTH_MODE = "transition"`, Completed)**:
+   - Established the initial 15+ character owner password, authenticator MFA, and 8 recovery codes, and verified `?authTest=native`.
+3. **Stage 3 (`ADMIN_AUTH_MODE = "native"`, Active Production Configuration)**:
+   - `wrangler.toml` sets `ADMIN_AUTH_MODE = "native"`.
+   - Opening `https://admin.salikramtimalsina.com.np` renders the custom ST email/password + authenticator MFA sign-in directly whenever there is no valid native session (`__Host-st_admin_session`).
+   - Cloudflare Access identity alone never grants administrative access in `native` mode.
+   - Any Cloudflare Zero Trust Access application policy for `admin.salikramtimalsina.com.np` is managed independently by the owner in Cloudflare Zero Trust Dashboard.
+
+### Documented Rollback to Cloudflare Access
+If you ever need to roll back to Cloudflare Access authentication without modifying passwords, MFA, recovery codes, or database records:
+1. Ensure the Cloudflare Zero Trust Access application protecting `admin.salikramtimalsina.com.np` is enabled and scoped to `iamsalikram2057@gmail.com`.
+2. In `wrangler.toml` under `[vars]`, change `ADMIN_AUTH_MODE = "native"` to `ADMIN_AUTH_MODE = "access"` (or `"transition"` to allow both Access and native sessions).
+3. Run `npm run build && npx wrangler deploy`.
+4. All existing passwords, TOTP MFA secrets, recovery codes, and CMS records remain preserved in D1.
 
 ---
 

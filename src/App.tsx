@@ -121,7 +121,14 @@ function AppRoutes() {
           setPublicData(d);
           setLoadError(null);
         })
-        .catch((e) => setLoadError((e as Error).message));
+        .catch((e) => {
+          const status = (e as Error & { status?: number }).status;
+          if (status === 401 || status === 403) {
+            navigate('/', { replace: true });
+            return;
+          }
+          setLoadError((e as Error).message);
+        });
     }
     return fetchPublicBootstrap(previewHomeDraft)
       .then((d) => {

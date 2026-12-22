@@ -7,10 +7,10 @@
 - **Single-Owner Identity Lock (`src/server/adminAuthHandlers.ts`, `src/server/db/adminAuthRepo.ts`)**:
   - Locked strictly to `ADMIN_OWNER_EMAIL` (`iamsalikram2057@gmail.com`) matching the sole active `owner` record in D1 `users`. If zero active owners, multiple active owners, or an email mismatch exists, authentication fails closed.
   - Public registration, invite flows, and creating/deleting/mutating additional admin users are permanently blocked (`403` / `404`).
-- **Staged Authentication Modes (`ADMIN_AUTH_MODE`)**:
-  - `access` (default fallback if unset): Verifies `CF-Access-Jwt-Assertion` RS256 signatures via WebCrypto against Cloudflare Access JWKS (`CF_ACCESS_AUDIENCE`).
-  - `transition`: Accepts Cloudflare Access or verified native owner password session + supports non-destructive `?authTest=native` verification and one-time initial password setup.
-  - `native`: Rejects Cloudflare Access headers alone; requires an HttpOnly, Secure, `SameSite=Lax` `__Host-st_admin_session` token stored SHA-256 hashed in D1 `admin_sessions`.
+- **Authentication Modes (`ADMIN_AUTH_MODE`)**:
+  - `native` (active production configuration in `wrangler.toml`): Rejects Cloudflare Access headers alone; requires an HttpOnly, Secure, `SameSite=Lax` `__Host-st_admin_session` token stored SHA-256 hashed in D1 `admin_sessions`.
+  - `transition`: Accepts Cloudflare Access or verified native owner password session + supports non-destructive `?authTest=native` verification.
+  - `access` (rollback mode / fallback if unset): Verifies `CF-Access-Jwt-Assertion` RS256 signatures via WebCrypto against Cloudflare Access JWKS (`CF_ACCESS_AUDIENCE`).
   - Any unrecognized mode fails closed with HTTP `503`.
 - **Credential & MFA Hardening (`src/shared/adminAuth.ts`)**:
   - Passwords require a minimum of 15 characters and are hashed with WebCrypto PBKDF2-SHA-256 (`100_000` iterations, 16-byte random salt) combined with a server-side HMAC-SHA-256 `AUTH_PASSWORD_PEPPER`.
