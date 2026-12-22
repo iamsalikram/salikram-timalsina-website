@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import { findGroupForModule } from '../../shared/cmsNav';
 import { getDefaultAdminUiPreferences } from '../../shared/templateDefaults';
@@ -140,6 +140,8 @@ export function AdminContainer({
 
   const activeModule = resolvedRoute.module;
   const activeTab = query.get('tab') || resolvedRoute.defaultTab || '';
+  const activeModuleRef = useRef<AdminModuleKey>(activeModule);
+  activeModuleRef.current = activeModule;
 
   useEffect(() => {
     const targetGroup = findGroupForModule(activeModule);
@@ -260,7 +262,14 @@ export function AdminContainer({
       setPartialLoadWarnings(warnings);
 
       if (prefsRes.status === 'fulfilled' && prefsRes.value) {
-        setPreferences({ ...getDefaultAdminUiPreferences(), ...prefsRes.value });
+        const merged = { ...getDefaultAdminUiPreferences(), ...prefsRes.value };
+        const targetGroup = findGroupForModule(activeModuleRef.current);
+        const expandedGroups = merged.keepMultipleGroupsOpen
+          ? (merged.expandedGroups.includes(targetGroup)
+              ? merged.expandedGroups
+              : [...merged.expandedGroups, targetGroup])
+          : [targetGroup];
+        setPreferences({ ...merged, expandedGroups });
       }
 
       setOverview(ovRes.value);
@@ -471,13 +480,13 @@ export function AdminContainer({
   if (isAdminHost && authStatusLoading) {
     return (
       <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 text-center space-y-4">
+        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 text-center space-y-3.5">
           <div className="flex justify-center">
-            <STLogoMark size={52} />
+            <STLogoMark size={40} />
           </div>
           <div className="space-y-1">
-            <h1 className="font-display font-bold text-lg">Verifying Session...</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-300">
+            <h1 className="text-[18px] font-semibold">Verifying Session...</h1>
+            <p className="text-[13px] text-[#59636E] dark:text-slate-300">
               Validating Cloudflare Access credentials and administrator authorization.
             </p>
           </div>
@@ -491,13 +500,13 @@ export function AdminContainer({
     if (isAdminHost) {
       return (
         <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-          <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 space-y-5">
+          <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 space-y-4">
             <div className="text-center space-y-1.5">
               <div className="flex justify-center">
-                <STLogoMark size={52} />
+                <STLogoMark size={40} />
               </div>
-              <h1 className="font-display font-extrabold text-xl">Cloudflare Access Session Required</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-300">
+              <h1 className="text-[20px] font-semibold">Cloudflare Access Session Required</h1>
+              <p className="text-[13px] text-[#59636E] dark:text-slate-300">
                 {authStatusError ||
                   'Your Cloudflare Access session could not be verified or has expired. Please re-authenticate to access the Administration Console.'}
               </p>
@@ -553,13 +562,13 @@ export function AdminContainer({
     const needsBootstrap = authStatus?.needsBootstrap;
     return (
       <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#0F172A] dark:text-white rounded-2xl border border-[#E2E8F0] dark:border-[#123661] shadow-2xl p-6 space-y-5">
+        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 space-y-4">
           <div className="text-center space-y-1.5">
             <div className="flex justify-center">
-              <STLogoMark size={52} />
+              <STLogoMark size={40} />
             </div>
-            <h1 className="font-display font-extrabold text-xl">Administration Console</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-300">
+            <h1 className="text-[20px] font-semibold">Administration Console</h1>
+            <p className="text-[13px] text-[#59636E] dark:text-slate-300">
               {needsBootstrap
                 ? 'First-run setup: create your owner administrator password to unlock CMS controls.'
                 : 'Sign in with your administrator credentials or Cloudflare Access identity.'}
@@ -696,31 +705,31 @@ export function AdminContainer({
       userRole={authStatus?.user?.role || 'Owner'}
     >
       {toast && (
-        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#15803D] text-[15px] font-semibold flex items-center justify-between gap-3">
+        <div className="px-3.5 py-2.5 rounded-lg bg-[#DAFBE1]/70 border border-[#ACEEBB] text-[#1A7F37] text-[14px] font-medium flex items-center justify-between gap-3">
           <span>{toast}</span>
-          <button type="button" onClick={() => setToast(null)} className="text-[14px] underline shrink-0">
+          <button type="button" onClick={() => setToast(null)} className="text-[13px] underline shrink-0">
             Dismiss
           </button>
         </div>
       )}
 
       {adminError && !overview ? (
-        <div className="max-w-xl mx-auto my-12 p-6 bg-white dark:bg-[#041F3E] rounded-xl border border-red-200 dark:border-red-900/50 shadow-sm space-y-4">
+        <div className="max-w-xl mx-auto my-8 p-5 bg-white dark:bg-[#041F3E] rounded-xl border border-red-200 dark:border-red-900/50 shadow-sm space-y-3.5">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-red-100 dark:bg-red-950/60 text-red-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-red-100 dark:bg-red-950/60 text-red-600 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
             </div>
             <div className="space-y-1 flex-1">
-              <h2 className="font-display font-bold text-base text-red-900 dark:text-red-200">
+              <h2 className="text-[16px] font-semibold text-red-900 dark:text-red-200">
                 {adminError.status === 401 || adminError.status === 403
                   ? 'Administrative Authorization Required'
                   : 'Unable to Load Administration Workspace'}
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-[13px] text-[#59636E] dark:text-slate-300">
                 {adminError.message}
               </p>
               {adminError.endpoint && (
-                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                <div className="text-[12px] font-mono text-[#59636E] dark:text-slate-400">
                   Endpoint: <span className="text-[#155EEF]">{adminError.endpoint}</span>
                   {adminError.status && <span> (HTTP {adminError.status})</span>}
                 </div>
@@ -982,14 +991,14 @@ export function AdminContainer({
 
       {authSitePreview && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">
-          <div className="bg-[#081B32] text-white px-5 py-3 flex items-center justify-between text-[15px] border-b border-white/15">
-            <span className="font-semibold">
+          <div className="bg-[#081B32] text-white px-4 py-2 flex items-center justify-between text-[14px] border-b border-white/15">
+            <span className="font-medium">
               Draft Website Preview — Salikram Timalsina — Digital Space
             </span>
             <button
               type="button"
               onClick={() => setAuthSitePreview(false)}
-              className="h-10 px-4 rounded-xl bg-[#FF7000] hover:bg-[#DE5800] text-white font-semibold"
+              className="h-8 px-3 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-[13px] font-medium"
             >
               Close Preview
             </button>

@@ -51,7 +51,7 @@ const INPUT_CLS = CMS_INPUT_CLS;
 const BTN_PRIMARY = CMS_BTN_PRIMARY;
 const BTN_SECONDARY = CMS_BTN_SECONDARY;
 const CARD_CLS =
-  'rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] p-5 sm:p-6 shadow-sm';
+  'rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1E3552] p-4';
 
 type V2Api = ReturnType<typeof createV2AdminClient>;
 type FlashFn = (kind: 'ok' | 'err', text: string) => void;
@@ -205,8 +205,8 @@ function MediaUrlUploadField({
           aria-modal="true"
           aria-label={`Choose ${label} from Media Library`}
         >
-          <div className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E5E7EB] dark:border-[#1C3554] flex items-center justify-between gap-3">
+          <div className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-xl bg-white dark:bg-[#0D223B] border border-[#D1D9E0] dark:border-[#1C3554] shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#D1D9E0] dark:border-[#1C3554] flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Select from Media Library</h3>
                 <p className="text-[11px] text-[#64748B] dark:text-slate-400">Replacing: {label}</p>
@@ -302,7 +302,7 @@ function SectionBanner({
           <Icon className="w-5 h-5" />
         </div>
         <div className="min-w-0">
-          <h1 className="font-v2-serif font-bold text-lg sm:text-xl text-[#0B1930] dark:text-white truncate">{title}</h1>
+          <h1 className="text-[24px] leading-[1.25] font-semibold tracking-[-0.015em] text-[#1F2328] dark:text-white truncate">{title}</h1>
           <p className="text-xs text-[#64748B] dark:text-slate-400">{subtitle}</p>
         </div>
       </div>
@@ -471,11 +471,11 @@ function WelcomeClockPanel({
         ]}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <div className="xl:col-span-7 space-y-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-7 space-y-4">
           {tab === 'content' && (
-            <div className={`${CARD_CLS} space-y-4`}>
-              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Welcome Text &amp; Greeting</h2>
+            <div className={`${CARD_CLS} space-y-3.5`}>
+              <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Welcome Text &amp; Greeting</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>Eyebrow (English)</span>
@@ -524,8 +524,8 @@ function WelcomeClockPanel({
           )}
 
           {tab === 'images' && (
-            <div className={`${CARD_CLS} space-y-6`}>
-              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Welcome Cover Images</h2>
+            <div className={`${CARD_CLS} space-y-4`}>
+              <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Welcome Cover Images</h2>
               <VisualImageField
                 label="Desktop Background Image"
                 whereUsed="Full-screen backdrop behind Welcome Page text"
@@ -602,8 +602,8 @@ function WelcomeClockPanel({
           )}
 
           {tab === 'appearance' && (
-            <div className={`${CARD_CLS} space-y-5`}>
-              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Layout &amp; Visual Style</h2>
+            <div className={`${CARD_CLS} space-y-4`}>
+              <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Layout &amp; Visual Style</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>Text Position</span>
@@ -649,12 +649,12 @@ function WelcomeClockPanel({
                     ['showLanguageSelector', 'Show Language Selector'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
+                  <label key={k} className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
                     <input
                       type="checkbox"
                       checked={k === 'showLanguageSelector' ? cfg.welcome.showLanguageSelector !== false : Boolean(cfg.welcome[k])}
                       onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })}
-                      className="w-5 h-5 accent-[#FF7000]"
+                      className="w-4 h-4 accent-[#FF7000]"
                     />
                     <span>{lbl}</span>
                   </label>
@@ -664,8 +664,8 @@ function WelcomeClockPanel({
           )}
 
           {tab === 'information' && (
-            <div className={`${CARD_CLS} space-y-5`}>
-              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Clock, Nepali Date &amp; Weather</h2>
+            <div className={`${CARD_CLS} space-y-4`}>
+              <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Clock, Nepali Date &amp; Weather</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>Timezone Mode</span>
@@ -705,13 +705,13 @@ function WelcomeClockPanel({
                     ['showWeather', 'Show Weather Widget'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-                    <input type="checkbox" checked={cfg.welcome[k]} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                  <label key={k} className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+                    <input type="checkbox" checked={cfg.welcome[k]} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
                     <span>{lbl}</span>
                   </label>
                 ))}
-                <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-                  <input type="checkbox" checked={cfg.clockWeather.weatherEnabled} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherEnabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                <label className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+                  <input type="checkbox" checked={cfg.clockWeather.weatherEnabled} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherEnabled: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
                   <span>Enable Live Weather Feed</span>
                 </label>
               </div>
@@ -719,14 +719,14 @@ function WelcomeClockPanel({
           )}
 
           {tab === 'animation' && (
-            <div className={`${CARD_CLS} space-y-5`}>
-              <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Entrance Animation</h2>
+            <div className={`${CARD_CLS} space-y-4`}>
+              <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Entrance Animation</h2>
               <p className={CMS_HELPER_CLS}>Control how the Welcome Page smoothly transitions into the Homepage.</p>
-              <label className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
-                <span className="text-[16px] font-semibold">Enable Entrance Animation</span>
-                <input type="checkbox" checked={cfg.welcome.animationEnabled !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationEnabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+              <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
+                <span className="text-[14px] font-medium">Enable Entrance Animation</span>
+                <input type="checkbox" checked={cfg.welcome.animationEnabled !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationEnabled: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>Animation Style</span>
                   <select className={INPUT_CLS} value={cfg.welcome.animationStyle || 'cinematic'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationStyle: e.target.value as 'cinematic' | 'fade' | 'slide' | 'instant' } })}>
@@ -738,10 +738,10 @@ function WelcomeClockPanel({
                 </label>
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>Transition Speed ({cfg.welcome.transitionDurationMs ?? 900} ms)</span>
-                  <input type="range" min={200} max={2000} step={50} value={cfg.welcome.transitionDurationMs ?? 900} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, transitionDurationMs: Number(e.target.value) } })} className="w-full accent-[#FF7000] mt-3" />
+                  <input type="range" min={200} max={2000} step={50} value={cfg.welcome.transitionDurationMs ?? 900} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, transitionDurationMs: Number(e.target.value) } })} className="w-full accent-[#FF7000] mt-2" />
                 </label>
               </div>
-              <div className="flex flex-wrap gap-5 pt-2">
+              <div className="flex flex-wrap gap-4 pt-1">
                 {(
                   [
                     ['backgroundZoom', 'Subtle Background Zoom'],
@@ -749,8 +749,8 @@ function WelcomeClockPanel({
                     ['homeReveal', 'Smooth Homepage Reveal'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-                    <input type="checkbox" checked={cfg.welcome[k] !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                  <label key={k} className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+                    <input type="checkbox" checked={cfg.welcome[k] !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
                     <span>{lbl}</span>
                   </label>
                 ))}
@@ -759,12 +759,12 @@ function WelcomeClockPanel({
           )}
 
           {tab === 'behaviour' && (
-            <div className="space-y-5">
-              <div className={`${CARD_CLS} space-y-4`}>
-                <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Visitor Behaviour</h2>
-                <label className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
-                  <span className="text-[16px] font-semibold">Enable Welcome Page</span>
-                  <input type="checkbox" checked={cfg.welcome.enabled} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, enabled: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+            <div className="space-y-4">
+              <div className={`${CARD_CLS} space-y-3.5`}>
+                <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Visitor Behaviour</h2>
+                <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
+                  <span className="text-[14px] font-medium">Enable Welcome Page</span>
+                  <input type="checkbox" checked={cfg.welcome.enabled} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, enabled: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
                 </label>
                 <label className="block">
                   <span className={CMS_LABEL_CLS}>When to show Welcome Page</span>
@@ -774,23 +774,23 @@ function WelcomeClockPanel({
                     <option value="disabled">Never automatically (accessible at /welcome)</option>
                   </select>
                 </label>
-                <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-                  <input type="checkbox" checked={cfg.welcome.showSkipOption} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, showSkipOption: e.target.checked } })} className="w-5 h-5 accent-[#FF7000]" />
+                <label className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+                  <input type="checkbox" checked={cfg.welcome.showSkipOption} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, showSkipOption: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
                   <span>Show &ldquo;Skip welcome&rdquo; option</span>
                 </label>
               </div>
 
-              <div className={`${CARD_CLS} space-y-3`}>
-                <h3 className="text-[18px] font-bold text-[#101828] dark:text-white">Homepage Section Order &amp; Visibility</h3>
-                <div className="space-y-2">
+              <div className={`${CARD_CLS} space-y-2.5`}>
+                <h3 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">Homepage Section Order &amp; Visibility</h3>
+                <div className="space-y-1.5">
                   {[...cfg.homeSections].sort((a, b) => a.order - b.order).map((sec, idx) => (
-                    <div key={sec.id} className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] bg-[#F9FAFB] dark:bg-[#081B32]">
-                      <span className="text-[15px] font-semibold text-[#101828] dark:text-white">
+                    <div key={sec.id} className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] bg-[#F9FAFB] dark:bg-[#081B32]">
+                      <span className="text-[14px] font-medium text-[#1F2328] dark:text-white">
                         {idx + 1}. {sec.label}
                       </span>
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => moveSection(idx, -1)} className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000]" aria-label="Move up"><ArrowUp className="w-4 h-4" /></button>
-                        <button type="button" onClick={() => moveSection(idx, 1)} className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000]" aria-label="Move down"><ArrowDown className="w-4 h-4" /></button>
+                      <div className="flex items-center gap-1.5">
+                        <button type="button" onClick={() => moveSection(idx, -1)} className="w-7 h-7 rounded-md border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000] cursor-pointer" aria-label="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => moveSection(idx, 1)} className="w-7 h-7 rounded-md border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center hover:border-[#FF7000] cursor-pointer" aria-label="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
                         <input
                           type="checkbox"
                           checked={sec.visible}
@@ -798,7 +798,7 @@ function WelcomeClockPanel({
                             const next = cfg.homeSections.map((s) => (s.id === sec.id ? { ...s, visible: e.target.checked } : s));
                             setCfg({ ...cfg, homeSections: next });
                           }}
-                          className="w-5 h-5 accent-[#FF7000]"
+                          className="w-4 h-4 accent-[#FF7000]"
                         />
                       </div>
                     </div>
@@ -810,13 +810,13 @@ function WelcomeClockPanel({
         </div>
 
         {/* Live Welcome Cover Preview */}
-        <div className="xl:col-span-5 space-y-5 xl:sticky xl:top-24">
-          <div className={`${CARD_CLS} space-y-3`}>
+        <div className="xl:col-span-5 space-y-4 xl:sticky xl:top-16">
+          <div className={`${CARD_CLS} space-y-2.5`}>
             <div className="flex items-center justify-between">
-              <h3 className="text-[17px] font-bold text-[#101828] dark:text-white">Live Welcome Preview</h3>
-              <span className="text-[14px] text-[#475467] dark:text-slate-400">Updates as you edit</span>
+              <h3 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">Live Welcome Preview</h3>
+              <span className="text-[12px] text-[#59636E] dark:text-slate-400">Updates as you edit</span>
             </div>
-            <div className="relative rounded-2xl overflow-hidden bg-[#081B32] text-white min-h-[360px] flex items-center p-6">
+            <div className="relative rounded-xl overflow-hidden bg-[#081B32] text-white min-h-[300px] flex items-center p-5">
               {cfg.welcome.backgroundImage && (
                 <img src={cfg.welcome.backgroundImage} alt="Welcome background" className="absolute inset-0 w-full h-full object-cover" />
               )}
@@ -826,26 +826,26 @@ function WelcomeClockPanel({
               />
               <div className="relative z-10 w-full flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div
-                  className={`space-y-2.5 flex-1 ${
+                  className={`space-y-2 flex-1 ${
                     cfg.welcome.textPosition === 'center' ? 'text-center' : cfg.welcome.textPosition === 'right' ? 'text-right' : 'text-left'
                   }`}
                   style={{ color: cfg.welcome.textColor || '#FFFFFF' }}
                 >
-                  {cfg.welcome.logoImage && <img src={cfg.welcome.logoImage} alt="Welcome logo" className="h-8 object-contain mb-2" />}
-                  <p className="text-[14px] uppercase tracking-[0.14em] opacity-85 font-semibold">{cfg.welcome.eyebrow}</p>
-                  <h4 className={`font-v2-serif font-bold leading-tight ${cfg.welcome.textSize === 'large' ? 'text-[30px]' : 'text-[24px]'}`}>
+                  {cfg.welcome.logoImage && <img src={cfg.welcome.logoImage} alt="Welcome logo" className="h-7 object-contain mb-1.5" />}
+                  <p className="text-[12px] uppercase tracking-[0.14em] opacity-85 font-medium">{cfg.welcome.eyebrow}</p>
+                  <h4 className={`font-v2-serif font-bold leading-tight ${cfg.welcome.textSize === 'large' ? 'text-[26px]' : 'text-[22px]'}`}>
                     {cfg.welcome.headline}
                   </h4>
-                  <p className="text-[14px] opacity-90 line-clamp-3">{cfg.welcome.subtitle}</p>
-                  {cfg.welcome.quotation && <p className="text-[14px] italic opacity-80">“{cfg.welcome.quotation}”</p>}
-                  <div className="pt-2">
+                  <p className="text-[13px] opacity-90 line-clamp-3">{cfg.welcome.subtitle}</p>
+                  {cfg.welcome.quotation && <p className="text-[12px] italic opacity-80">“{cfg.welcome.quotation}”</p>}
+                  <div className="pt-1.5">
                     <span
-                      className={`inline-block px-5 py-2.5 text-[14px] font-semibold ${
+                      className={`inline-block px-4 py-2 text-[13px] font-medium ${
                         cfg.welcome.buttonStyle === 'outline'
-                          ? 'border-2 border-[#FF7000] rounded-xl'
+                          ? 'border-2 border-[#FF7000] rounded-lg'
                           : cfg.welcome.buttonStyle === 'pill'
                             ? 'bg-[#FF7000] rounded-full'
-                            : 'bg-[#FF7000] rounded-xl'
+                            : 'bg-[#FF7000] rounded-lg'
                       }`}
                     >
                       {cfg.welcome.ctaLabel || 'Enter Website'}
@@ -853,25 +853,25 @@ function WelcomeClockPanel({
                   </div>
                 </div>
                 {cfg.welcome.portraitImage && (
-                  <img src={cfg.welcome.portraitImage} alt="Portrait" className="w-24 h-32 rounded-xl object-cover border border-white/30 shadow-lg shrink-0" />
+                  <img src={cfg.welcome.portraitImage} alt="Portrait" className="w-20 h-28 rounded-lg object-cover border border-white/30 shadow-lg shrink-0" />
                 )}
               </div>
             </div>
           </div>
 
           <div className={CARD_CLS}>
-            <h3 className="text-[17px] font-bold text-[#101828] dark:text-white mb-2">Recent Revisions</h3>
+            <h3 className="text-[16px] font-semibold text-[#1F2328] dark:text-white mb-2">Recent Revisions</h3>
             {revisions.length === 0 ? (
-              <p className="text-[14px] text-[#475467] dark:text-slate-400">No configuration changes recorded yet.</p>
+              <p className="text-[13px] text-[#59636E] dark:text-slate-400">No configuration changes recorded yet.</p>
             ) : (
-              <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552] text-[14px]">
+              <div className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552] text-[13px]">
                 {revisions.slice(0, 6).map((r) => (
-                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div key={r.id} className="py-2 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="font-bold uppercase text-[#FF7000] mr-2">{r.action}</span>
-                      <span className="text-[#101828] dark:text-white truncate">{r.note || 'Updated configuration'}</span>
+                      <span className="font-semibold uppercase text-[12px] text-[#FF7000] mr-1.5">{r.action}</span>
+                      <span className="text-[#1F2328] dark:text-white truncate">{r.note || 'Updated configuration'}</span>
                     </div>
-                    <span className="text-[#475467] dark:text-slate-400 tabular-nums shrink-0">{r.createdAt.slice(0, 10)}</span>
+                    <span className="text-[12px] text-[#59636E] dark:text-slate-400 tabular-nums shrink-0">{r.createdAt.slice(0, 10)}</span>
                   </div>
                 ))}
               </div>
@@ -962,8 +962,8 @@ function SiteIdentityPanel({
       />
 
       {tab === 'basic' && (
-        <div className={`${CARD_CLS} space-y-5`}>
-          <h2 className="text-[20px] font-bold text-[#101828] dark:text-white">Basic Website Information</h2>
+        <div className={`${CARD_CLS} space-y-4`}>
+          <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Basic Website Information</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="block">
               <span className={CMS_LABEL_CLS}>Website Display Name</span>
@@ -1013,13 +1013,13 @@ function SiteIdentityPanel({
               </select>
             </label>
           </div>
-          <div className="flex flex-wrap gap-6 pt-2">
-            <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-              <input type="checkbox" checked={cfg.enableNepaliNumerals} onChange={(e) => setCfg({ ...cfg, enableNepaliNumerals: e.target.checked })} className="w-5 h-5 accent-[#FF7000]" />
+          <div className="flex flex-wrap gap-5 pt-1">
+            <label className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+              <input type="checkbox" checked={cfg.enableNepaliNumerals} onChange={(e) => setCfg({ ...cfg, enableNepaliNumerals: e.target.checked })} className="w-4 h-4 accent-[#FF7000]" />
               <span>Use Nepali numerals in नेपाली mode</span>
             </label>
-            <label className="inline-flex items-center gap-2.5 text-[15px] font-medium cursor-pointer">
-              <input type="checkbox" checked={cfg.enableDarkModeToggle} onChange={(e) => setCfg({ ...cfg, enableDarkModeToggle: e.target.checked })} className="w-5 h-5 accent-[#FF7000]" />
+            <label className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
+              <input type="checkbox" checked={cfg.enableDarkModeToggle} onChange={(e) => setCfg({ ...cfg, enableDarkModeToggle: e.target.checked })} className="w-4 h-4 accent-[#FF7000]" />
               <span>Allow visitors to toggle Light/Dark Mode</span>
             </label>
           </div>
@@ -1027,7 +1027,7 @@ function SiteIdentityPanel({
       )}
 
       {tab === 'logos' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {[
             { key: 'primaryLogoUrl' as const, label: 'Primary Logo', whereUsed: 'Main brand logo used across the website where no specific variant is set.', surface: 'checker' as const, dim: '520 × 140 px' },
             { key: 'logoLightUrl' as const, label: 'Light Header Logo', whereUsed: 'Displayed on light backgrounds such as the main white header.', surface: 'light' as const, dim: '520 × 140 px' },
@@ -1057,7 +1057,7 @@ function SiteIdentityPanel({
       )}
 
       {tab === 'personal' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {[
             { key: 'homepagePortrait' as const, label: 'Homepage Portrait', whereUsed: 'Main portrait shown inside the Homepage hero section.', dim: '900 × 1100 px', ratio: '4:5', surface: 'light' as const },
             { key: 'authorAvatar' as const, label: 'Author Profile Photo', whereUsed: 'Shown on article cards, author bio box, and comments.', dim: '400 × 400 px', ratio: '1:1', surface: 'light' as const },
@@ -1102,7 +1102,7 @@ function SiteIdentityPanel({
       )}
 
       {tab === 'icons' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {[
             { key: 'faviconUrl' as const, label: 'Favicon', whereUsed: 'Tiny icon shown in browser tabs and bookmarks.', dim: '64 × 64 px', accept: 'image/*,.svg,.ico' },
             { key: 'browserIconUrl' as const, label: 'Browser Icon (High-Res)', whereUsed: 'Sharp square icon for modern desktop browsers.', dim: '192 × 192 px', accept: 'image/png,image/svg+xml,image/webp' },
@@ -1146,8 +1146,8 @@ function SiteIdentityPanel({
             />
           </div>
           <div className={CARD_CLS}>
-            <h3 className="text-[18px] font-bold text-[#101828] dark:text-white mb-4">Page Header Banners</h3>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <h3 className="text-[16px] font-semibold text-[#1F2328] dark:text-white mb-3">Page Header Banners</h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {(
                 [
                   ['literatureBanner', 'Nepali Literature Banner'],
@@ -1264,7 +1264,7 @@ function AboutManagerPanel({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className={`${CARD_CLS} space-y-3`}>
-          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Biography & CV</h2>
+          <h2 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">Biography & CV</h2>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <label className="space-y-1">
               <span className="font-semibold">Eyebrow</span>
@@ -1313,7 +1313,7 @@ function AboutManagerPanel({
         </div>
 
         <div className={`${CARD_CLS} space-y-3`}>
-          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">About Page Photography</h2>
+          <h2 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">About Page Photography</h2>
           <MediaUrlUploadField
             label="Hero Banner Image"
             value={cfg.about.bannerImage}
@@ -1359,7 +1359,7 @@ function AboutManagerPanel({
 
       <div className={`${CARD_CLS} space-y-3`}>
         <div className="flex items-center justify-between">
-          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">My Journey Timeline</h2>
+          <h2 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">My Journey Timeline</h2>
           <button type="button" onClick={addMilestone} className={BTN_SECONDARY}>
             <Plus className="w-3.5 h-3.5" /> Add Milestone
           </button>

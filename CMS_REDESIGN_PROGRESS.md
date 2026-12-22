@@ -59,17 +59,16 @@
 
 ## 5. Verification Results
 
-- [x] **Production build (`compile_applet`):** Passed (re-run after final Round 2 edits).
-- [x] **TypeScript & lint (`lint_applet` / `tsc --noEmit`):** Passed with **0 errors** (re-run after final Round 2 edits).
-- [x] **Unit tests (`npx --yes tsx --test tests/unit/*.test.ts`):** **93/93 passed, 0 failed** (85 existing + 8 new tests in `tests/unit/cms_v110.test.ts`). *(Executed before the Round 2 UI-only JSX/CSS tweaks.)*
+- [x] **Production build (`compile_applet`):** Passed (re-run after final edits).
+- [x] **TypeScript & lint (`lint_applet` / `tsc --noEmit`):** Passed with **0 errors** (re-run after final edits).
+- [x] **Unit tests (`npx --yes tsx --test tests/unit/*.test.ts`):** **93/93 passed, 0 failed** (85 existing + 8 new tests in `tests/unit/cms_v110.test.ts`).
 - [x] **Integration verification (`node tests/verify-app.mjs`):** All checks passed (20 public routes HTTP 200, 404 checks, unauthenticated 401 checks, legacy `/api/public/version` 404, document downloads, contact/newsletter/article/media/maintenance/backup checks, and production hygiene).
 - [x] **Cloudflare Worker dry-run (`npx --yes wrangler deploy --dry-run`):** Succeeded (`705.73 KiB / gzip: 145.26 KiB`), all D1/R2/email/env bindings intact.
-- [x] **Desktop browser inspection (`1440×900`, headless Chromium):** Verified Dashboard, Website Designer 14-page grid, Visual Page Editor (Welcome Page), Site Identity (6 tabs), Welcome Page Manager (6 tabs + live preview), and public `/welcome`. Round 2 confirmed single-item sidebar highlighting, clean breadcrumbs, legible `Search CMS...`, aligned 4-column card action rows, and **0 console errors / 0 warnings**.
+- [x] **Desktop browser inspection (`1440×900`, headless Chromium):** Verified Dashboard, Website Designer 14-page grid, Visual Page Editor (Welcome Page), Site Identity (6 tabs), Welcome Page Manager (6 tabs + live preview), and public `/welcome`. Also verified cold-load deep link `/__preview/admin/website-designer` expands **only** `Website Designer` (`Dashboard: false`, `Website Designer: true`), with single-item highlighting, clean breadcrumbs, legible `Search CMS...`, aligned 4-column card action rows, and **0 console errors / 0 warnings**.
 - [x] **Mobile browser inspection (`360px`, `390px`, `412px`, `430px`):** Confirmed zero horizontal overflow (`overflow: false`) across all 4 tested widths.
 
 ## 6. Known Minor Limitations & External Boundaries
 
-- **Cold-load deep-link accordion race:** When opening a non-Dashboard admin URL directly via a full browser reload (e.g., `/__preview/admin/website-designer`), `fetchAdminPreferences()` in `src/client/pages/AdminContainer.tsx` resolves asynchronously after mount and can restore the saved `expandedGroups` (`['dashboard']`) even though the active item highlights correctly. Navigating via the sidebar works as expected.
 - **Secondary legacy admin sub-modules:** Tabs in `AdminModules.tsx` beyond Media Library, plus `AdsManagerPage`, `TemplateEditorPage`, `MessagesEmailPage`, `NewsletterCenterPage`, `HomeManagerPage`, `MaintenanceCenterPage`, and `SecurityActivityProfileModules`, inherit the v1.1.0 14px minimum typography floor, `46px` input sizing, and `15px` table styling through scoped `.cms-admin` CSS rather than full JSX layout rewrites.
 - **Remote production services not mutated:** Remote D1 migration execution, live Cloudflare Worker deployment, Cloudflare Access secrets, and live Resend email dispatch were intentionally not triggered from this development environment.
-- **Dev-mode preload warnings:** On initial cold load in Vite dev mode, unused-preload browser hints (`himalayan_sunset.jpg`, `about_portrait.png`) may appear on `/__preview/admin`; Round 2 fresh-page inspections recorded 0 console errors and 0 warnings.
+- **Dev-mode preload warnings:** On initial cold load in Vite dev mode, unused-preload browser hints (`himalayan_sunset.jpg`, `about_portrait.png`) may appear on `/__preview/admin`; fresh-page inspections on `/__preview/admin/website-designer` recorded 0 console errors and 0 warnings.

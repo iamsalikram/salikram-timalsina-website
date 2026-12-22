@@ -153,37 +153,37 @@ export function HelpCenterPage({
   }, [query]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <CmsPageHeader
         title="Help & Documentation"
         subtitle="Plain-language guides to customise, publish, and manage Salikram Timalsina — Digital Space independently."
         actions={
           onStartTour && (
             <button type="button" onClick={onStartTour} className={CMS_BTN_PRIMARY}>
-              <HelpCircle className="w-5 h-5" />
+              <HelpCircle className="w-4 h-4" />
               <span>Start Guided Tour</span>
             </button>
           )
         }
       />
 
-      <div className="relative max-w-xl">
-        <Search className="w-5 h-5 text-[#667085] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="relative max-w-md">
+        <Search className="w-4 h-4 text-[#6E7781] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search help guides (e.g. logo, welcome, backup, draft)..."
-          className="w-full min-h-[50px] pl-12 pr-4 rounded-xl border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#0A203B] text-[16px] text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#FF7000]/35 focus:border-[#FF7000]"
+          className="w-full min-h-[36px] pl-9 pr-3 rounded-lg border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#0A203B] text-[16px] md:text-[14px] text-[#1F2328] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#FF7000]/25 focus:border-[#FF7000]"
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {filtered.map((art) => (
           <CmsCard key={art.id} title={art.title} subtitle={art.category}>
-            <div className="space-y-4">
-              <p className="text-[16px] text-[#475467] dark:text-slate-300 leading-relaxed">{art.summary}</p>
-              <ol className="space-y-2 list-decimal list-inside text-[15px] text-[#101828] dark:text-slate-100 leading-relaxed">
+            <div className="space-y-3">
+              <p className="text-[14px] text-[#59636E] dark:text-slate-300 leading-normal">{art.summary}</p>
+              <ol className="space-y-1.5 list-decimal list-inside text-[13px] text-[#1F2328] dark:text-slate-200 leading-relaxed">
                 {art.steps.map((step, i) => (
                   <li key={i}>{step}</li>
                 ))}
@@ -195,7 +195,7 @@ export function HelpCenterPage({
                   className={CMS_BTN_SECONDARY}
                 >
                   <span>{art.targetLabel || 'Open Module'}</span>
-                  <ArrowRight className="w-4 h-4 text-[#FF7000]" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#FF7000]" />
                 </button>
               )}
             </div>
@@ -253,39 +253,39 @@ export function FirstUseTourModal({
       aria-modal="true"
       aria-label="Administration Console Guided Tour"
     >
-      <div className="fixed inset-0 bg-slate-950/65" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg rounded-2xl bg-white dark:bg-[#0A203B] border border-[#E4E7EC] dark:border-[#1B3657] shadow-2xl p-6 space-y-5">
+      <div className="fixed inset-0 bg-slate-950/55" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-md rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0] dark:border-[#1B3657] shadow-xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="w-12 h-12 rounded-xl bg-[#FFF1E5] dark:bg-[#FF7000]/20 text-[#FF7000] flex items-center justify-center">
-            <Icon className="w-6 h-6" />
+          <div className="w-9 h-9 rounded-lg bg-[#FFF1E5] dark:bg-[#FF7000]/20 text-[#FF7000] flex items-center justify-center">
+            <Icon className="w-5 h-5" />
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close guided tour"
-            className="w-11 h-11 rounded-xl hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] flex items-center justify-center"
+            className="w-8 h-8 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center justify-center cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-2">
-          <div className="text-[14px] font-semibold text-[#C24900] dark:text-[#FF9C4D]">
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-medium text-[#C24900] dark:text-[#FF9C4D]">
             Step {step + 1} of {TOUR_STEPS.length}
           </div>
-          <h2 className="text-[22px] font-bold text-[#101828] dark:text-white leading-snug">
+          <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white leading-snug">
             {current.title}
           </h2>
-          <p className="text-[16px] text-[#475467] dark:text-slate-300 leading-relaxed">
+          <p className="text-[14px] text-[#59636E] dark:text-slate-300 leading-relaxed">
             {current.body}
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-2">
+        <div className="flex items-center justify-between gap-3 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="text-[15px] font-semibold text-[#475467] dark:text-slate-300 hover:underline min-h-[44px] px-2 cursor-pointer"
+            className="text-[13px] font-medium text-[#59636E] dark:text-slate-400 hover:underline min-h-[34px] px-1 cursor-pointer"
           >
             Skip tour
           </button>

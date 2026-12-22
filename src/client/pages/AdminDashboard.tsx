@@ -202,29 +202,29 @@ export function AdminDashboardView({
     overview.kpis.publishedArticles + overview.kpis.totalVideos + overview.kpis.galleryAlbums + overview.kpis.documents;
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-4">
       {/* Top Greeting & Primary Actions */}
-      <section className="flex flex-wrap items-end justify-between gap-5">
-        <div className="space-y-2">
-          <h1 className="text-[30px] sm:text-[32px] font-bold tracking-tight text-[#101828] dark:text-white leading-tight">
+      <section className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-[24px] font-semibold tracking-[-0.015em] text-[#1F2328] dark:text-white leading-snug">
             Welcome back, Salikram!
           </h1>
-          <div className="flex flex-wrap items-center gap-3 text-[15px] text-[#475467] dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-[#59636E] dark:text-slate-400">
             <span
-              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[14px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[12px] font-medium ${
                 settings?.maintenanceMode
-                  ? 'bg-amber-50 text-[#B45309] border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
-                  : 'bg-emerald-50 text-[#15803D] border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                  ? 'bg-[#FFF8C5]/70 text-[#9A6700] border border-[#FAE17D] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                  : 'bg-[#DAFBE1]/60 text-[#1A7F37] border border-[#ACEEBB] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
               }`}
             >
-              <span className={`w-2 h-2 rounded-full ${settings?.maintenanceMode ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${settings?.maintenanceMode ? 'bg-amber-500' : 'bg-[#1A7F37]'}`} />
               {settings?.maintenanceMode ? 'Maintenance Mode' : 'Website Online'}
             </span>
             <span>{todayLabel}</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onNavigateModule('website-designer')}
@@ -250,10 +250,10 @@ export function AdminDashboardView({
 
       {/* Partial Load Warning Banner if any non-critical feed failed */}
       {loadWarnings.length > 0 && (
-        <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-[15px] text-[#92400E] dark:text-amber-200">
+        <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[13px] text-[#9A6700] dark:text-amber-200">
           <span>Some sections took longer to load: {loadWarnings.join(', ')}.</span>
           {onRefreshWorkspace && (
-            <button type="button" onClick={onRefreshWorkspace} className="font-semibold underline">
+            <button type="button" onClick={onRefreshWorkspace} className="font-medium underline cursor-pointer">
               Refresh
             </button>
           )}
@@ -262,9 +262,9 @@ export function AdminDashboardView({
 
       {/* Active Maintenance Notice */}
       {settings?.maintenanceMode && (
-        <section className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-[15px] text-[#92400E] dark:text-amber-100">
-            <strong>Maintenance is active.</strong> Public visitors currently see the maintenance notice.
+        <section className="rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-[14px] text-[#9A6700] dark:text-amber-100">
+            <strong className="font-semibold">Maintenance is active.</strong> Public visitors currently see the maintenance notice.
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -308,7 +308,7 @@ export function AdminDashboardView({
       {/* Dedicated Website Health Focus View */}
       {activeTab === 'website-health' ? (
         <CmsCard title="Website Health & System Status" subtitle="Real-time checks from your saved configuration and server overview.">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {[
               { label: 'Public Website', value: settings?.maintenanceMode ? 'Maintenance' : 'Online', ok: !settings?.maintenanceMode },
               { label: 'Latest Backup', value: overview.latestBackupAt || 'Not recorded yet', ok: Boolean(overview.latestBackupAt) },
@@ -317,11 +317,11 @@ export function AdminDashboardView({
               { label: 'Pending Comments', value: `${overview.kpis.pendingComments} awaiting review`, ok: overview.kpis.pendingComments === 0 },
               { label: 'Published Content', value: `${publishedContentTotal} total items`, ok: publishedContentTotal > 0 },
             ].map((row) => (
-              <div key={row.label} className="rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] p-4 flex items-start gap-3">
-                <CheckCircle2 className={`w-5 h-5 shrink-0 mt-0.5 ${row.ok ? 'text-[#15803D]' : 'text-[#B45309]'}`} />
+              <div key={row.label} className="rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] p-3 flex items-start gap-2.5">
+                <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${row.ok ? 'text-[#1A7F37]' : 'text-[#9A6700]'}`} />
                 <div>
-                  <p className="text-[15px] font-semibold text-[#101828] dark:text-white">{row.label}</p>
-                  <p className="text-[14px] text-[#475467] dark:text-slate-300 mt-0.5">{row.value}</p>
+                  <p className="text-[14px] font-medium text-[#1F2328] dark:text-white">{row.label}</p>
+                  <p className="text-[13px] text-[#59636E] dark:text-slate-400 mt-0.5">{row.value}</p>
                 </div>
               </div>
             ))}
@@ -332,16 +332,16 @@ export function AdminDashboardView({
           {overview.auditLogs.length === 0 ? (
             <CmsEmptyState title="No activity recorded yet" description="Actions such as publishing, updating settings, and moderating comments will appear here." />
           ) : (
-            <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+            <div className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552]">
               {overview.auditLogs.slice(0, 20).map((log) => (
-                <div key={log.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div key={log.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                   <div>
-                    <p className="text-[15px] font-semibold text-[#101828] dark:text-white">{log.action}</p>
-                    <p className="text-[14px] text-[#475467] dark:text-slate-400">
+                    <p className="text-[14px] font-medium text-[#1F2328] dark:text-white">{log.action}</p>
+                    <p className="text-[12px] text-[#59636E] dark:text-slate-400">
                       {log.actorEmail} · {log.entityType}
                     </p>
                   </div>
-                  <span className="text-[14px] text-[#475467] dark:text-slate-400 tabular-nums">
+                  <span className="text-[12px] text-[#59636E] dark:text-slate-400 tabular-nums">
                     {new Date(log.createdAt).toLocaleString()}
                   </span>
                 </div>
@@ -352,7 +352,7 @@ export function AdminDashboardView({
       ) : (
         <>
           {/* 4 Primary Summary KPI Cards (Real Database Metrics Only) */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
             {[
               {
                 label: 'Total Visitors',
@@ -375,7 +375,7 @@ export function AdminDashboardView({
                 value: String(publishedContentTotal),
                 sub: `${overview.kpis.publishedArticles} articles · ${overview.kpis.totalVideos} videos`,
                 icon: FileText,
-                iconCls: 'bg-emerald-50 text-[#15803D] dark:bg-emerald-950/50 dark:text-emerald-300',
+                iconCls: 'bg-[#DAFBE1]/60 text-[#1A7F37] dark:bg-emerald-950/50 dark:text-emerald-300',
                 target: 'articles' as AdminModuleKey,
               },
               {
@@ -391,39 +391,39 @@ export function AdminDashboardView({
                 key={card.label}
                 type="button"
                 onClick={() => onNavigateModule(card.target)}
-                className="text-left rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] hover:border-[#FF7000] p-6 shadow-sm transition-colors flex items-start justify-between gap-4"
+                className="text-left rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1E3552] hover:border-[#FF7000] px-4 py-3.5 transition-colors flex items-start justify-between gap-3 cursor-pointer"
               >
-                <div className="space-y-1.5 min-w-0">
-                  <p className="text-[15px] font-medium text-[#475467] dark:text-slate-300">{card.label}</p>
-                  <p className="text-[32px] font-bold text-[#101828] dark:text-white leading-tight tabular-nums">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[13px] font-medium text-[#59636E] dark:text-slate-400">{card.label}</p>
+                  <p className="text-[24px] font-semibold text-[#1F2328] dark:text-white leading-tight tabular-nums">
                     {card.value}
                   </p>
-                  <p className="text-[14px] text-[#475467] dark:text-slate-400 truncate">{card.sub}</p>
+                  <p className="text-[12px] text-[#59636E] dark:text-slate-400 truncate">{card.sub}</p>
                 </div>
-                <div className={`w-12 h-12 rounded-2xl ${card.iconCls} flex items-center justify-center shrink-0`}>
-                  <card.icon className="w-6 h-6" />
+                <div className={`w-9 h-9 rounded-lg ${card.iconCls} flex items-center justify-center shrink-0`}>
+                  <card.icon className="w-[18px] h-[18px]" />
                 </div>
               </button>
             ))}
           </section>
 
           {/* Row 2: Traffic Chart (Left) + Quick Actions Grid (Right) */}
-          <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <div className="xl:col-span-7">
               <CmsCard
                 title="Traffic Overview"
                 subtitle="Genuine visitor activity recorded by your website."
                 actions={
-                  <div className="inline-flex items-center rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] overflow-hidden">
+                  <div className="inline-flex items-center rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] overflow-hidden">
                     {(['daily', 'weekly', 'monthly'] as const).map((tf) => (
                       <button
                         key={tf}
                         type="button"
                         onClick={() => setTimeframe(tf)}
-                        className={`h-10 px-3.5 text-[14px] font-semibold transition-colors ${
+                        className={`h-7 px-2.5 text-[12px] font-medium transition-colors cursor-pointer ${
                           timeframe === tf
                             ? 'bg-[#FF7000] text-white'
-                            : 'bg-white dark:bg-[#081B32] text-[#475467] dark:text-slate-300 hover:text-[#FF7000]'
+                            : 'bg-white dark:bg-[#081B32] text-[#59636E] dark:text-slate-300 hover:text-[#1F2328]'
                         }`}
                       >
                         {tf === 'daily' ? '7 Days' : tf === 'weekly' ? '30 Days' : 'Monthly'}
@@ -434,35 +434,35 @@ export function AdminDashboardView({
               >
                 {series.length > 0 ? (
                   <div>
-                    <svg viewBox="0 0 640 210" className="w-full h-52" role="img" aria-label="Traffic overview chart">
+                    <svg viewBox="0 0 640 190" className="w-full h-44" role="img" aria-label="Traffic overview chart">
                       <defs>
                         <linearGradient id="cmsTrafficGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#FF7000" stopOpacity="0.28" />
+                          <stop offset="0%" stopColor="#FF7000" stopOpacity="0.24" />
                           <stop offset="100%" stopColor="#FF7000" stopOpacity="0.02" />
                         </linearGradient>
                       </defs>
-                      {[30, 80, 130, 180].map((y) => (
-                        <line key={y} x1="0" y1={y} x2="640" y2={y} stroke="#E4E7EC" strokeWidth="1" />
+                      {[25, 70, 115, 160].map((y) => (
+                        <line key={y} x1="0" y1={y} x2="640" y2={y} stroke="#E5E9EE" strokeWidth="1" />
                       ))}
                       {(() => {
-                        const line = buildPath(series.map((s) => s.current), 620, 175, maxTraffic);
-                        const area = `${line} L 620 185 L 0 185 Z`;
+                        const line = buildPath(series.map((s) => s.current), 620, 155, maxTraffic);
+                        const area = `${line} L 620 165 L 0 165 Z`;
                         return (
                           <>
                             <path d={area} transform="translate(10, 10)" fill="url(#cmsTrafficGrad)" />
-                            <path d={line} transform="translate(10, 10)" fill="none" stroke="#FF7000" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                            <path d={line} transform="translate(10, 10)" fill="none" stroke="#FF7000" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
                           </>
                         );
                       })()}
                     </svg>
-                    <div className="flex justify-between text-[14px] text-[#475467] dark:text-slate-400 px-2 mt-1">
+                    <div className="flex justify-between text-[12px] text-[#59636E] dark:text-slate-400 px-1.5 mt-1">
                       {series.slice(0, 7).map((s) => (
                         <span key={s.label} className="truncate">{s.label}</span>
                       ))}
                     </div>
                   </div>
                 ) : (
-                  <div className="py-14 text-center text-[15px] text-[#475467] dark:text-slate-400">
+                  <div className="py-10 text-center text-[13px] text-[#59636E] dark:text-slate-400">
                     No visitor traffic recorded yet for this period.
                   </div>
                 )}
@@ -471,7 +471,7 @@ export function AdminDashboardView({
 
             <div className="xl:col-span-5">
               <CmsCard title="Quick Actions" subtitle="Jump straight into your everyday tasks.">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2">
                   {[
                     { label: 'Write Article', icon: Edit3, fn: onNewArticle },
                     { label: 'Add Literature', icon: BookOpen, fn: () => onNavigateModule('literature') },
@@ -486,12 +486,12 @@ export function AdminDashboardView({
                       key={qa.label}
                       type="button"
                       onClick={qa.fn}
-                      className="rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] hover:border-[#FF7000] hover:bg-[#FFF9F5] dark:hover:bg-[#FF7000]/10 p-3.5 flex items-center gap-3 text-left transition-colors min-h-[56px]"
+                      className="rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] hover:border-[#FF7000] hover:bg-[#FFF9F5] dark:hover:bg-[#FF7000]/10 px-3 py-2 flex items-center gap-2.5 text-left transition-colors min-h-[42px] cursor-pointer"
                     >
-                      <span className="w-10 h-10 rounded-xl bg-[#FFF4EB] dark:bg-[#FF7000]/15 text-[#FF7000] flex items-center justify-center shrink-0">
-                        <qa.icon className="w-5 h-5" />
+                      <span className="w-7 h-7 rounded-md bg-[#FFF4EB] dark:bg-[#FF7000]/15 text-[#FF7000] flex items-center justify-center shrink-0">
+                        <qa.icon className="w-4 h-4" />
                       </span>
-                      <span className="text-[15px] font-semibold text-[#101828] dark:text-white leading-snug">
+                      <span className="text-[13px] font-medium text-[#1F2328] dark:text-white leading-tight truncate">
                         {qa.label}
                       </span>
                     </button>
@@ -502,7 +502,7 @@ export function AdminDashboardView({
           </section>
 
           {/* Row 3: Recent Publications + Recent Messages & Comments */}
-          <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <div className="xl:col-span-7">
               <CmsCard
                 title="Recent Publications"
@@ -511,10 +511,10 @@ export function AdminDashboardView({
                   <button
                     type="button"
                     onClick={() => onNavigateModule('articles')}
-                    className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#FF7000] hover:underline"
+                    className="inline-flex items-center gap-1 text-[13px] font-medium text-[#C24900] dark:text-[#FF9C4D] hover:underline cursor-pointer"
                   >
                     <span>All Articles</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 }
               >
@@ -530,34 +530,34 @@ export function AdminDashboardView({
                   />
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[15px]">
+                    <table className="w-full text-[14px]">
                       <thead>
-                        <tr className="text-left text-[14px] font-semibold text-[#475467] dark:text-slate-400 border-b border-[#E4E7EC] dark:border-[#1E3552]">
-                          <th className="pb-3 pr-4">Title</th>
-                          <th className="pb-3 pr-4">Status</th>
-                          <th className="pb-3 pr-4">Views</th>
-                          <th className="pb-3 text-right">Action</th>
+                        <tr className="text-left text-[12px] font-medium text-[#59636E] dark:text-slate-400 border-b border-[#E5E9EE] dark:border-[#1E3552]">
+                          <th className="pb-2 pr-3">Title</th>
+                          <th className="pb-2 pr-3">Status</th>
+                          <th className="pb-2 pr-3">Views</th>
+                          <th className="pb-2 text-right">Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+                      <tbody className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552]">
                         {overview.recentArticles.slice(0, 5).map((art) => (
-                          <tr key={art.id} className="hover:bg-[#F9FAFB] dark:hover:bg-white/5">
-                            <td className="py-3.5 pr-4">
-                              <span className="font-semibold text-[#101828] dark:text-white line-clamp-1">
+                          <tr key={art.id} className="hover:bg-[#F6F8FA] dark:hover:bg-white/5">
+                            <td className="py-2.5 pr-3">
+                              <span className="font-medium text-[#1F2328] dark:text-white line-clamp-1">
                                 {art.title}
                               </span>
                             </td>
-                            <td className="py-3.5 pr-4 whitespace-nowrap">
+                            <td className="py-2.5 pr-3 whitespace-nowrap">
                               <StatusText status={art.workflowState === 'pending_review' ? 'pending_review' : art.status} />
                             </td>
-                            <td className="py-3.5 pr-4 tabular-nums text-[#475467] dark:text-slate-300">
+                            <td className="py-2.5 pr-3 tabular-nums text-[13px] text-[#59636E] dark:text-slate-300">
                               {art.views.toLocaleString()}
                             </td>
-                            <td className="py-3.5 text-right whitespace-nowrap">
+                            <td className="py-2.5 text-right whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => onNavigateModule('articles')}
-                                className="text-[15px] font-semibold text-[#FF7000] hover:underline"
+                                className="text-[13px] font-medium text-[#C24900] dark:text-[#FF9C4D] hover:underline cursor-pointer"
                               >
                                 Edit
                               </button>
@@ -576,12 +576,12 @@ export function AdminDashboardView({
                 title="Messages & Comments"
                 subtitle="Respond to readers and moderate waiting comments."
                 actions={
-                  <div className="inline-flex rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] overflow-hidden">
+                  <div className="inline-flex rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] overflow-hidden">
                     <button
                       type="button"
                       onClick={() => setCommTab('messages')}
-                      className={`h-9 px-3 text-[14px] font-semibold ${
-                        commTab === 'messages' ? 'bg-[#FF7000] text-white' : 'text-[#475467] dark:text-slate-300'
+                      className={`h-7 px-2.5 text-[12px] font-medium cursor-pointer ${
+                        commTab === 'messages' ? 'bg-[#FF7000] text-white' : 'text-[#59636E] dark:text-slate-300'
                       }`}
                     >
                       Messages ({overview.kpis.unreadMessages})
@@ -589,8 +589,8 @@ export function AdminDashboardView({
                     <button
                       type="button"
                       onClick={() => setCommTab('comments')}
-                      className={`h-9 px-3 text-[14px] font-semibold ${
-                        commTab === 'comments' ? 'bg-[#FF7000] text-white' : 'text-[#475467] dark:text-slate-300'
+                      className={`h-7 px-2.5 text-[12px] font-medium cursor-pointer ${
+                        commTab === 'comments' ? 'bg-[#FF7000] text-white' : 'text-[#59636E] dark:text-slate-300'
                       }`}
                     >
                       Comments ({overview.kpis.pendingComments})
@@ -600,50 +600,50 @@ export function AdminDashboardView({
               >
                 {commTab === 'messages' ? (
                   overview.recentMessages.length === 0 ? (
-                    <p className="py-8 text-center text-[15px] text-[#475467] dark:text-slate-400">
+                    <p className="py-6 text-center text-[13px] text-[#59636E] dark:text-slate-400">
                       No contact messages yet.
                     </p>
                   ) : (
-                    <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+                    <div className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552]">
                       {overview.recentMessages.slice(0, 4).map((msg) => (
                         <button
                           key={msg.id}
                           type="button"
                           onClick={() => onNavigateModule('messages')}
-                          className="w-full text-left py-3 hover:bg-[#F9FAFB] dark:hover:bg-white/5 rounded-lg px-2 -mx-2 transition-colors"
+                          className="w-full text-left py-2.5 hover:bg-[#F6F8FA] dark:hover:bg-white/5 rounded-md px-2 -mx-2 transition-colors cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[15px] font-semibold text-[#101828] dark:text-white truncate">{msg.senderName}</span>
+                            <span className="text-[14px] font-medium text-[#1F2328] dark:text-white truncate">{msg.senderName}</span>
                             {msg.status === 'unread' && (
-                              <span className="text-[14px] font-semibold text-[#FF7000]">Unread</span>
+                              <span className="text-[12px] font-medium text-[#FF7000]">Unread</span>
                             )}
                           </div>
-                          <p className="text-[14px] text-[#475467] dark:text-slate-400 line-clamp-1 mt-0.5">{msg.subject || msg.body}</p>
+                          <p className="text-[13px] text-[#59636E] dark:text-slate-400 line-clamp-1 mt-0.5">{msg.subject || msg.body}</p>
                         </button>
                       ))}
                     </div>
                   )
                 ) : overview.recentComments.length === 0 ? (
-                  <p className="py-8 text-center text-[15px] text-[#475467] dark:text-slate-400">
+                  <p className="py-6 text-center text-[13px] text-[#59636E] dark:text-slate-400">
                     No comments awaiting review.
                   </p>
                 ) : (
-                  <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+                  <div className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552]">
                     {overview.recentComments.slice(0, 4).map((cmt) => (
-                      <div key={cmt.id} className="py-3 space-y-1.5">
+                      <div key={cmt.id} className="py-2.5 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[15px] font-semibold text-[#101828] dark:text-white truncate">{cmt.authorName}</span>
+                          <span className="text-[14px] font-medium text-[#1F2328] dark:text-white truncate">{cmt.authorName}</span>
                           {cmt.status === 'pending' && (
                             <button
                               type="button"
                               onClick={() => onApproveComment(cmt.id)}
-                              className="text-[14px] font-semibold text-[#15803D] hover:underline"
+                              className="text-[12px] font-medium text-[#1A7F37] hover:underline cursor-pointer"
                             >
                               Approve
                             </button>
                           )}
                         </div>
-                        <p className="text-[14px] text-[#475467] dark:text-slate-400 line-clamp-2">{cmt.content}</p>
+                        <p className="text-[13px] text-[#59636E] dark:text-slate-400 line-clamp-2">{cmt.content}</p>
                       </div>
                     ))}
                   </div>
@@ -653,25 +653,25 @@ export function AdminDashboardView({
           </section>
 
           {/* Row 4: Website Health + Recent Admin Activity */}
-          <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <div className="xl:col-span-5">
               <CmsCard title="Website Health" subtitle="Quick snapshot of site readiness and backups.">
-                <div className="space-y-3">
+                <div className="space-y-1">
                   {[
                     { icon: Globe, label: 'Site Status', value: settings?.maintenanceMode ? 'Maintenance' : 'Online' },
                     { icon: Activity, label: 'Drafts & Review', value: `${overview.kpis.draftArticles} drafts · ${overview.kpis.pendingReviewArticles} in review` },
                     { icon: MessageSquare, label: 'Subscribers', value: `${overview.kpis.subscribersCount} verified` },
                     { icon: HardDrive, label: 'Latest Backup', value: overview.latestBackupAt ? new Date(overview.latestBackupAt).toLocaleDateString() : 'Not created yet' },
                   ].map((item) => (
-                    <div key={item.label} className="flex items-center justify-between gap-3 py-2.5 border-b border-[#E4E7EC] dark:border-[#1E3552] last:border-b-0">
-                      <div className="flex items-center gap-3 text-[15px] text-[#344054] dark:text-slate-200">
-                        <item.icon className="w-5 h-5 text-[#FF7000] shrink-0" />
-                        <span className="font-medium">{item.label}</span>
+                    <div key={item.label} className="flex items-center justify-between gap-3 py-2 border-b border-[#E5E9EE] dark:border-[#1E3552] last:border-b-0">
+                      <div className="flex items-center gap-2.5 text-[14px] text-[#59636E] dark:text-slate-300">
+                        <item.icon className="w-4 h-4 text-[#FF7000] shrink-0" />
+                        <span>{item.label}</span>
                       </div>
-                      <span className="text-[15px] font-semibold text-[#101828] dark:text-white">{item.value}</span>
+                      <span className="text-[13px] font-medium text-[#1F2328] dark:text-white">{item.value}</span>
                     </div>
                   ))}
-                  <div className="pt-2 flex flex-wrap gap-2">
+                  <div className="pt-2.5 flex flex-wrap gap-2">
                     <button type="button" onClick={onQuickPublishHome} className={CMS_BTN_SECONDARY}>
                       Publish Homepage Draft
                     </button>
@@ -691,25 +691,25 @@ export function AdminDashboardView({
                   <button
                     type="button"
                     onClick={() => onTabChange?.('recent-activity')}
-                    className="text-[15px] font-semibold text-[#FF7000] hover:underline"
+                    className="text-[13px] font-medium text-[#C24900] dark:text-[#FF9C4D] hover:underline cursor-pointer"
                   >
                     View All
                   </button>
                 }
               >
                 {overview.auditLogs.length === 0 ? (
-                  <p className="py-8 text-center text-[15px] text-[#475467] dark:text-slate-400">
+                  <p className="py-6 text-center text-[13px] text-[#59636E] dark:text-slate-400">
                     No activity recorded yet.
                   </p>
                 ) : (
-                  <div className="divide-y divide-[#E4E7EC] dark:divide-[#1E3552]">
+                  <div className="divide-y divide-[#E5E9EE] dark:divide-[#1E3552]">
                     {overview.auditLogs.slice(0, 5).map((log) => (
-                      <div key={log.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                      <div key={log.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-[15px] font-semibold text-[#101828] dark:text-white truncate">{log.action}</p>
-                          <p className="text-[14px] text-[#475467] dark:text-slate-400">{log.actorEmail}</p>
+                          <p className="text-[14px] font-medium text-[#1F2328] dark:text-white truncate">{log.action}</p>
+                          <p className="text-[12px] text-[#59636E] dark:text-slate-400">{log.actorEmail}</p>
                         </div>
-                        <span className="text-[14px] text-[#475467] dark:text-slate-400 tabular-nums shrink-0">
+                        <span className="text-[12px] text-[#59636E] dark:text-slate-400 tabular-nums shrink-0">
                           {new Date(log.createdAt).toLocaleDateString()}
                         </span>
                       </div>
@@ -722,38 +722,38 @@ export function AdminDashboardView({
 
           {/* Collapsible Personalisation Setup Checklist */}
           {effectivePrefs.checklistDismissed ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] text-[15px]">
-              <div className="flex items-center gap-2.5 text-[#344054] dark:text-slate-200">
-                <Sparkles className="w-5 h-5 text-[#FF7000]" />
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1E3552] text-[13px]">
+              <div className="flex items-center gap-2 text-[#59636E] dark:text-slate-300">
+                <Sparkles className="w-4 h-4 text-[#FF7000]" />
                 <span>
-                  <strong>Website Setup Checklist</strong> — {completedChecklistCount} of {setupChecklist.length} complete
+                  <strong className="font-semibold text-[#1F2328] dark:text-white">Website Setup Checklist</strong> — {completedChecklistCount} of {setupChecklist.length} complete
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => onSavePreferences?.({ ...effectivePrefs, checklistDismissed: false })}
-                className="font-semibold text-[#FF7000] hover:underline"
+                className="font-medium text-[#C24900] dark:text-[#FF9C4D] hover:underline cursor-pointer"
               >
                 Show Checklist
               </button>
             </div>
           ) : (
-            <section className="rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] shadow-sm overflow-hidden">
-              <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-[#F9FAFB] dark:bg-[#081B32] border-b border-[#E4E7EC] dark:border-[#1E3552]">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF4EB] text-[#FF7000] flex items-center justify-center shrink-0">
-                    <Sparkles className="w-5 h-5" />
+            <section className="rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1E3552] overflow-hidden">
+              <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#F9FAFB] dark:bg-[#081B32] border-b border-[#E5E9EE] dark:border-[#1E3552]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#FFF4EB] text-[#FF7000] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
                   </div>
                   <div>
-                    <h2 className="text-[18px] font-bold text-[#101828] dark:text-white">
+                    <h2 className="text-[16px] font-semibold text-[#1F2328] dark:text-white">
                       Website Setup Checklist ({completedChecklistCount}/{setupChecklist.length} · {checklistPct}%)
                     </h2>
-                    <p className="text-[14px] text-[#475467] dark:text-slate-400">
+                    <p className="text-[13px] text-[#59636E] dark:text-slate-400">
                       Track branding, content, email, security, and backup readiness.
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setChecklistExpanded((v) => !v)}
@@ -766,51 +766,51 @@ export function AdminDashboardView({
                     type="button"
                     aria-label="Hide setup checklist"
                     onClick={() => onSavePreferences?.({ ...effectivePrefs, checklistDismissed: true })}
-                    className="w-11 h-11 rounded-xl border border-transparent hover:border-[#D0D5DD] flex items-center justify-center text-[#475467] dark:text-slate-300"
+                    className="w-8 h-8 rounded-lg border border-transparent hover:border-[#D0D5DD] flex items-center justify-center text-[#59636E] dark:text-slate-300 cursor-pointer"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
               {checklistExpanded && (
-                <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {setupChecklist.map((item, idx) => {
                     const isDone = item.autoVerified || manualDoneSet.has(item.id);
                     return (
                       <div
                         key={item.id}
-                        className={`rounded-xl border p-4 flex items-start justify-between gap-3 ${
+                        className={`rounded-lg border px-3.5 py-2.5 flex items-start justify-between gap-2.5 ${
                           isDone
                             ? 'border-emerald-200 bg-emerald-50/40 dark:bg-emerald-950/20 dark:border-emerald-900/50'
-                            : 'border-[#E4E7EC] dark:border-[#1E3552] bg-[#F9FAFB]/60 dark:bg-[#081B32]/60'
+                            : 'border-[#D1D9E0]/80 dark:border-[#1E3552] bg-[#F9FAFB]/60 dark:bg-[#081B32]/60'
                         }`}
                       >
-                        <div className="flex items-start gap-3 min-w-0">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           <button
                             type="button"
                             disabled={item.autoVerified}
                             onClick={() => toggleChecklistManual(item.id)}
                             aria-label={isDone ? `Unmark ${item.title}` : `Mark ${item.title} done`}
-                            className="mt-0.5 shrink-0"
+                            className="mt-0.5 shrink-0 cursor-pointer"
                           >
                             {isDone ? (
-                              <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
+                              <CheckCircle2 className="w-4 h-4 text-[#1A7F37]" />
                             ) : (
-                              <Circle className="w-5 h-5 text-[#98A2B3] hover:text-[#FF7000]" />
+                              <Circle className="w-4 h-4 text-[#8C959F] hover:text-[#FF7000]" />
                             )}
                           </button>
                           <div className="min-w-0">
-                            <p className="text-[15px] font-semibold text-[#101828] dark:text-white">
+                            <p className="text-[14px] font-medium text-[#1F2328] dark:text-white leading-snug">
                               {String(idx + 1).padStart(2, '0')}. {item.title}
                             </p>
-                            <p className="text-[14px] text-[#475467] dark:text-slate-400 mt-0.5">{item.hint}</p>
+                            <p className="text-[12px] text-[#59636E] dark:text-slate-400 mt-0.5">{item.hint}</p>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => onNavigateModule(item.target, item.tab ? { tab: item.tab } : undefined)}
-                          className="text-[14px] font-semibold text-[#FF7000] hover:underline whitespace-nowrap"
+                          className="text-[12px] font-medium text-[#C24900] dark:text-[#FF9C4D] hover:underline whitespace-nowrap cursor-pointer"
                         >
                           Open →
                         </button>

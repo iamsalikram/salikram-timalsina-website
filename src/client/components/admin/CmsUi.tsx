@@ -2,28 +2,28 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 
 export const CMS_INPUT_CLS =
-  'w-full min-h-[46px] px-4 rounded-xl border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] text-[#101828] dark:text-slate-100 placeholder:text-[#667085] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF7000]/35 focus:border-[#FF7000] transition-colors';
+  'w-full min-h-[36px] px-3 py-1.5 rounded-lg border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] md:text-[14px] text-[#1F2328] dark:text-slate-100 placeholder:text-[#6E7781] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF7000]/25 focus:border-[#FF7000] transition-colors';
 
 export const CMS_TEXTAREA_CLS =
-  'w-full px-4 py-3 rounded-xl border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] leading-relaxed text-[#101828] dark:text-slate-100 placeholder:text-[#667085] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF7000]/35 focus:border-[#FF7000] transition-colors';
+  'w-full px-3 py-2 rounded-lg border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] md:text-[14px] leading-relaxed text-[#1F2328] dark:text-slate-100 placeholder:text-[#6E7781] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF7000]/25 focus:border-[#FF7000] transition-colors';
 
 export const CMS_BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#FF7000] hover:bg-[#DE5800] text-white text-[16px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3.5 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-[14px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
 
 export const CMS_BTN_SECONDARY =
-  'inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#0A203B] hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] hover:border-[#FF7000] text-[#101828] dark:text-slate-100 text-[16px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 rounded-lg border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#0A203B] hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] hover:border-[#B8C2CC] text-[#1F2328] dark:text-slate-100 text-[14px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
 
 export const CMS_BTN_DANGER =
-  'inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[16px] font-semibold whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-[#CF222E] hover:bg-[#A40E26] text-white text-[14px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer';
 
 export const CMS_CARD_CLS =
-  'bg-white dark:bg-[#0A203B] border border-[#E4E7EC] dark:border-[#1B3657] rounded-2xl';
+  'bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1B3657] rounded-xl';
 
 export const CMS_LABEL_CLS =
-  'block text-[16px] font-semibold text-[#101828] dark:text-slate-100 mb-1.5';
+  'block text-[14px] font-medium text-[#1F2328] dark:text-slate-100 mb-1';
 
 export const CMS_HELPER_CLS =
-  'text-[14px] text-[#475467] dark:text-slate-300 leading-relaxed';
+  'text-[13px] text-[#59636E] dark:text-slate-400 leading-normal';
 
 export function CmsPageHeader({
   title,
@@ -37,19 +37,19 @@ export function CmsPageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className={`${CMS_CARD_CLS} px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}>
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-bold text-[28px] leading-tight text-[#101828] dark:text-white tracking-tight">
+    <div className={`${CMS_CARD_CLS} px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-semibold text-[24px] leading-snug text-[#1F2328] dark:text-white tracking-[-0.015em]">
             {title}
           </h1>
-          {meta && <div className="text-[14px] font-medium text-[#475467] dark:text-slate-300">{meta}</div>}
+          {meta && <div className="text-[12px] font-medium text-[#59636E] dark:text-slate-400">{meta}</div>}
         </div>
         {subtitle && (
-          <p className="text-[15px] text-[#475467] dark:text-slate-300 leading-relaxed max-w-3xl">{subtitle}</p>
+          <p className="text-[13px] text-[#59636E] dark:text-slate-400 leading-normal max-w-3xl">{subtitle}</p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -73,7 +73,7 @@ export function ModuleTabs({
     <div
       role="tablist"
       aria-label="Module sections"
-      className={`${CMS_CARD_CLS} p-2 flex flex-wrap items-center gap-1.5`}
+      className={`${CMS_CARD_CLS} p-1 flex flex-wrap items-center gap-1`}
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
@@ -84,17 +84,17 @@ export function ModuleTabs({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(tab.id)}
-            className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-[15px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg text-[14px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               active
-                ? 'bg-[#081B32] dark:bg-[#FF7000] text-white'
-                : 'text-[#475467] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] hover:text-[#101828] dark:hover:text-white'
+                ? 'bg-[#081B32] dark:bg-[#FF7000] text-white font-medium'
+                : 'text-[#59636E] dark:text-slate-300 font-normal hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] hover:text-[#1F2328] dark:hover:text-white'
             }`}
           >
             <span>{tab.label}</span>
             {typeof tab.count === 'number' && (
               <span
-                className={`text-[14px] tabular-nums ${
-                  active ? 'text-white/80' : 'text-[#475467] dark:text-slate-400'
+                className={`text-[12px] tabular-nums ${
+                  active ? 'text-white/80' : 'text-[#59636E] dark:text-slate-400'
                 }`}
               >
                 ({tab.count})
@@ -123,21 +123,21 @@ export function CmsCard({
   return (
     <section className={`${CMS_CARD_CLS} overflow-hidden`}>
       {(title || actions) && (
-        <div className="px-6 py-4 border-b border-[#E4E7EC] dark:border-[#1B3657] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[#E5E9EE] dark:border-[#1B3657] flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             {title && (
-              <h2 className="font-bold text-[18px] leading-snug text-[#101828] dark:text-white truncate">
+              <h2 className="font-semibold text-[16px] leading-snug text-[#1F2328] dark:text-white truncate">
                 {title}
               </h2>
             )}
             {subtitle && (
-              <p className="text-[14px] text-[#475467] dark:text-slate-300 mt-0.5 leading-relaxed">{subtitle}</p>
+              <p className="text-[13px] text-[#59636E] dark:text-slate-400 mt-0.5 leading-normal">{subtitle}</p>
             )}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
         </div>
       )}
-      <div className={noPadding ? '' : 'p-6'}>{children}</div>
+      <div className={noPadding ? '' : 'p-4'}>{children}</div>
     </section>
   );
 }
@@ -146,12 +146,12 @@ export function StatusText({ status }: { status: string }) {
   const s = (status || '').toLowerCase();
   const color =
     s === 'published' || s === 'active' || s === 'approved' || s === 'connected' || s === 'verified' || s === 'online'
-      ? 'text-[#15803D] bg-[#ECFDF3] border-[#BBF7D0] dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300'
+      ? 'text-[#1A7F37] bg-[#DAFBE1]/60 border-[#ACEEBB] dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300'
       : s === 'pending_review' || s === 'pending' || s === 'scheduled' || s === 'unread' || s === 'paused' || s === 'maintenance active'
-        ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A] dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-300'
+        ? 'text-[#9A6700] bg-[#FFF8C5]/70 border-[#FAE17D] dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-300'
         : s === 'trashed' || s === 'spam' || s === 'expired' || s === 'revoked'
-          ? 'text-[#DC2626] bg-[#FEF2F2] border-[#FECACA] dark:bg-red-950/60 dark:border-red-800 dark:text-red-300'
-          : 'text-[#475467] bg-[#F5F7FA] border-[#E4E7EC] dark:bg-[#08192E] dark:border-[#1B3657] dark:text-slate-200';
+          ? 'text-[#CF222E] bg-[#FFEBE9]/70 border-[#FFCECB] dark:bg-red-950/60 dark:border-red-800 dark:text-red-300'
+          : 'text-[#59636E] bg-[#F6F8FA] border-[#D1D9E0] dark:bg-[#08192E] dark:border-[#1B3657] dark:text-slate-300';
 
   const label =
     s === 'pending_review'
@@ -159,7 +159,7 @@ export function StatusText({ status }: { status: string }) {
       : status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 
   return (
-    <span className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-[14px] font-semibold whitespace-nowrap ${color}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[12px] font-medium whitespace-nowrap ${color}`}>
       {label}
     </span>
   );
@@ -177,18 +177,18 @@ export function CmsFilterBar({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="relative flex-1 min-w-[240px] max-w-md">
-        <Search className="w-5 h-5 text-[#667085] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <Search className="w-4 h-4 text-[#6E7781] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="search"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={searchPlaceholder}
-          className="w-full min-h-[46px] pl-11 pr-4 rounded-xl border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] text-[#101828] dark:text-white placeholder:text-[#667085] focus:outline-none focus:ring-2 focus:ring-[#FF7000]/35 focus:border-[#FF7000]"
+          className="w-full min-h-[36px] pl-9 pr-3 rounded-lg border border-[#D0D5DD] dark:border-[#274870] bg-white dark:bg-[#08192E] text-[16px] md:text-[14px] text-[#1F2328] dark:text-white placeholder:text-[#6E7781] focus:outline-none focus:ring-2 focus:ring-[#FF7000]/25 focus:border-[#FF7000]"
         />
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2.5">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 }
@@ -206,11 +206,11 @@ export function CmsPagination({
 }) {
   if (totalPages <= 1) return null;
   return (
-    <div className="pt-4 border-t border-[#E4E7EC] dark:border-[#1B3657] flex flex-wrap items-center justify-between gap-3 text-[15px] text-[#475467] dark:text-slate-300">
-      <span className="tabular-nums font-medium">
+    <div className="pt-3 border-t border-[#E5E9EE] dark:border-[#1B3657] flex flex-wrap items-center justify-between gap-2.5 text-[13px] text-[#59636E] dark:text-slate-400">
+      <span className="tabular-nums">
         Page {page} of {totalPages} · {totalItems.toLocaleString()} item(s)
       </span>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           disabled={page <= 1}
@@ -244,10 +244,10 @@ export function CmsEmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="py-12 px-6 text-center space-y-2.5">
-      <div className="font-bold text-[18px] text-[#101828] dark:text-white">{title}</div>
-      <p className="text-[15px] text-[#475467] dark:text-slate-300 max-w-lg mx-auto leading-relaxed">{description}</p>
-      {action && <div className="pt-3 flex justify-center">{action}</div>}
+    <div className="py-8 px-4 text-center space-y-1.5">
+      <div className="font-semibold text-[16px] text-[#1F2328] dark:text-white">{title}</div>
+      <p className="text-[13px] text-[#59636E] dark:text-slate-400 max-w-md mx-auto leading-normal">{description}</p>
+      {action && <div className="pt-2 flex justify-center">{action}</div>}
     </div>
   );
 }
@@ -263,10 +263,10 @@ export function CmsToastBanner({
   return (
     <div
       role="status"
-      className={`px-5 py-3.5 rounded-xl text-[15px] font-medium flex items-center justify-between gap-3 border ${
+      className={`px-3.5 py-2.5 rounded-lg text-[14px] font-medium flex items-center justify-between gap-2.5 border ${
         msg.type === 'ok'
-          ? 'bg-[#ECFDF3] text-[#15803D] border-[#BBF7D0] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
-          : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] dark:bg-red-950/60 dark:text-red-200 dark:border-red-800'
+          ? 'bg-[#DAFBE1]/60 text-[#1A7F37] border-[#ACEEBB] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
+          : 'bg-[#FFEBE9]/70 text-[#CF222E] border-[#FFCECB] dark:bg-red-950/60 dark:text-red-200 dark:border-red-800'
       }`}
     >
       <span>{msg.text}</span>
@@ -274,9 +274,9 @@ export function CmsToastBanner({
         type="button"
         onClick={onClose}
         aria-label="Dismiss notice"
-        className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+        className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
       >
-        <X className="w-5 h-5" />
+        <X className="w-4 h-4" />
       </button>
     </div>
   );
@@ -300,25 +300,25 @@ export function CmsDrawer({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="fixed inset-0 bg-slate-950/60" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg h-full bg-white dark:bg-[#0A203B] border-l border-[#E4E7EC] dark:border-[#1B3657] shadow-2xl flex flex-col">
-        <div className="px-6 py-4 border-b border-[#E4E7EC] dark:border-[#1B3657] flex items-start justify-between gap-3">
+      <div className="fixed inset-0 bg-slate-950/50" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-md h-full bg-white dark:bg-[#0A203B] border-l border-[#D1D9E0] dark:border-[#1B3657] shadow-xl flex flex-col">
+        <div className="px-4 py-3 border-b border-[#E5E9EE] dark:border-[#1B3657] flex items-start justify-between gap-2.5">
           <div>
-            <h3 className="font-bold text-[20px] text-[#101828] dark:text-white">{title}</h3>
-            {subtitle && <p className="text-[14px] text-[#475467] dark:text-slate-300 mt-1">{subtitle}</p>}
+            <h3 className="font-semibold text-[16px] text-[#1F2328] dark:text-white">{title}</h3>
+            {subtitle && <p className="text-[13px] text-[#59636E] dark:text-slate-400 mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
             aria-label="Close drawer"
             onClick={onClose}
-            className="w-11 h-11 rounded-xl hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center justify-center shrink-0 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">{children}</div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-3.5">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-[#E4E7EC] dark:border-[#1B3657] flex items-center justify-end gap-3">
+          <div className="px-4 py-3 border-t border-[#E5E9EE] dark:border-[#1B3657] flex items-center justify-end gap-2">
             {footer}
           </div>
         )}
@@ -329,7 +329,7 @@ export function CmsDrawer({
 
 export function CmsHelpHint({ text }: { text: string }) {
   return (
-    <p className="text-[14px] text-[#475467] dark:text-slate-300 leading-relaxed mt-1">
+    <p className="text-[13px] text-[#59636E] dark:text-slate-400 leading-normal mt-1">
       {text}
     </p>
   );

@@ -492,16 +492,16 @@ export function WebsiteDesignerPage({
 
     const renderSectionTree = () => (
       <div className="flex flex-col h-full">
-        <div className="px-4 py-3.5 border-b border-[#E4E7EC] dark:border-[#1E3552] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="px-3.5 py-2.5 border-b border-[#E5E9EE] dark:border-[#1E3552] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <Layers className="w-4 h-4 text-[#FF7000]" />
-            <h2 className="text-[16px] font-bold text-[#101828] dark:text-white">Sections</h2>
+            <h2 className="text-[14px] font-semibold text-[#1F2328] dark:text-white">Sections</h2>
           </div>
           {selectedPage.editorKind === 'home' && (
-            <span className="text-[14px] text-[#475467] dark:text-slate-400">Drag or reorder</span>
+            <span className="text-[12px] text-[#59636E] dark:text-slate-400">Drag or reorder</span>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
           {sectionsForPage.map((sec, idx) => {
             const isSelected = selectedSectionId === sec.id;
             const canReorder = selectedPage.editorKind === 'home';
@@ -517,24 +517,24 @@ export function WebsiteDesignerPage({
                   }
                   setDraggedIdx(null);
                 }}
-                className={`rounded-xl border p-2.5 flex items-center gap-2 transition-colors ${
+                className={`rounded-lg border px-2.5 py-2 flex items-center gap-1.5 transition-colors ${
                   isSelected
                     ? 'border-[#FF7000] bg-[#FFF4EB] dark:bg-[#FF7000]/15'
-                    : 'border-[#E4E7EC] dark:border-[#1E3552] bg-white dark:bg-[#0D223B] hover:border-[#FF7000]/60'
+                    : 'border-[#D1D9E0]/80 dark:border-[#1E3552] bg-white dark:bg-[#0A203B] hover:border-[#FF7000]/60'
                 }`}
               >
                 {canReorder && (
-                  <GripVertical className="w-4 h-4 text-[#667085] shrink-0 cursor-grab" aria-hidden="true" />
+                  <GripVertical className="w-3.5 h-3.5 text-[#6E7781] shrink-0 cursor-grab" aria-hidden="true" />
                 )}
                 <button
                   type="button"
                   onClick={() => selectSection(sec.id)}
-                  className="flex-1 text-left min-w-0 py-1"
+                  className="flex-1 text-left min-w-0 py-0.5 cursor-pointer"
                 >
-                  <span className={`block text-[15px] font-semibold truncate ${sec.visible ? 'text-[#101828] dark:text-white' : 'text-[#667085] line-through'}`}>
+                  <span className={`block text-[13px] font-medium truncate ${sec.visible ? 'text-[#1F2328] dark:text-white' : 'text-[#6E7781] line-through'}`}>
                     {sec.label}
                   </span>
-                  <span className="block text-[14px] text-[#475467] dark:text-slate-400">
+                  <span className="block text-[12px] text-[#59636E] dark:text-slate-400">
                     {sec.visible ? 'Visible' : 'Hidden'}
                   </span>
                 </button>
@@ -546,18 +546,18 @@ export function WebsiteDesignerPage({
                         aria-label={`Move ${sec.label} up`}
                         disabled={idx === 0}
                         onClick={() => handleReorderHomeSection(idx, idx - 1)}
-                        className="w-8 h-8 rounded-lg border border-[#E4E7EC] dark:border-[#1E3552] flex items-center justify-center text-[#475467] dark:text-slate-300 hover:border-[#FF7000] disabled:opacity-35"
+                        className="w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-300 hover:border-[#FF7000] disabled:opacity-35 cursor-pointer"
                       >
-                        <ArrowUp className="w-4 h-4" />
+                        <ArrowUp className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         aria-label={`Move ${sec.label} down`}
                         disabled={idx === sectionsForPage.length - 1}
                         onClick={() => handleReorderHomeSection(idx, idx + 1)}
-                        className="w-8 h-8 rounded-lg border border-[#E4E7EC] dark:border-[#1E3552] flex items-center justify-center text-[#475467] dark:text-slate-300 hover:border-[#FF7000] disabled:opacity-35"
+                        className="w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-300 hover:border-[#FF7000] disabled:opacity-35 cursor-pointer"
                       >
-                        <ArrowDown className="w-4 h-4" />
+                        <ArrowDown className="w-3.5 h-3.5" />
                       </button>
                     </>
                   )}
@@ -566,9 +566,9 @@ export function WebsiteDesignerPage({
                       type="button"
                       aria-label={sec.visible ? `Hide ${sec.label}` : `Show ${sec.label}`}
                       onClick={() => handleToggleSectionVisible(sec)}
-                      className="w-8 h-8 rounded-lg border border-[#E4E7EC] dark:border-[#1E3552] flex items-center justify-center text-[#475467] dark:text-slate-300 hover:border-[#FF7000]"
+                      className="w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-300 hover:border-[#FF7000] cursor-pointer"
                     >
-                      {sec.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      {sec.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                     </button>
                   )}
                 </div>
@@ -577,7 +577,7 @@ export function WebsiteDesignerPage({
           })}
         </div>
         {selectedPage.openModule && (
-          <div className="p-3 border-t border-[#E4E7EC] dark:border-[#1E3552]">
+          <div className="p-2.5 border-t border-[#E5E9EE] dark:border-[#1E3552]">
             <button
               type="button"
               onClick={() => onNavigateModule(selectedPage.openModule!)}
@@ -917,15 +917,15 @@ export function WebsiteDesignerPage({
 
     const renderInspector = () => (
       <div className="flex flex-col h-full">
-        <div className="px-4 py-3 border-b border-[#E4E7EC] dark:border-[#1E3552]">
-          <p className="text-[14px] text-[#475467] dark:text-slate-400">Editing</p>
-          <h2 className="text-[17px] font-bold text-[#101828] dark:text-white truncate">
+        <div className="px-3.5 py-2.5 border-b border-[#E5E9EE] dark:border-[#1E3552]">
+          <p className="text-[12px] text-[#59636E] dark:text-slate-400">Editing</p>
+          <h2 className="text-[15px] font-semibold text-[#1F2328] dark:text-white truncate">
             {sectionsForPage.find((s) => s.id === selectedSectionId)?.label || selectedPage.name}
           </h2>
         </div>
 
         {/* 5 Standard Inspector Tabs */}
-        <div className="flex overflow-x-auto border-b border-[#E4E7EC] dark:border-[#1E3552] bg-[#F5F7FA] dark:bg-[#081B32] px-2 pt-2 gap-1">
+        <div className="flex overflow-x-auto border-b border-[#E5E9EE] dark:border-[#1E3552] bg-[#F6F8FA] dark:bg-[#081B32] px-1.5 pt-1.5 gap-0.5">
           {(
             [
               ['content', 'Content'],
@@ -939,10 +939,10 @@ export function WebsiteDesignerPage({
               key={id}
               type="button"
               onClick={() => setInspectorTab(id)}
-              className={`px-3 h-10 rounded-t-lg text-[14px] font-semibold whitespace-nowrap transition-colors ${
+              className={`px-2.5 h-8 rounded-t-md text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 inspectorTab === id
-                  ? 'bg-white dark:bg-[#0D223B] text-[#FF7000] border border-b-0 border-[#E4E7EC] dark:border-[#1E3552]'
-                  : 'text-[#475467] dark:text-slate-300 hover:text-[#101828]'
+                  ? 'bg-white dark:bg-[#0A203B] text-[#FF7000] border border-b-0 border-[#D1D9E0] dark:border-[#1E3552]'
+                  : 'text-[#59636E] dark:text-slate-400 hover:text-[#1F2328]'
               }`}
             >
               {label}
@@ -950,7 +950,7 @@ export function WebsiteDesignerPage({
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
           {inspectorTab === 'content' && (
             <>
               {selectedPage.editorKind === 'welcome' ? (
@@ -988,7 +988,7 @@ export function WebsiteDesignerPage({
                       rows={3}
                       value={draft.welcome.subtitle}
                       onChange={(e) => updateDraft((p) => ({ ...p, welcome: { ...p.welcome, subtitle: e.target.value } }))}
-                      className={`${CMS_INPUT_CLS} py-3 min-h-[96px]`}
+                      className={`${CMS_INPUT_CLS} py-2 min-h-[80px]`}
                     />
                   </label>
                   <label className="block">
@@ -1037,7 +1037,7 @@ export function WebsiteDesignerPage({
                       rows={5}
                       value={draft.about.bio}
                       onChange={(e) => updateDraft((p) => ({ ...p, about: { ...p.about, bio: e.target.value } }))}
-                      className={`${CMS_INPUT_CLS} py-3 min-h-[130px]`}
+                      className={`${CMS_INPUT_CLS} py-2 min-h-[112px]`}
                     />
                   </label>
                 </div>
@@ -1216,7 +1216,7 @@ export function WebsiteDesignerPage({
                       type="color"
                       value={draft.welcome.textColor || '#FFFFFF'}
                       onChange={(e) => updateDraft((p) => ({ ...p, welcome: { ...p.welcome, textColor: e.target.value } }))}
-                      className="w-full h-12 rounded-xl border border-[#D0D5DD] cursor-pointer p-1 bg-white"
+                      className="w-full h-9 rounded-lg border border-[#D1D9E0] cursor-pointer p-1 bg-white"
                     />
                   </label>
                 </>
@@ -1227,7 +1227,7 @@ export function WebsiteDesignerPage({
                   type="color"
                   value={draft.accentColor || '#FF7000'}
                   onChange={(e) => updateDraft((p) => ({ ...p, accentColor: e.target.value }))}
-                  className="w-full h-12 rounded-xl border border-[#D0D5DD] cursor-pointer p-1 bg-white"
+                  className="w-full h-9 rounded-lg border border-[#D1D9E0] cursor-pointer p-1 bg-white"
                 />
               </label>
               <label className="block">
@@ -1236,19 +1236,19 @@ export function WebsiteDesignerPage({
                   type="color"
                   value={draft.navyColor || '#081B32'}
                   onChange={(e) => updateDraft((p) => ({ ...p, navyColor: e.target.value }))}
-                  className="w-full h-12 rounded-xl border border-[#D0D5DD] cursor-pointer p-1 bg-white"
+                  className="w-full h-9 rounded-lg border border-[#D1D9E0] cursor-pointer p-1 bg-white"
                 />
               </label>
             </div>
           )}
 
           {inspectorTab === 'visibility' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {selectedPage.hasVisibilityToggle && (
-                <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
+                <label className="flex items-center justify-between gap-2.5 p-2.5 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
                   <div>
-                    <span className="block text-[15px] font-semibold text-[#101828] dark:text-white">Show {selectedPage.name}</span>
-                    <span className="block text-[14px] text-[#475467] dark:text-slate-400">Toggle page visibility on the live website</span>
+                    <span className="block text-[14px] font-medium text-[#1F2328] dark:text-white">Show {selectedPage.name}</span>
+                    <span className="block text-[12px] text-[#59636E] dark:text-slate-400">Toggle page visibility on the live website</span>
                   </div>
                   <input
                     type="checkbox"
@@ -1259,13 +1259,13 @@ export function WebsiteDesignerPage({
                         pageVisibility: { ...(p.pageVisibility || {}), [selectedPage.id]: e.target.checked },
                       }))
                     }
-                    className="w-5 h-5 accent-[#FF7000]"
+                    className="w-4 h-4 accent-[#FF7000]"
                   />
                 </label>
               )}
 
               {selectedPage.editorKind === 'welcome' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {(
                     [
                       ['enabled', 'Enable Welcome Page'],
@@ -1277,15 +1277,15 @@ export function WebsiteDesignerPage({
                       ['showSocials', 'Show Social Icons'],
                     ] as const
                   ).map(([key, label]) => (
-                    <label key={key} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
-                      <span className="text-[15px] font-medium text-[#101828] dark:text-slate-200">{label}</span>
+                    <label key={key} className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
+                      <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">{label}</span>
                       <input
                         type="checkbox"
                         checked={Boolean(draft.welcome[key])}
                         onChange={(e) =>
                           updateDraft((p) => ({ ...p, welcome: { ...p.welcome, [key]: e.target.checked } }))
                         }
-                        className="w-5 h-5 accent-[#FF7000]"
+                        className="w-4 h-4 accent-[#FF7000]"
                       />
                     </label>
                   ))}
@@ -1293,11 +1293,11 @@ export function WebsiteDesignerPage({
               )}
 
               {selectedPage.editorKind === 'home' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <p className={CMS_HELPER_CLS}>Show or hide individual Homepage sections.</p>
                   {sortedHomeSections.map((sec) => (
-                    <label key={sec.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] cursor-pointer">
-                      <span className="text-[15px] font-medium text-[#101828] dark:text-slate-200">{sec.label}</span>
+                    <label key={sec.id} className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
+                      <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">{sec.label}</span>
                       <input
                         type="checkbox"
                         checked={sec.visible}
@@ -1307,7 +1307,7 @@ export function WebsiteDesignerPage({
                             homeSections: p.homeSections.map((h) => (h.id === sec.id ? { ...h, visible: e.target.checked } : h)),
                           }))
                         }
-                        className="w-5 h-5 accent-[#FF7000]"
+                        className="w-4 h-4 accent-[#FF7000]"
                       />
                     </label>
                   ))}
@@ -1317,11 +1317,11 @@ export function WebsiteDesignerPage({
           )}
 
           {inspectorTab === 'advanced' && (
-            <div className="space-y-4">
-              <div className="rounded-xl bg-[#F5F7FA] dark:bg-[#081B32] border border-[#E4E7EC] dark:border-[#1E3552] p-3.5 text-[14px] space-y-1 text-[#475467] dark:text-slate-300">
-                <p><strong>Route:</strong> {selectedPage.path}</p>
-                <p><strong>Last Updated:</strong> {formatShortDate(draft.pageUpdatedAt?.[selectedPage.id])}</p>
-                <p><strong>Status:</strong> {isDirty ? 'Unsaved changes' : 'Saved in draft'}</p>
+            <div className="space-y-3">
+              <div className="rounded-lg bg-[#F6F8FA] dark:bg-[#081B32] border border-[#D1D9E0]/80 dark:border-[#1E3552] p-3 text-[13px] space-y-1 text-[#59636E] dark:text-slate-300">
+                <p><strong className="font-medium text-[#1F2328] dark:text-white">Route:</strong> {selectedPage.path}</p>
+                <p><strong className="font-medium text-[#1F2328] dark:text-white">Last Updated:</strong> {formatShortDate(draft.pageUpdatedAt?.[selectedPage.id])}</p>
+                <p><strong className="font-medium text-[#1F2328] dark:text-white">Status:</strong> {isDirty ? 'Unsaved changes' : 'Saved in draft'}</p>
               </div>
               <button
                 type="button"
@@ -1349,33 +1349,33 @@ export function WebsiteDesignerPage({
     );
 
     return (
-      <div className={`${fullscreen ? 'fixed inset-0 z-50 bg-[#F5F7FA] dark:bg-[#081B32]' : '-m-4 sm:-m-6 lg:-m-7 min-h-[calc(100vh-72px)] bg-[#F5F7FA] dark:bg-[#081B32]'} flex flex-col`}>
+      <div className={`${fullscreen ? 'fixed inset-0 z-50 bg-[#F6F8FA] dark:bg-[#081B32]' : '-m-4 sm:-m-5 lg:-m-6 min-h-[calc(100vh-56px)] bg-[#F6F8FA] dark:bg-[#081B32]'} flex flex-col`}>
         {/* Sticky Top Toolbar */}
-        <header className="sticky top-0 z-30 h-[68px] bg-white dark:bg-[#0D223B] border-b border-[#E4E7EC] dark:border-[#1E3552] px-3 sm:px-5 flex items-center justify-between gap-2 overflow-x-auto">
-          <div className="flex items-center gap-2.5 shrink-0">
+        <header className="sticky top-0 z-30 h-[56px] bg-white dark:bg-[#0A203B] border-b border-[#D1D9E0]/80 dark:border-[#1E3552] px-3 sm:px-4 flex items-center justify-between gap-2 overflow-x-auto">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setSelectedPageId(null)}
-              className="inline-flex items-center gap-1.5 h-11 px-3 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] text-[15px] font-semibold text-[#101828] dark:text-white hover:border-[#FF7000]"
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] text-[13px] font-medium text-[#1F2328] dark:text-white hover:bg-[#F6F8FA] cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Back</span>
             </button>
-            <div className="min-w-0">
-              <div className="text-[16px] font-bold text-[#101828] dark:text-white truncate">{selectedPage.name}</div>
-              <div className={`text-[14px] font-medium ${isDirty ? 'text-[#B45309]' : 'text-[#15803D]'}`}>
+            <div className="min-w-0 leading-tight">
+              <div className="text-[14px] font-semibold text-[#1F2328] dark:text-white truncate">{selectedPage.name}</div>
+              <div className={`text-[12px] font-medium ${isDirty ? 'text-[#9A6700]' : 'text-[#1A7F37]'}`}>
                 {isDirty ? 'Unsaved changes' : 'All changes saved'}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               aria-label="Undo"
               disabled={!history || history.past.length === 0}
               onClick={() => setHistory((h) => (h ? undoHistory(h) : h))}
-              className="w-11 h-11 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center text-[#344054] dark:text-slate-200 hover:border-[#FF7000] disabled:opacity-40"
+              className="w-8 h-8 rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-200 hover:bg-[#F6F8FA] disabled:opacity-40 cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -1384,20 +1384,20 @@ export function WebsiteDesignerPage({
               aria-label="Redo"
               disabled={!history || history.future.length === 0}
               onClick={() => setHistory((h) => (h ? redoHistory(h) : h))}
-              className="w-11 h-11 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center text-[#344054] dark:text-slate-200 hover:border-[#FF7000] disabled:opacity-40"
+              className="w-8 h-8 rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-200 hover:bg-[#F6F8FA] disabled:opacity-40 cursor-pointer"
             >
               <Redo2 className="w-4 h-4" />
             </button>
             <button type="button" onClick={handleSaveDraft} disabled={saving} className={CMS_BTN_SECONDARY}>
-              <Save className="w-4 h-4" />
+              <Save className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{saving ? 'Saving...' : 'Save Draft'}</span>
             </button>
             <button type="button" onClick={onOpenPreview} className={`${CMS_BTN_SECONDARY} hidden md:inline-flex`}>
-              <Eye className="w-4 h-4" />
+              <Eye className="w-3.5 h-3.5" />
               <span>Preview</span>
             </button>
             <button type="button" onClick={handlePublish} disabled={publishing} className={CMS_BTN_PRIMARY}>
-              <Check className="w-4 h-4" />
+              <Check className="w-3.5 h-3.5" />
               <span>{publishing ? 'Publishing...' : 'Publish'}</span>
             </button>
           </div>
@@ -1405,10 +1405,10 @@ export function WebsiteDesignerPage({
 
         {banner && (
           <div
-            className={`px-5 py-2.5 text-[15px] font-medium border-b ${
+            className={`px-4 py-2 text-[13px] font-medium border-b ${
               banner.kind === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
-                : 'bg-red-50 border-red-200 text-[#DC2626]'
+                ? 'bg-[#DAFBE1]/60 border-[#ACEEBB] text-[#1A7F37]'
+                : 'bg-[#FFEBE9]/70 border-[#FFCECB] text-[#CF222E]'
             }`}
           >
             {banner.text}
@@ -1416,7 +1416,7 @@ export function WebsiteDesignerPage({
         )}
 
         {/* Mobile 3-Pane Switcher */}
-        <div className="lg:hidden grid grid-cols-3 bg-white dark:bg-[#0D223B] border-b border-[#E4E7EC] dark:border-[#1E3552]">
+        <div className="lg:hidden grid grid-cols-3 bg-white dark:bg-[#0A203B] border-b border-[#E5E9EE] dark:border-[#1E3552]">
           {(
             [
               ['sections', 'Sections'],
@@ -1428,10 +1428,10 @@ export function WebsiteDesignerPage({
               key={id}
               type="button"
               onClick={() => setMobilePane(id)}
-              className={`h-12 text-[15px] font-semibold border-b-2 transition-colors ${
+              className={`h-10 text-[13px] font-medium border-b-2 transition-colors cursor-pointer ${
                 mobilePane === id
                   ? 'border-[#FF7000] text-[#FF7000]'
-                  : 'border-transparent text-[#475467] dark:text-slate-300'
+                  : 'border-transparent text-[#59636E] dark:text-slate-300'
               }`}
             >
               {label}
@@ -1443,8 +1443,8 @@ export function WebsiteDesignerPage({
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Left Panel: Section Tree */}
           <aside
-            className={`${mobilePane === 'sections' ? 'flex w-full' : 'hidden'} lg:flex flex-col bg-white dark:bg-[#0D223B] border-r border-[#E4E7EC] dark:border-[#1E3552] transition-all shrink-0 ${
-              leftOpen ? 'lg:w-[270px]' : 'lg:w-[44px]'
+            className={`${mobilePane === 'sections' ? 'flex w-full' : 'hidden'} lg:flex flex-col bg-white dark:bg-[#0A203B] border-r border-[#D1D9E0]/80 dark:border-[#1E3552] transition-all shrink-0 ${
+              leftOpen ? 'lg:w-[244px]' : 'lg:w-[40px]'
             }`}
           >
             {leftOpen || mobilePane === 'sections' ? (
@@ -1453,7 +1453,7 @@ export function WebsiteDesignerPage({
                   type="button"
                   aria-label="Collapse sections panel"
                   onClick={() => setLeftOpen(false)}
-                  className="hidden lg:flex absolute right-2 top-3 w-7 h-7 rounded-lg hover:bg-[#F2F4F7] dark:hover:bg-white/10 items-center justify-center text-[#475467] dark:text-slate-300"
+                  className="hidden lg:flex absolute right-2 top-2 w-7 h-7 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-white/10 items-center justify-center text-[#59636E] dark:text-slate-300 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1464,20 +1464,20 @@ export function WebsiteDesignerPage({
                 type="button"
                 aria-label="Expand sections panel"
                 onClick={() => setLeftOpen(true)}
-                className="w-full h-12 flex items-center justify-center text-[#475467] dark:text-slate-300 hover:text-[#FF7000]"
+                className="w-full h-10 flex items-center justify-center text-[#59636E] dark:text-slate-300 hover:text-[#FF7000] cursor-pointer"
               >
-                <ChevronRight className="w-5 h-5" />
+                <ChevronRight className="w-4 h-4" />
               </button>
             )}
           </aside>
 
           {/* Center Panel: Live Interactive Preview */}
           <main
-            className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex flex-1 flex-col min-w-0 bg-[#EAECF0] dark:bg-[#061526]`}
+            className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex flex-1 flex-col min-w-0 bg-[#EAEEF2] dark:bg-[#061526]`}
           >
             {/* Preview Controls */}
-            <div className="px-4 py-2.5 bg-white/90 dark:bg-[#0D223B]/90 border-b border-[#E4E7EC] dark:border-[#1E3552] flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] p-0.5">
+            <div className="px-3.5 py-2 bg-white/95 dark:bg-[#0A203B]/95 border-b border-[#E5E9EE] dark:border-[#1E3552] flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] bg-white dark:bg-[#081B32] p-0.5">
                 {(
                   [
                     ['desktop', Monitor, 'Desktop'],
@@ -1490,55 +1490,55 @@ export function WebsiteDesignerPage({
                     type="button"
                     aria-label={`${label} preview`}
                     onClick={() => setPreviewDevice(dev)}
-                    className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[14px] font-semibold transition-colors ${
-                      previewDevice === dev ? 'bg-[#FF7000] text-white' : 'text-[#475467] dark:text-slate-300 hover:text-[#101828]'
+                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
+                      previewDevice === dev ? 'bg-[#FF7000] text-white' : 'text-[#59636E] dark:text-slate-300 hover:text-[#1F2328]'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">{label}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   aria-label="Zoom out"
                   onClick={() => setZoom((z) => Math.max(70, z - 10))}
-                  className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] flex items-center justify-center text-[#344054] dark:text-slate-200"
+                  className="w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] bg-white dark:bg-[#081B32] flex items-center justify-center text-[#59636E] dark:text-slate-200 cursor-pointer"
                 >
-                  <ZoomOut className="w-4 h-4" />
+                  <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[14px] font-semibold w-12 text-center tabular-nums text-[#344054] dark:text-slate-200">{zoom}%</span>
+                <span className="text-[12px] font-medium w-10 text-center tabular-nums text-[#59636E] dark:text-slate-200">{zoom}%</span>
                 <button
                   type="button"
                   aria-label="Zoom in"
                   onClick={() => setZoom((z) => Math.min(120, z + 10))}
-                  className="w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] flex items-center justify-center text-[#344054] dark:text-slate-200"
+                  className="w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] bg-white dark:bg-[#081B32] flex items-center justify-center text-[#59636E] dark:text-slate-200 cursor-pointer"
                 >
-                  <ZoomIn className="w-4 h-4" />
+                  <ZoomIn className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
                   onClick={() => setFullscreen((v) => !v)}
-                  className="hidden sm:flex w-9 h-9 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] items-center justify-center text-[#344054] dark:text-slate-200"
+                  className="hidden sm:flex w-7 h-7 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] bg-white dark:bg-[#081B32] items-center justify-center text-[#59636E] dark:text-slate-200 cursor-pointer"
                 >
-                  {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                 </button>
                 <a
                   href={selectedPage.path}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#D0D5DD] dark:border-[#1E3552] bg-white dark:bg-[#081B32] text-[14px] font-semibold text-[#344054] dark:text-slate-200 hover:border-[#FF7000]"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[#D1D9E0] dark:border-[#1E3552] bg-white dark:bg-[#081B32] text-[12px] font-medium text-[#1F2328] dark:text-slate-200 hover:bg-[#F6F8FA]"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-3.5 h-3.5" />
                   <span className="hidden xl:inline">Open Page</span>
                 </a>
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto p-4 sm:p-6 flex justify-center items-start">
+            <div className="flex-1 overflow-auto p-4 flex justify-center items-start">
               <div
                 className={`${previewWidthClass} transition-all origin-top`}
                 style={zoom !== 100 ? { transform: `scale(${zoom / 100})` } : undefined}
@@ -1550,8 +1550,8 @@ export function WebsiteDesignerPage({
 
           {/* Right Panel: Inspector */}
           <aside
-            className={`${mobilePane === 'settings' ? 'flex w-full' : 'hidden'} lg:flex flex-col bg-white dark:bg-[#0D223B] border-l border-[#E4E7EC] dark:border-[#1E3552] transition-all shrink-0 ${
-              rightOpen ? 'lg:w-[360px]' : 'lg:w-[44px]'
+            className={`${mobilePane === 'settings' ? 'flex w-full' : 'hidden'} lg:flex flex-col bg-white dark:bg-[#0A203B] border-l border-[#D1D9E0]/80 dark:border-[#1E3552] transition-all shrink-0 ${
+              rightOpen ? 'lg:w-[336px]' : 'lg:w-[40px]'
             }`}
           >
             {rightOpen || mobilePane === 'settings' ? (
@@ -1560,7 +1560,7 @@ export function WebsiteDesignerPage({
                   type="button"
                   aria-label="Collapse inspector panel"
                   onClick={() => setRightOpen(false)}
-                  className="hidden lg:flex absolute right-2 top-3 w-7 h-7 rounded-lg hover:bg-[#F2F4F7] dark:hover:bg-white/10 items-center justify-center text-[#475467] dark:text-slate-300"
+                  className="hidden lg:flex absolute right-2 top-2 w-7 h-7 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-white/10 items-center justify-center text-[#59636E] dark:text-slate-300 cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1571,9 +1571,9 @@ export function WebsiteDesignerPage({
                 type="button"
                 aria-label="Expand inspector panel"
                 onClick={() => setRightOpen(true)}
-                className="w-full h-12 flex items-center justify-center text-[#475467] dark:text-slate-300 hover:text-[#FF7000]"
+                className="w-full h-10 flex items-center justify-center text-[#59636E] dark:text-slate-300 hover:text-[#FF7000] cursor-pointer"
               >
-                <ChevronLeft className="w-5 h-5" />
+                <ChevronLeft className="w-4 h-4" />
               </button>
             )}
           </aside>
@@ -1586,7 +1586,7 @@ export function WebsiteDesignerPage({
   // 14-PAGE WEBSITE DESIGNER GALLERY + GLOBAL SETTINGS
   // ==========================================================
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <CmsPageHeader
         title="Website Designer"
         subtitle="Choose any page below to visually edit its layout, banners, text, and visibility — or adjust global site settings."
@@ -1606,10 +1606,10 @@ export function WebsiteDesignerPage({
 
       {banner && (
         <div
-          className={`px-4 py-3 rounded-xl border text-[15px] font-medium ${
+          className={`px-3.5 py-2.5 rounded-lg border text-[13px] font-medium ${
             banner.kind === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
-              : 'bg-red-50 border-red-200 text-[#DC2626]'
+              ? 'bg-[#DAFBE1]/60 border-[#ACEEBB] text-[#1A7F37]'
+              : 'bg-[#FFEBE9]/70 border-[#FFCECB] text-[#CF222E]'
           }`}
         >
           {banner.text}
@@ -1617,40 +1617,40 @@ export function WebsiteDesignerPage({
       )}
 
       {/* 14-Page Preview Card Grid */}
-      <section className="space-y-4">
+      <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[22px] font-bold text-[#101828] dark:text-white">
+          <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">
             All Website Pages (14)
           </h2>
-          <span className="text-[15px] text-[#475467] dark:text-slate-300">
-            Click <strong>Edit Design</strong> on any page to open the visual editor.
+          <span className="text-[13px] text-[#59636E] dark:text-slate-400">
+            Click <strong className="font-medium text-[#1F2328] dark:text-slate-200">Edit Design</strong> on any page to open the visual editor.
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
           {DESIGNER_PAGES.map((page) => {
             const visible = draft.pageVisibility?.[page.id] !== false;
             return (
               <div
                 key={page.id}
-                className="rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E4E7EC] dark:border-[#1E3552] p-4 flex flex-col gap-3.5 shadow-sm hover:border-[#FF7000] transition-colors"
+                className="rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0]/80 dark:border-[#1E3552] p-3 flex flex-col gap-2.5 hover:border-[#FF7000] transition-colors"
               >
                 <PageMiniaturePreview page={page} config={draft} />
 
-                <div className="space-y-1 flex-1">
+                <div className="space-y-0.5 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[14px] font-semibold text-[#FF7000] tabular-nums">{page.number}</span>
-                    <span className={`text-[14px] font-semibold ${visible ? 'text-[#15803D]' : 'text-[#B45309]'}`}>
+                    <span className="text-[12px] font-medium text-[#FF7000] tabular-nums">{page.number}</span>
+                    <span className={`text-[12px] font-medium ${visible ? 'text-[#1A7F37]' : 'text-[#9A6700]'}`}>
                       {visible ? 'Visible' : 'Hidden'}
                     </span>
                   </div>
-                  <h3 className="text-[18px] font-bold text-[#101828] dark:text-white leading-snug">{page.name}</h3>
-                  <p className="text-[14px] text-[#475467] dark:text-slate-400">
+                  <h3 className="text-[16px] font-semibold text-[#1F2328] dark:text-white leading-snug">{page.name}</h3>
+                  <p className="text-[12px] text-[#59636E] dark:text-slate-400">
                     Updated: {formatShortDate(draft.pageUpdatedAt?.[page.id])}
                   </p>
                 </div>
 
-                <div className="flex flex-nowrap items-center gap-2 pt-3 border-t border-[#E4E7EC] dark:border-[#1E3552]">
+                <div className="flex flex-nowrap items-center gap-1.5 pt-2.5 border-t border-[#E5E9EE] dark:border-[#1E3552]">
                   <button
                     type="button"
                     onClick={() => {
@@ -1659,7 +1659,7 @@ export function WebsiteDesignerPage({
                       setInspectorTab('content');
                       setMobilePane('preview');
                     }}
-                    className="inline-flex items-center justify-center flex-1 min-w-0 h-11 px-3 rounded-xl bg-[#FF7000] hover:bg-[#DE5800] text-white text-[15px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center flex-1 min-w-0 h-8 px-3 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <span>Edit Design</span>
                   </button>
@@ -1668,18 +1668,18 @@ export function WebsiteDesignerPage({
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Preview ${page.name}`}
-                    className="w-10 h-11 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center text-[#344054] dark:text-slate-200 hover:border-[#FF7000] shrink-0"
+                    className="w-8 h-8 rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-200 hover:bg-[#F6F8FA] shrink-0"
                   >
-                    <ExternalLink className="w-4 h-4" />
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                   {page.hasVisibilityToggle && (
                     <button
                       type="button"
                       aria-label={visible ? `Hide ${page.name}` : `Show ${page.name}`}
                       onClick={() => handleToggleCardVisibility(page)}
-                      className="w-10 h-11 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] flex items-center justify-center text-[#344054] dark:text-slate-200 hover:border-[#FF7000] shrink-0 cursor-pointer"
+                      className="w-8 h-8 rounded-lg border border-[#D1D9E0] dark:border-[#1E3552] flex items-center justify-center text-[#59636E] dark:text-slate-200 hover:bg-[#F6F8FA] shrink-0 cursor-pointer"
                     >
-                      {visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      {visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                     </button>
                   )}
                 </div>
@@ -1691,7 +1691,7 @@ export function WebsiteDesignerPage({
 
       {/* Global Website Settings Section */}
       <CmsCard title="Global Website Settings" subtitle="Adjust site-wide appearance, identity, menus, footer, and languages in one place.">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { label: 'Site Identity & Logos', desc: 'Logo, favicon, personal photos & signature', icon: ImageIcon, target: 'site-identity' as AdminModuleKey },
             { label: 'Header & Navigation', desc: 'Top menu items and mobile drawer', icon: LayoutTemplate, target: 'template-editor' as AdminModuleKey, tab: 'navigation' },
@@ -1706,13 +1706,13 @@ export function WebsiteDesignerPage({
               key={item.label}
               type="button"
               onClick={() => onNavigateModule(item.target, item.tab ? { tab: item.tab } : undefined)}
-              className="text-left rounded-2xl border border-[#E4E7EC] dark:border-[#1E3552] p-4 hover:border-[#FF7000] hover:bg-[#FFF9F5] dark:hover:bg-[#FF7000]/10 transition-colors flex flex-col gap-2"
+              className="text-left rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] p-3 hover:border-[#FF7000] hover:bg-[#FFF9F5] dark:hover:bg-[#FF7000]/10 transition-colors flex flex-col gap-1.5 cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#FFF4EB] dark:bg-[#FF7000]/15 text-[#FF7000] flex items-center justify-center">
-                <item.icon className="w-5 h-5" />
+              <div className="w-8 h-8 rounded-lg bg-[#FFF4EB] dark:bg-[#FF7000]/15 text-[#FF7000] flex items-center justify-center">
+                <item.icon className="w-4 h-4" />
               </div>
-              <span className="text-[16px] font-bold text-[#101828] dark:text-white">{item.label}</span>
-              <span className="text-[14px] text-[#475467] dark:text-slate-400">{item.desc}</span>
+              <span className="text-[14px] font-semibold text-[#1F2328] dark:text-white">{item.label}</span>
+              <span className="text-[12px] text-[#59636E] dark:text-slate-400">{item.desc}</span>
             </button>
           ))}
         </div>

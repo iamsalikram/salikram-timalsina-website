@@ -179,11 +179,11 @@ export function VisualImageField({
   };
 
   return (
-    <div className="rounded-2xl border border-[#E4E7EC] dark:border-[#1B3657] bg-white dark:bg-[#0A203B] p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row gap-4">
+    <div className="rounded-xl border border-[#D1D9E0]/80 dark:border-[#1B3657] bg-white dark:bg-[#0A203B] p-3.5 space-y-3">
+      <div className="flex flex-col sm:flex-row gap-3.5">
         {/* Thumbnail Preview */}
         <div
-          className={`relative w-full sm:w-44 h-32 rounded-xl border border-[#E4E7EC] dark:border-[#1B3657] overflow-hidden shrink-0 flex items-center justify-center ${surfaceCls}`}
+          className={`relative w-full sm:w-36 h-24 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1B3657] overflow-hidden shrink-0 flex items-center justify-center ${surfaceCls}`}
         >
           {value ? (
             <>
@@ -210,21 +210,21 @@ export function VisualImageField({
               )}
             </>
           ) : (
-            <span className="text-[14px] font-medium text-[#667085] dark:text-slate-300 px-3 text-center">
+            <span className="text-[12px] font-medium text-[#6E7781] dark:text-slate-400 px-2 text-center">
               No image selected
             </span>
           )}
         </div>
 
         {/* Details & Controls */}
-        <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex-1 min-w-0 space-y-1.5">
           <div>
-            <h3 className="text-[16px] font-bold text-[#101828] dark:text-white">{label}</h3>
+            <h3 className="text-[14px] font-semibold text-[#1F2328] dark:text-white">{label}</h3>
             {whereUsed && <p className={CMS_HELPER_CLS}>{whereUsed}</p>}
           </div>
 
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-[#475467] dark:text-slate-300">
-            <span>Recommended: <strong>{recommendedDimensions}</strong> ({aspectRatio})</span>
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-[#59636E] dark:text-slate-400">
+            <span>Recommended: <strong className="font-medium text-[#1F2328] dark:text-slate-200">{recommendedDimensions}</strong> ({aspectRatio})</span>
             <span>Formats: {formats}</span>
             {naturalSize && (
               <span>Actual: {naturalSize.w} × {naturalSize.h} px</span>
@@ -232,7 +232,7 @@ export function VisualImageField({
             {fileSizeBytes > 0 && <span>Size: {formatBytes(fileSizeBytes)}</span>}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <input
               ref={inputRef}
               type="file"
@@ -246,7 +246,7 @@ export function VisualImageField({
               onClick={() => inputRef.current?.click()}
               className={CMS_BTN_PRIMARY}
             >
-              <Upload className="w-4 h-4" />
+              <Upload className="w-3.5 h-3.5" />
               <span>{uploading ? 'Uploading...' : value ? 'Replace Image' : 'Upload Image'}</span>
             </button>
             <button
@@ -254,7 +254,7 @@ export function VisualImageField({
               onClick={openLibrary}
               className={CMS_BTN_SECONDARY}
             >
-              <FolderOpen className="w-4 h-4" />
+              <FolderOpen className="w-3.5 h-3.5" />
               <span>Media Library</span>
             </button>
             {value && onFramingChange && (
@@ -263,7 +263,7 @@ export function VisualImageField({
                 onClick={() => setCropOpen(true)}
                 className={CMS_BTN_SECONDARY}
               >
-                <Crop className="w-4 h-4" />
+                <Crop className="w-3.5 h-3.5" />
                 <span>Crop &amp; Reposition</span>
               </button>
             )}
@@ -275,9 +275,9 @@ export function VisualImageField({
                   setNaturalSize(null);
                   setFileSizeBytes(0);
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-[15px] font-semibold text-[#DC2626] hover:bg-[#FEF2F2] dark:hover:bg-red-950/30 cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg text-[13px] font-medium text-[#CF222E] hover:bg-[#FFEBE9]/60 dark:hover:bg-red-950/30 cursor-pointer"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Remove</span>
               </button>
             )}
@@ -288,7 +288,7 @@ export function VisualImageField({
       {/* Alt Text (always accessible) */}
       {onFramingChange && (
         <label className="block space-y-1">
-          <span className="text-[15px] font-semibold text-[#101828] dark:text-slate-100">Alt Text (accessibility description)</span>
+          <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">Alt Text (accessibility description)</span>
           <input
             type="text"
             className={CMS_INPUT_CLS}
@@ -304,13 +304,13 @@ export function VisualImageField({
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#475467] dark:text-slate-300 hover:text-[#101828] dark:hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1 text-[13px] font-medium text-[#59636E] dark:text-slate-400 hover:text-[#1F2328] dark:hover:text-white cursor-pointer"
         >
-          <ChevronDown className={`w-4 h-4 transition-transform ${showAdvanced ? '' : '-rotate-90'}`} />
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? '' : '-rotate-90'}`} />
           <span>Advanced URL setting</span>
         </button>
         {showAdvanced && (
-          <div className="mt-2 space-y-1">
+          <div className="mt-1.5 space-y-1">
             <input
               type="text"
               className={CMS_INPUT_CLS}
@@ -326,27 +326,27 @@ export function VisualImageField({
       {/* Media Library Picker Modal */}
       {pickerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Choose ${label} from Media Library`}
         >
-          <div className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-[#0A203B] border border-[#E4E7EC] dark:border-[#1B3657] shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E4E7EC] dark:border-[#1B3657] flex items-center justify-between gap-3">
+          <div className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0] dark:border-[#1B3657] shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#E5E9EE] dark:border-[#1B3657] flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-bold text-[18px] text-[#101828] dark:text-white">Choose from Media Library</h3>
-                <p className="text-[14px] text-[#475467] dark:text-slate-300">For: {label}</p>
+                <h3 className="font-semibold text-[16px] text-[#1F2328] dark:text-white">Choose from Media Library</h3>
+                <p className="text-[12px] text-[#59636E] dark:text-slate-400">For: {label}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setPickerOpen(false)}
-                className="w-11 h-11 rounded-xl hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] flex items-center justify-center"
+                className="w-8 h-8 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center justify-center cursor-pointer"
                 aria-label="Close Media Library picker"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 border-b border-[#E4E7EC] dark:border-[#1B3657]">
+            <div className="p-3 border-b border-[#E5E9EE] dark:border-[#1B3657]">
               <input
                 type="search"
                 className={CMS_INPUT_CLS}
@@ -355,15 +355,15 @@ export function VisualImageField({
                 onChange={(e) => setMediaQuery(e.target.value)}
               />
             </div>
-            <div className="p-5 overflow-y-auto flex-1">
+            <div className="p-4 overflow-y-auto flex-1">
               {mediaLoading ? (
-                <p className="text-[15px] text-[#475467] py-10 text-center">Loading Media Library...</p>
+                <p className="text-[14px] text-[#59636E] py-8 text-center">Loading Media Library...</p>
               ) : filteredMedia.length === 0 ? (
-                <p className="text-[15px] text-[#475467] py-10 text-center">
+                <p className="text-[14px] text-[#59636E] py-8 text-center">
                   No matching assets yet. Close this dialog and click Upload Image to add one.
                 </p>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                   {filteredMedia.map((item) => {
                     const isImg =
                       (item.mimeType && item.mimeType.startsWith('image/')) ||
@@ -379,24 +379,24 @@ export function VisualImageField({
                           setPickerOpen(false);
                           flash('ok', `Selected "${item.fileName}". Save Draft and Publish to apply.`);
                         }}
-                        className={`text-left rounded-xl border overflow-hidden transition-colors cursor-pointer ${
+                        className={`text-left rounded-lg border overflow-hidden transition-colors cursor-pointer ${
                           selected
-                            ? 'border-[#FF7000] ring-2 ring-[#FF7000]/30'
-                            : 'border-[#E4E7EC] dark:border-[#1B3657] hover:border-[#FF7000]'
+                            ? 'border-[#FF7000] ring-2 ring-[#FF7000]/25'
+                            : 'border-[#D1D9E0] dark:border-[#1B3657] hover:border-[#FF7000]'
                         }`}
                       >
-                        <div className="aspect-square bg-[#F5F7FA] dark:bg-[#08192E] flex items-center justify-center overflow-hidden">
+                        <div className="aspect-square bg-[#F6F8FA] dark:bg-[#08192E] flex items-center justify-center overflow-hidden">
                           {isImg ? (
                             <img src={item.url} alt={item.altText || item.fileName} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="text-[14px] font-bold text-[#475467] uppercase">
+                            <span className="text-[12px] font-semibold text-[#59636E] uppercase">
                               {(item.fileName.split('.').pop() || 'FILE').slice(0, 5)}
                             </span>
                           )}
                         </div>
-                        <div className="p-2.5">
-                          <p className="text-[14px] font-semibold text-[#101828] dark:text-white truncate">{item.fileName}</p>
-                          <p className="text-[14px] text-[#475467] dark:text-slate-300 truncate">{item.folder || 'library'}</p>
+                        <div className="p-2">
+                          <p className="text-[13px] font-medium text-[#1F2328] dark:text-white truncate">{item.fileName}</p>
+                          <p className="text-[12px] text-[#59636E] dark:text-slate-400 truncate">{item.folder || 'library'}</p>
                         </div>
                       </button>
                     );
@@ -411,35 +411,35 @@ export function VisualImageField({
       {/* Crop & Reposition Modal */}
       {cropOpen && onFramingChange && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/55 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Crop and reposition ${label}`}
         >
-          <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#0A203B] border border-[#E4E7EC] dark:border-[#1B3657] shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E4E7EC] dark:border-[#1B3657] flex items-center justify-between gap-3">
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0] dark:border-[#1B3657] shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#E5E9EE] dark:border-[#1B3657] flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-bold text-[18px] text-[#101828] dark:text-white">Crop &amp; Reposition</h3>
-                <p className="text-[14px] text-[#475467] dark:text-slate-300">{label} · {aspectRatio}</p>
+                <h3 className="font-semibold text-[16px] text-[#1F2328] dark:text-white">Crop &amp; Reposition</h3>
+                <p className="text-[12px] text-[#59636E] dark:text-slate-400">{label} · {aspectRatio}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setCropOpen(false)}
-                className="w-11 h-11 rounded-xl hover:bg-[#F5F7FA] dark:hover:bg-[#122D4F] flex items-center justify-center"
+                className="w-8 h-8 rounded-md hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center justify-center cursor-pointer"
                 aria-label="Close crop dialog"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-4">
+            <div className="p-4 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-3">
                 <div>
-                  <div className="flex items-center gap-2 text-[14px] font-semibold mb-1.5">
-                    <Monitor className="w-4 h-4 text-[#FF7000]" />
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium mb-1">
+                    <Monitor className="w-3.5 h-3.5 text-[#FF7000]" />
                     <span>Desktop Preview</span>
                   </div>
-                  <div className="relative h-44 rounded-xl overflow-hidden border-2 border-[#FF7000]/70 bg-[#081B32]">
+                  <div className="relative h-40 rounded-lg overflow-hidden border border-[#FF7000]/70 bg-[#081B32]">
                     <img src={value} alt={label} style={imgStyle} className="w-full h-full" />
                     {Number(safeFraming.overlayOpacity) > 0 && (
                       <div
@@ -450,11 +450,11 @@ export function VisualImageField({
                   </div>
                 </div>
                 <div>
-                  <div className="flex items-center gap-2 text-[14px] font-semibold mb-1.5">
-                    <Smartphone className="w-4 h-4 text-[#FF7000]" />
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium mb-1">
+                    <Smartphone className="w-3.5 h-3.5 text-[#FF7000]" />
                     <span>Mobile Preview</span>
                   </div>
-                  <div className="relative w-36 h-48 mx-auto rounded-xl overflow-hidden border-2 border-[#E4E7EC] dark:border-[#1B3657] bg-[#081B32]">
+                  <div className="relative w-32 h-44 mx-auto rounded-lg overflow-hidden border border-[#D1D9E0] dark:border-[#1B3657] bg-[#081B32]">
                     <img
                       src={safeFraming.mobileUrl || value}
                       alt={`${label} mobile`}
@@ -465,9 +465,9 @@ export function VisualImageField({
                 </div>
               </div>
 
-              <div className="space-y-4 text-[15px]">
+              <div className="space-y-3 text-[13px]">
                 <label className="block space-y-1">
-                  <span className="font-semibold">Horizontal Position ({safeFraming.focalX}%)</span>
+                  <span className="font-medium">Horizontal Position ({safeFraming.focalX}%)</span>
                   <input
                     type="range"
                     min={0}
@@ -478,7 +478,7 @@ export function VisualImageField({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="font-semibold">Vertical Position ({safeFraming.focalY}%)</span>
+                  <span className="font-medium">Vertical Position ({safeFraming.focalY}%)</span>
                   <input
                     type="range"
                     min={0}
@@ -489,7 +489,7 @@ export function VisualImageField({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="font-semibold">Zoom ({safeFraming.zoom?.toFixed(2)}×)</span>
+                  <span className="font-medium">Zoom ({safeFraming.zoom?.toFixed(2)}×)</span>
                   <input
                     type="range"
                     min={1}
@@ -501,7 +501,7 @@ export function VisualImageField({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="font-semibold">Image Fit</span>
+                  <span className="font-medium">Image Fit</span>
                   <select
                     className={CMS_INPUT_CLS}
                     value={safeFraming.fit}
@@ -511,30 +511,30 @@ export function VisualImageField({
                     <option value="contain">Contain (show entire image)</option>
                   </select>
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
                   <label className="block space-y-1">
-                    <span className="font-semibold">Overlay Colour</span>
+                    <span className="font-medium">Overlay Colour</span>
                     <input
                       type="color"
                       value={safeFraming.overlayColor}
                       onChange={(e) => onFramingChange({ ...safeFraming, overlayColor: e.target.value })}
-                      className="w-full h-11 rounded-xl border border-[#D0D5DD] cursor-pointer"
+                      className="w-full h-9 rounded-lg border border-[#D0D5DD] cursor-pointer"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="font-semibold">Overlay ({safeFraming.overlayOpacity}%)</span>
+                    <span className="font-medium">Overlay ({safeFraming.overlayOpacity}%)</span>
                     <input
                       type="range"
                       min={0}
                       max={85}
                       value={safeFraming.overlayOpacity}
                       onChange={(e) => onFramingChange({ ...safeFraming, overlayOpacity: Number(e.target.value) })}
-                      className="w-full accent-[#FF7000] mt-2.5"
+                      className="w-full accent-[#FF7000] mt-2"
                     />
                   </label>
                 </div>
                 <label className="block space-y-1">
-                  <span className="font-semibold">Brightness ({safeFraming.brightness}%)</span>
+                  <span className="font-medium">Brightness ({safeFraming.brightness}%)</span>
                   <input
                     type="range"
                     min={60}
@@ -545,7 +545,7 @@ export function VisualImageField({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="font-semibold">Separate Mobile Image (optional URL)</span>
+                  <span className="font-medium">Separate Mobile Image (optional URL)</span>
                   <input
                     type="text"
                     className={CMS_INPUT_CLS}
@@ -557,7 +557,7 @@ export function VisualImageField({
               </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-[#E4E7EC] dark:border-[#1B3657] flex items-center justify-end gap-3">
+            <div className="px-4 py-3 border-t border-[#E5E9EE] dark:border-[#1B3657] flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => onFramingChange({ focalX: 50, focalY: 50, zoom: 1, fit: 'cover', overlayColor: '#081B32', overlayOpacity: 0, brightness: 100, mobileUrl: '', altText: safeFraming.altText })}

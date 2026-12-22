@@ -96,36 +96,37 @@
 
 /* =====================================================================
    IAMSALIKRAM Administration Console v1.1.0 Design System (Scoped)
-   Does NOT modify public .v2-editorial website styling.
+   Compact, refined GitHub / Notion density. Does NOT affect .v2-editorial.
    ===================================================================== */
 .cms-admin {
   --cms-sidebar: #081B32;
   --cms-accent: #FF7000;
   --cms-accent-hover: #DE5800;
   --cms-accent-text: #C24900;
-  --cms-bg: #F5F7FA;
+  --cms-bg: #F6F8FA;
   --cms-surface: #FFFFFF;
   --cms-surface-muted: #F9FAFB;
-  --cms-text: #101828;
-  --cms-text-secondary: #475467;
-  --cms-border: #E4E7EC;
-  --cms-border-strong: #D0D5DD;
-  --cms-success: #15803D;
-  --cms-warning: #B45309;
-  --cms-error: #DC2626;
-  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --cms-text: #1F2328;
+  --cms-text-secondary: #59636E;
+  --cms-border: #D1D9E0;
+  --cms-border-strong: #B8C2CC;
+  --cms-success: #1A7F37;
+  --cms-warning: #9A6700;
+  --cms-error: #CF222E;
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--cms-bg);
   color: var(--cms-text);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 .dark .cms-admin {
   --cms-bg: #041224;
   --cms-surface: #0A203B;
   --cms-surface-muted: #08192E;
-  --cms-text: #F8FAFC;
-  --cms-text-secondary: #CBD5E1;
+  --cms-text: #F0F6FC;
+  --cms-text-secondary: #9FB1C5;
   --cms-border: #1B3657;
   --cms-border-strong: #274870;
   --cms-accent-text: #FF9C4D;
@@ -141,36 +142,53 @@
 .cms-admin h2,
 .cms-admin h3,
 .cms-admin h4 {
-  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* Enforce readable CMS minimum font sizing inside legacy sub-modules */
+/* Keep legacy micro-text readable at 12px minimum (metadata & badges) */
 .cms-admin .text-\[9px\],
 .cms-admin .text-\[9\.5px\],
 .cms-admin .text-\[10px\],
 .cms-admin .text-\[10\.5px\],
 .cms-admin .text-\[11px\],
-.cms-admin .text-\[11\.5px\],
-.cms-admin .text-\[12px\],
-.cms-admin .text-\[12\.5px\],
-.cms-admin .text-\[13px\],
-.cms-admin .text-xs {
-  font-size: 0.875rem; /* 14px minimum helper floor */
-  line-height: 1.45;
+.cms-admin .text-\[11\.5px\] {
+  font-size: 0.75rem; /* 12px metadata/badge floor */
+  line-height: 1.4;
 }
 
 .cms-admin .cms-badge-count {
-  font-size: 0.8125rem;
-  line-height: 1.2;
+  font-size: 0.75rem; /* 12px */
+  line-height: 1.15;
 }
 
+/* Compact desktop form controls */
 .cms-admin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
 .cms-admin select {
-  min-height: 46px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.cms-admin textarea {
+  font-size: 14px;
+}
+
+/* Prevent automatic iOS/mobile browser zoom on focused inputs */
+@media (max-width: 767px) {
+  .cms-admin input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  .cms-admin select,
+  .cms-admin textarea {
+    font-size: 16px !important;
+    min-height: 42px;
+  }
 }
 
 .cms-admin table {
-  font-size: 0.9375rem; /* 15px table content */
+  font-size: 0.875rem; /* 14px table content */
+}
+
+.cms-admin th {
+  font-size: 0.75rem; /* 12px table headers */
+  font-weight: 500;
 }
 
 .cms-admin :focus-visible {
@@ -180,7 +198,7 @@
 
 /* Subtle custom scrollbar for dark navy sidebar */
 .cms-sidebar-scroll::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 .cms-sidebar-scroll::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.16);
