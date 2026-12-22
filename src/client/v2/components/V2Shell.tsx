@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useDeviceClock } from '../../hooks/useDeviceClock';
 import { useV2I18n } from '../../i18n/v2I18n';
@@ -79,7 +80,10 @@ export function V2Shell({
     { href: '/welcome', label: t('nav.welcome') },
   ];
 
-  const publicEmail = v2Config.publicContactEmail || 'info@salikramtimalsina.com.np';
+  const identity = resolveSiteIdentity(v2Config, settings, locale);
+  const publicEmail = identity.publicContactEmail;
+  const headerLogoUrl =
+    themeMode === 'dark' ? identity.headerLogoDarkUrl : identity.headerLogoLightUrl;
   const weatherTemp =
     clock.weather?.available && clock.weather.tempC !== undefined
       ? v2Config.clockWeather.weatherUnit === 'F'
@@ -186,8 +190,9 @@ export function V2Shell({
             <V2BrandLogo
               variant="light"
               compact
-              logoUrl={v2Config.assets.logoLightUrl || v2Config.assets.primaryLogoUrl}
-              name={t('brand.name')}
+              logoUrl={headerLogoUrl}
+              mobileLogoUrl={identity.mobileLogoUrl}
+              name={identity.displayPersonalName}
             />
           </Link>
 
@@ -326,9 +331,9 @@ export function V2Shell({
               <Link href="/" className="inline-block">
                 <V2BrandLogo
                   variant="dark"
-                  logoUrl={v2Config.assets.footerLogoUrl || v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl || v2Config.assets.primaryLogoUrl}
-                  name={t('brand.name')}
-                  tagline={t('brand.tagline')}
+                  logoUrl={identity.footerLogoUrl}
+                  name={identity.displayPersonalName}
+                  tagline={identity.tagline}
                 />
               </Link>
             </div>
@@ -344,7 +349,7 @@ export function V2Shell({
               </a>
               <p className="flex items-center gap-2 text-slate-300">
                 <MapPin className="w-4 h-4 shrink-0" />
-                <span>Kathmandu, Nepal</span>
+                <span>{identity.publicLocation}</span>
               </p>
             </div>
 
@@ -355,7 +360,7 @@ export function V2Shell({
           </div>
 
           <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-            <span>{settings.footerCopyright || '© 2026 Salikram Timalsina. All rights reserved.'}</span>
+            <span>{identity.copyrightText}</span>
             <div className="flex flex-wrap items-center gap-4">
               <Link href="/privacy-policy" className="hover:text-white transition-colors">Privacy Policy</Link>
               <Link href="/terms-of-service" className="hover:text-white transition-colors">Terms</Link>

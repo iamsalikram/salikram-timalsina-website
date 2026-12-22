@@ -15,6 +15,7 @@ import {
   Languages,
   Layers,
   LayoutTemplate,
+  Lock,
   Maximize2,
   Minimize2,
   Monitor,
@@ -1700,6 +1701,7 @@ export function WebsiteDesignerPage({
             { label: 'Languages', desc: 'English & Nepali interface labels', icon: Languages, target: 'languages' as AdminModuleKey },
             { label: 'Welcome Page', desc: 'Opening cover, clock & entrance motion', icon: Globe, target: 'welcome-page' as AdminModuleKey },
             { label: 'Homepage Sections', desc: 'Order & toggle front page blocks', icon: Type, target: 'home-manager' as AdminModuleKey },
+            { label: 'Admin Login Appearance', desc: 'Customise sign-in screen title, hero & theme', icon: Lock, target: 'login-appearance' as AdminModuleKey },
             { label: 'General Settings', desc: 'Site timezone, SEO & preferences', icon: Settings, target: 'settings' as AdminModuleKey },
           ].map((item) => (
             <button

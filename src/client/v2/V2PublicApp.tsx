@@ -12,6 +12,7 @@ import {
 import { useRouter } from '../router';
 import { V2I18nProvider } from '../i18n/v2I18n';
 import { mergeV2SiteConfig } from '../../shared/v2Defaults';
+import { resolveSiteIdentity } from '../../shared/v2Identity';
 import {
   V2_PREVIEW_GUESTBOOK,
   V2_PREVIEW_LIFE_LATELY,
@@ -111,20 +112,62 @@ export function DigitalSpaceApp({
   }, [isPreviewMode, isDevPreviewRoute]);
 
   const v2Config = mergeV2SiteConfig(bundle?.config);
+  const identity = resolveSiteIdentity(v2Config, data.settings);
 
-  // Sync custom CMS favicon when uploaded in Site Identity
+  // Sync custom CMS icons, description, OpenGraph & social sharing metadata from Site Identity
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const customFavicon = String(v2Config.assets.faviconUrl || '').trim();
-    if (!customFavicon) return;
-    let iconLink = document.head.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
-    if (!iconLink) {
-      iconLink = document.createElement('link');
-      iconLink.rel = 'icon';
-      document.head.appendChild(iconLink);
+    const upsertMeta = (selector: string, attrs: Record<string, string>, content: string) => {
+      if (!content) return;
+      let el = document.head.querySelector(selector) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    const upsertLink = (selector: string, attrs: Record<string, string>, href: string) => {
+      if (!href) return;
+      let link = document.head.querySelector(selector) as HTMLLinkElement | null;
+      if (!link) {
+        link = document.createElement('link');
+        for (const [k, v] of Object.entries(attrs)) link.setAttribute(k, v);
+        document.head.appendChild(link);
+      }
+      link.href = href;
+    };
+
+    upsertLink('link[rel="icon"]:not([sizes])', { rel: 'icon' }, identity.faviconUrl);
+    upsertLink('link[rel="icon"][sizes="192x192"]', { rel: 'icon', sizes: '192x192' }, identity.browserIconUrl);
+    upsertLink('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon' }, identity.appleTouchIconUrl);
+
+    if (identity.siteDisplayName) {
+      upsertMeta('meta[property="og:site_name"]', { property: 'og:site_name' }, identity.siteDisplayName);
+      if (pathname === '/' || pathname === '/welcome' || pathname.startsWith('/__preview/site')) {
+        document.title = identity.siteDisplayName;
+        upsertMeta('meta[property="og:title"]', { property: 'og:title' }, identity.siteDisplayName);
+        upsertMeta('meta[name="twitter:title"]', { name: 'twitter:title' }, identity.siteDisplayName);
+      }
     }
-    iconLink.href = customFavicon;
-  }, [v2Config.assets.faviconUrl]);
+    if (identity.websiteDescription) {
+      upsertMeta('meta[name="description"]', { name: 'description' }, identity.websiteDescription);
+      upsertMeta('meta[property="og:description"]', { property: 'og:description' }, identity.websiteDescription);
+      upsertMeta('meta[name="twitter:description"]', { name: 'twitter:description' }, identity.websiteDescription);
+    }
+    if (identity.socialShareImageUrl) {
+      upsertMeta('meta[property="og:image"]', { property: 'og:image' }, identity.socialShareImageUrl);
+      upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image' }, identity.socialShareImageUrl);
+    }
+  }, [
+    identity.faviconUrl,
+    identity.browserIconUrl,
+    identity.appleTouchIconUrl,
+    identity.siteDisplayName,
+    identity.websiteDescription,
+    identity.socialShareImageUrl,
+    pathname,
+  ]);
 
   const allowSeedFallback = Boolean(!previewAuthError && (isPreviewMode || import.meta.env.DEV));
 
@@ -211,7 +254,7 @@ export function DigitalSpaceApp({
   const previewBanner = isPreviewMode ? (
     <div className="v2-no-print bg-[#FF7000] text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
       <div className="flex items-center gap-2 font-semibold">
-        <span>Draft Preview — Salikram Timalsina — Digital Space</span>
+        <span>Draft Preview — {identity.siteDisplayName}</span>
         <span className="hidden sm:inline opacity-90">· Public submissions paused</span>
       </div>
       <div className="flex items-center gap-2">

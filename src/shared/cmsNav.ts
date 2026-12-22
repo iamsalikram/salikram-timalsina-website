@@ -65,6 +65,7 @@ export const CMS_NAV_GROUPS: CmsNavGroup[] = [
       { id: 'wd-mobile', key: 'template-editor', label: 'Mobile Appearance', labelNe: 'मोबाइल रूप', tab: 'layout', advancedOnly: true },
       { id: 'wd-langs', key: 'languages', label: 'Languages', labelNe: 'भाषाहरू' },
       { id: 'wd-clock', key: 'welcome-page', label: 'Clock, Date and Weather', labelNe: 'घडी, मिति र मौसम', tab: 'information' },
+      { id: 'wd-login-app', key: 'login-appearance', label: 'Admin Login Appearance', labelNe: 'लगइन पृष्ठ डिजाइन' },
     ],
   },
   {
@@ -203,8 +204,8 @@ export const CMS_NAV_GROUPS: CmsNavGroup[] = [
     items: [
       { id: 'set-gen', key: 'settings', label: 'General Settings', labelNe: 'सामान्य सेटिङ' },
       { id: 'set-maint', key: 'maintenance', label: 'Maintenance Centre', labelNe: 'मर्मत केन्द्र' },
-      { id: 'set-users', key: 'users', label: 'Users and Permissions', labelNe: 'प्रयोगकर्ता र अनुमति', advancedOnly: true },
-      { id: 'set-sec', key: 'security', label: 'Security', labelNe: 'सुरक्षा', advancedOnly: true },
+      { id: 'set-account', key: 'account', label: 'My Account', labelNe: 'मेरो खाता' },
+      { id: 'set-sec', key: 'account', label: 'Security', labelNe: 'सुरक्षा', tab: 'security', advancedOnly: true },
       { id: 'set-int', key: 'integrations', label: 'Integrations', labelNe: 'इन्टिग्रेसनहरू', advancedOnly: true },
       { id: 'set-bak', key: 'backup', label: 'Backup and Restore', labelNe: 'ब्याकअप र पुनर्स्थापना' },
       { id: 'set-logs', key: 'activity-logs', label: 'Activity Logs', labelNe: 'गतिविधि लग', advancedOnly: true },
@@ -249,6 +250,8 @@ export const ALL_VALID_ADMIN_MODULES = new Set<AdminModuleKey>([
   'guestbook',
   'life-lately',
   'languages',
+  'login-appearance',
+  'account',
   'help',
 ]);
 
@@ -267,6 +270,10 @@ export function resolveCmsRouteAlias(rawSegment: string): { module: AdminModuleK
   if (seg === 'footer') return { module: 'template-editor', defaultTab: 'footer' };
   if (seg === 'social') return { module: 'template-editor', defaultTab: 'social' };
   if (seg === 'docs' || seg === 'guide' || seg === 'documentation') return { module: 'help' };
+  if (seg === 'my-account' || seg === 'users' || seg === 'roles' || seg === 'permissions') return { module: 'account' };
+  if (seg === 'security') return { module: 'account', defaultTab: 'security' };
+  if (seg === 'sessions') return { module: 'account', defaultTab: 'sessions' };
+  if (seg === 'admin-login-appearance' || seg === 'login-design') return { module: 'login-appearance' };
   if (ALL_VALID_ADMIN_MODULES.has(seg as AdminModuleKey)) {
     return { module: seg as AdminModuleKey };
   }

@@ -41,6 +41,8 @@ import { computeReadingStats, sanitizePageContent, sanitizeRichArticleHtml } fro
 import { injectSeoIntoHtml, resolveServerRouteSeoMeta } from './src/shared/seoServer';
 import { buildEnhancedOverviewPayload, handlePhase2AdminRoute } from './src/server/phase2AdminHandlers';
 import { handlePhase3AdminRoute } from './src/server/phase3AdminHandlers';
+import { AdminAuthRepository } from './src/server/db/adminAuthRepo';
+import { handleAdminAuthRoute, resolveAuthContext } from './src/server/adminAuthHandlers';
 import {
   handlePublicContactSubmission,
   handlePublicNewsletterSubscription,
@@ -146,6 +148,39 @@ async function resolveAdminAuth(req: AuthedRequest, res: Response, next: NextFun
     const session = verifySessionToken(token);
     if (session) {
       req.adminSession = session;
+      return next();
+    }
+  }
+
+  // 2.5 Check native server-side single-owner session cookie
+  const cookieStr = req.headers.cookie || '';
+  if (cookieStr.includes('st_admin_session=')) {
+    const authRepo = new AdminAuthRepository(createSqliteSqlDb(repo.getRawDb()));
+    const proto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : req.protocol;
+    const host = req.get('host') || 'localhost:3000';
+    const webReq = new Request(`${proto}://${host}${req.originalUrl}`, {
+      method: req.method,
+      headers: req.headers as Record<string, string>,
+    });
+    const ctx = await resolveAuthContext({
+      request: webReq,
+      env: {
+        ADMIN_OWNER_EMAIL: process.env.ADMIN_OWNER_EMAIL || (IS_PROD ? undefined : 'iamsalikram2057@gmail.com'),
+        ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'native'),
+        CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
+        CF_ACCESS_AUDIENCE: process.env.CF_ACCESS_AUDIENCE,
+        isProduction: IS_PROD,
+      },
+      authRepo,
+    });
+    if (ctx.nativeAuthenticated && ctx.owner) {
+      req.adminSession = {
+        userId: ctx.owner.id,
+        email: ctx.owner.email,
+        name: ctx.owner.name,
+        role: ctx.owner.role,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      };
       return next();
     }
   }
@@ -785,110 +820,163 @@ async function startServer() {
     return res.type('text/plain').send(`${adsTxt.content}\n`);
   });
 
-  // ============== AUTH ENDPOINTS ==============
-  app.get('/api/auth/status', async (req: AuthedRequest, res) => {
-    const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    const hasClaimedPassword = await repo.hasAnyAdminPassword();
-    let session: SessionPayload | null = null;
-
-    const cfJwt = req.headers['cf-access-jwt-assertion'];
-    if (typeof cfJwt === 'string' && cfJwt.length > 0) {
-      const verified = await verifyCloudflareAccessJwt(cfJwt);
-      if (verified) {
-        const user = await repo.getUserByEmail(verified.email);
-        if (user && user.status === 'active') {
-          session = {
-            userId: user.id,
-            email: user.email,
-            name: user.name,
-            role: user.role,
-            exp: Math.floor(Date.now() / 1000) + 3600,
+  // ============== SINGLE-OWNER AUTH & ACCOUNT ENDPOINTS ==============
+  const localAuthRepo = new AdminAuthRepository(createSqliteSqlDb(repo.getRawDb()));
+  const bridgeAuthHandler = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const proto =
+        typeof req.headers['x-forwarded-proto'] === 'string'
+          ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+          : req.protocol || 'http';
+      const host = req.get('host') || '127.0.0.1:3000';
+      const fullUrl = new URL(req.originalUrl, `${proto}://${host}`);
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === 'string') headers.set(k, v);
+        else if (Array.isArray(v)) headers.set(k, v.join(', '));
+      }
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+      const webReq = new Request(fullUrl.toString(), {
+        method: req.method,
+        headers,
+        body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
+      });
+      const result = await handleAdminAuthRoute({
+        request: webReq,
+        url: fullUrl,
+        env: {
+          ADMIN_OWNER_EMAIL: process.env.ADMIN_OWNER_EMAIL || (IS_PROD ? undefined : 'iamsalikram2057@gmail.com'),
+          ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'transition'),
+          ADMIN_DOMAIN: process.env.ADMIN_DOMAIN,
+          CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
+          CF_ACCESS_AUDIENCE: process.env.CF_ACCESS_AUDIENCE,
+          TURNSTILE_SITE_KEY: process.env.TURNSTILE_SITE_KEY,
+          TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+          AUTH_ENCRYPTION_KEY: process.env.AUTH_ENCRYPTION_KEY,
+          AUTH_PASSWORD_PEPPER: process.env.AUTH_PASSWORD_PEPPER,
+          EXTERNAL_EMAIL_API_KEY: process.env.EXTERNAL_EMAIL_API_KEY || process.env.EMAIL_PROVIDER_API_KEY,
+          EXTERNAL_EMAIL_ENDPOINT: process.env.EXTERNAL_EMAIL_ENDPOINT,
+          AUTOMATED_EMAIL_FROM: process.env.AUTOMATED_EMAIL_FROM,
+          EMAIL_REPLY_TO: process.env.EMAIL_REPLY_TO,
+          isProduction: IS_PROD,
+        },
+        authRepo: localAuthRepo,
+        readOwnerProfileMeta: async () => {
+          const s = await repo.getSiteSettings();
+          return {
+            professionalTitle: s.templateDesign?.identity?.authorRoleTitle || s.tagline || '',
+            avatarUrl: s.templateDesign?.identity?.authorPhotoUrl || '',
+            preferredLanguage: 'en' as const,
           };
+        },
+        saveOwnerProfileMeta: async (patch) => {
+          const s = await repo.getSiteSettings();
+          const nextTemplateDesign = s.templateDesign
+            ? {
+                ...s.templateDesign,
+                identity: {
+                  ...s.templateDesign.identity,
+                  ...(patch.professionalTitle !== undefined ? { authorRoleTitle: patch.professionalTitle } : {}),
+                  ...(patch.avatarUrl !== undefined ? { authorPhotoUrl: patch.avatarUrl } : {}),
+                },
+              }
+            : undefined;
+          await repo.updateSiteSettings({
+            ...s,
+            ...(patch.professionalTitle !== undefined ? { tagline: patch.professionalTitle } : {}),
+            ...(nextTemplateDesign ? { templateDesign: nextTemplateDesign } : {}),
+          });
+        },
+      });
+      if (!result) return next();
+      if (result.headers) {
+        for (const [hk, hv] of Object.entries(result.headers)) {
+          res.setHeader(hk, hv);
         }
       }
+      return res.status(result.status).json(result.body);
+    } catch (err) {
+      return next(err);
     }
+  };
 
-    if (!session) {
-      const authHeader = req.headers.authorization;
-      if (authHeader?.startsWith('Bearer ')) {
-        session = verifySessionToken(authHeader.slice(7).trim());
+  // Allow isolated preview demo access to /api/admin/login-appearance and /api/admin/account GET in dev only
+  app.use('/api/auth', bridgeAuthHandler);
+  app.use('/api/admin/account', (req: AuthedRequest, res: Response, next: NextFunction) => {
+    if (ALLOW_PREVIEW_ADMIN && req.headers['x-preview-demo'] === '1') {
+      return next();
+    }
+    return bridgeAuthHandler(req, res, next);
+  });
+  app.use('/api/admin/login-appearance', (req: AuthedRequest, res: Response, next: NextFunction) => {
+    if (ALLOW_PREVIEW_ADMIN && req.headers['x-preview-demo'] === '1') {
+      if (req.method === 'GET') {
+        Promise.all([localAuthRepo.getLoginAppearance(), import('./src/shared/adminAuth')])
+          .then(([data, mod]) => {
+            res.json({
+              appearance: data.appearance,
+              defaults: mod.DEFAULT_ADMIN_LOGIN_APPEARANCE,
+              updatedAt: data.updatedAt,
+              updatedBy: data.updatedBy,
+            });
+          })
+          .catch(next);
+        return;
+      }
+      if (req.method === 'PUT') {
+        const body = (req.body || {}) as Record<string, unknown>;
+        localAuthRepo.saveLoginAppearance(body.appearance || body, 'iamsalikram2057@gmail.com').then((saved) => {
+          res.json({ ok: true, appearance: saved });
+        }).catch(next);
+        return;
+      }
+      if (req.method === 'POST' && req.path === '/reset') {
+        localAuthRepo.resetLoginAppearance('iamsalikram2057@gmail.com').then((reset) => {
+          res.json({ ok: true, appearance: reset });
+        }).catch(next);
+        return;
       }
     }
-
-    res.json({
-      authenticated: Boolean(session),
-      user: session,
-      // First-run administrator claiming is strictly disabled in production
-      needsBootstrap: !IS_PROD && !passcodeConfigured && !hasClaimedPassword,
-      passcodeConfigured,
-      previewAllowed: ALLOW_PREVIEW_ADMIN,
-      authMode: typeof cfJwt === 'string' && cfJwt.length > 0 ? 'cloudflare-access' : 'local-session',
-    });
+    return bridgeAuthHandler(req, res, next);
   });
 
-  app.post('/api/auth/bootstrap', async (req, res) => {
-    if (IS_PROD) {
-      return res.status(403).json({ error: 'First-run administrator claiming is disabled in production.' });
+  app.get('/api/admin/account', async (req: AuthedRequest, res, next) => {
+    if (!ALLOW_PREVIEW_ADMIN || req.headers['x-preview-demo'] !== '1') return next();
+    try {
+      const owner = (await repo.listUsers()).find((u) => u.role === 'owner' && u.status === 'active');
+      const creds = owner ? await localAuthRepo.getCredentials(owner.id) : null;
+      const sessions = owner ? await localAuthRepo.listActiveSessions(owner.id) : [];
+      const events = await localAuthRepo.listSecurityEvents(50);
+      const settings = await repo.getSiteSettings();
+      return res.json({
+        profile: {
+          id: owner?.id || 'usr-owner-primary',
+          name: owner?.name || 'Salikram Timalsina',
+          email: owner?.email || 'iamsalikram2057@gmail.com',
+          role: 'Owner',
+          professionalTitle: settings.templateDesign?.identity?.authorRoleTitle || settings.tagline || '',
+          avatarUrl: settings.templateDesign?.identity?.authorPhotoUrl || '',
+          preferredLanguage: 'en',
+        },
+        security: {
+          authMode: process.env.ADMIN_AUTH_MODE || 'transition',
+          authMethod: 'preview_demo',
+          passwordSet: Boolean(creds?.passwordHash),
+          passwordChangedAt: creds?.passwordChangedAt || null,
+          initialSetupCompleted: Boolean(creds?.initialSetupCompleted),
+          initialSetupEligible: false,
+          mfaEnabled: Boolean(creds?.mfaEnabled),
+          mfaEnrolledAt: creds?.mfaEnrolledAt || null,
+          recoveryCodesRemaining: owner ? await localAuthRepo.countRemainingRecoveryCodes(owner.id) : 0,
+          recentAuthFresh: false,
+          mfaEncryptionConfigured: true,
+        },
+        sessions,
+        events,
+      });
+    } catch (err) {
+      return next(err);
     }
-    const passcodeConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    const hasClaimed = await repo.hasAnyAdminPassword();
-    if (passcodeConfigured || hasClaimed) {
-      return res.status(409).json({ error: 'Administrator credentials are already configured.' });
-    }
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!password || password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-    }
-    const targetEmail = (email || 'iamsalikram2057@gmail.com').trim().toLowerCase();
-    const existing = await repo.getUserByEmail(targetEmail);
-    const now = new Date().toISOString();
-    const user: UserRecord & { passwordHash?: string | null } = existing
-      ? { ...existing, passwordHash: hashPassword(password), lastLoginAt: now }
-      : {
-          id: `usr-${Date.now()}`,
-          email: targetEmail,
-          name: 'Salikram Timalsina',
-          role: 'owner',
-          permissions: ['*'],
-          mfaEnabled: true,
-          status: 'active',
-          passwordHash: hashPassword(password),
-          lastLoginAt: now,
-          createdAt: now,
-        };
-    await repo.upsertUser(user);
-    const token = signSessionToken({ userId: user.id, email: user.email, name: user.name, role: user.role });
-    res.status(201).json({ token, user: { userId: user.id, email: user.email, name: user.name, role: user.role } });
-  });
-
-  app.post('/api/auth/login', async (req, res) => {
-    const ip = getClientIp(req);
-    if (!checkRateLimit(`login:${ip}`, 10, 60_000)) {
-      return res.status(429).json({ error: 'Too many login attempts. Try again later.' });
-    }
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!password) return res.status(400).json({ error: 'Password is required.' });
-
-    const envPasscode = process.env.ADMIN_PASSCODE;
-    if (envPasscode && envPasscode.trim().length > 0) {
-      if (password === envPasscode) {
-        const token = signSessionToken({
-          userId: 'usr-1',
-          email: email?.trim() || 'iamsalikram2057@gmail.com',
-          name: 'Salikram Timalsina',
-          role: 'owner',
-        });
-        return res.json({ token, user: { userId: 'usr-1', email: 'iamsalikram2057@gmail.com', name: 'Salikram Timalsina', role: 'owner' } });
-      }
-      return res.status(401).json({ error: 'Invalid administrator credentials.' });
-    }
-
-    const user = await repo.getUserByEmail((email || 'iamsalikram2057@gmail.com').trim());
-    if (!user || user.status !== 'active' || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
-      return res.status(401).json({ error: 'Invalid administrator credentials.' });
-    }
-    const token = signSessionToken({ userId: user.id, email: user.email, name: user.name, role: user.role });
-    res.json({ token, user: { userId: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
   // ============== PROTECTED ADMIN API ROUTES ==============
@@ -2042,17 +2130,16 @@ async function startServer() {
     });
   });
 
-  // Users & Permissions (prevent removal of last owner)
-  app.get('/api/admin/users', async (_req, res) => res.json(await repo.listUsers()));
-  app.post('/api/admin/users', async (req, res) => {
-    const u = req.body as UserRecord;
-    const allUsers = await repo.listUsers();
-    const activeOwners = allUsers.filter((x) => x.role === 'owner' && x.status === 'active');
-    const target = allUsers.find((x) => x.id === u.id);
-    if (target && target.role === 'owner' && activeOwners.length <= 1 && (u.role !== 'owner' || u.status !== 'active')) {
-      return res.status(400).json({ error: 'Cannot remove or demote the last active owner.' });
-    }
-    res.json(await repo.upsertUser({ ...u, id: u.id || `usr-${Date.now()}`, createdAt: u.createdAt || new Date().toISOString() }));
+  // Single-owner mode: historical users read-only; mutations disabled
+  app.get('/api/admin/users', async (_req, res) => {
+    const all = await repo.listUsers();
+    res.json((all as Array<UserRecord & { passwordHash?: unknown }>).map(({ passwordHash: _ignored, ...safe }) => safe));
+  });
+  app.all(['/api/admin/users', '/api/admin/users/*'], (req, res, next) => {
+    if (req.method === 'GET' && req.path === '/api/admin/users') return next();
+    return res.status(403).json({
+      error: 'Single-owner mode: creating, inviting, modifying, or deleting additional administrator accounts is disabled.',
+    });
   });
 
   // Redirects
@@ -2148,6 +2235,8 @@ async function startServer() {
       clean === '/admin' ||
       clean.startsWith('/admin/') ||
       clean === '/home-manager' ||
+      clean === '/forgot-password' ||
+      clean === '/reset-password' ||
       (ALLOW_PREVIEW_ADMIN && (clean === '/__preview/admin' || clean.startsWith('/__preview/admin/')));
     if (isAdminUi) return { status: 200, isAdminUi: true };
 

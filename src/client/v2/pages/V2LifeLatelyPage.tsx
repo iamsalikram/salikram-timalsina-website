@@ -19,6 +19,7 @@ import {
   toNepaliDigits,
 } from '../../../shared/bikramSambat';
 import type { ArticleRecord } from '../../../shared/types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { LifeLatelyItemRecord, V2SiteConfig } from '../../../shared/v2Types';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
@@ -40,6 +41,7 @@ export function V2LifeLatelyPage({
   v2Config: V2SiteConfig;
 }) {
   const { locale } = useV2I18n();
+  const identity = resolveSiteIdentity(v2Config, undefined, locale);
   const published = useMemo(() => items.filter((i) => i.status === 'published'), [items]);
 
   const quote = published.find((i) => i.itemType === 'quote') || null;
@@ -141,7 +143,7 @@ export function V2LifeLatelyPage({
     if (line) ctx.fillText(line, 100, y);
     ctx.fillStyle = '#CBD5E1';
     ctx.font = 'italic 30px Georgia, serif';
-    ctx.fillText(`— ${String(quote.meta?.attribution || 'Salikram Timalsina')}`, 100, y + 100);
+    ctx.fillText(`— ${String(quote.meta?.attribution || identity.displayPersonalName)}`, 100, y + 100);
     const link = document.createElement('a');
     link.download = 'quote-of-the-day.png';
     link.href = canvas.toDataURL('image/png');
@@ -187,7 +189,7 @@ export function V2LifeLatelyPage({
                     )}
                     <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                       <span className="font-v2-serif italic text-sm text-slate-300">
-                        — {String(quote.meta?.attribution || 'Salikram Timalsina')}
+                        — {String(quote.meta?.attribution || identity.displayPersonalName)}
                       </span>
                       <button
                         type="button"

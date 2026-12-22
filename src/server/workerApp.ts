@@ -32,6 +32,8 @@ import {
   runContentPublishedAutomation,
 } from './communicationService';
 import { CommunicationRepository, createD1SqlDb } from './db/communicationRepo';
+import { AdminAuthRepository } from './db/adminAuthRepo';
+import { handleAdminAuthRoute, resolveAuthContext } from './adminAuthHandlers';
 import { V2Repository } from './db/v2Repo';
 import { handleAdminV2Route, handlePublicV2Route } from './v2Handlers';
 import { mergeCommunicationSettings, serializePublicSiteSettings } from '../shared/communication';
@@ -141,6 +143,10 @@ export interface WorkerEnv {
   NEWSLETTER_PROVIDER_API_KEY?: string;
   ALLOW_PREVIEW_HOSTS?: string;
   ENABLE_PREVIEW_ADMIN?: string;
+  ADMIN_OWNER_EMAIL?: string;
+  ADMIN_AUTH_MODE?: string;
+  AUTH_ENCRYPTION_KEY?: string;
+  AUTH_PASSWORD_PEPPER?: string;
 }
 
 const SECURITY_HEADERS_BASE: Record<string, string> = {
@@ -406,12 +412,15 @@ export async function handleWorkerRequest(
     return serveMediaFromBucket(request, env.MEDIA_BUCKET, pathname);
   }
 
-  // Block dev preview and password bootstrap/login endpoints completely in production Worker
+  // Block dev preview and unauthenticated bootstrap/registration endpoints completely in production Worker
   if (
     pathname === '/__preview' ||
     pathname.startsWith('/__preview/') ||
     pathname === '/api/auth/bootstrap' ||
-    pathname === '/api/auth/login'
+    pathname === '/api/auth/register' ||
+    pathname === '/api/auth/signup' ||
+    pathname === '/api/auth/claim' ||
+    pathname === '/api/admin/users/invite'
   ) {
     return jsonRes({ error: 'Not found' }, 404);
   }
@@ -449,6 +458,8 @@ export async function handleWorkerRequest(
     (pathname === '/admin' ||
       pathname.startsWith('/admin/') ||
       pathname === '/home-manager' ||
+      pathname === '/forgot-password' ||
+      pathname === '/reset-password' ||
       pathname.startsWith('/api/admin') ||
       pathname.startsWith('/api/auth/'))
   ) {
@@ -467,27 +478,99 @@ export async function handleWorkerRequest(
       'X-Robots-Tag': 'noindex, nofollow',
     };
 
-    if (pathname === '/api/auth/status' || pathname === '/api/admin/auth/status') {
-      const user = await resolveWorkerAdminUser(request, env, repo);
+    const authRepo = new AdminAuthRepository(createD1SqlDb(env.DB));
+    const authEnv = { ...env, isProduction: true };
+    const authRouteResult = await handleAdminAuthRoute({
+      request,
+      url,
+      env: authEnv,
+      authRepo,
+      readOwnerProfileMeta: async () => {
+        const s = await repo.getSiteSettings();
+        return {
+          professionalTitle: s.templateDesign?.identity?.authorRoleTitle || s.tagline || '',
+          avatarUrl: s.templateDesign?.identity?.authorPhotoUrl || '',
+          preferredLanguage: 'en' as const,
+        };
+      },
+      saveOwnerProfileMeta: async (patch) => {
+        const s = await repo.getSiteSettings();
+        const nextTemplateDesign = s.templateDesign
+          ? {
+              ...s.templateDesign,
+              identity: {
+                ...s.templateDesign.identity,
+                ...(patch.professionalTitle !== undefined ? { authorRoleTitle: patch.professionalTitle } : {}),
+                ...(patch.avatarUrl !== undefined ? { authorPhotoUrl: patch.avatarUrl } : {}),
+              },
+            }
+          : undefined;
+        await repo.updateSiteSettings({
+          ...s,
+          ...(patch.professionalTitle !== undefined ? { tagline: patch.professionalTitle } : {}),
+          ...(nextTemplateDesign ? { templateDesign: nextTemplateDesign } : {}),
+        });
+      },
+    });
+    if (authRouteResult) {
+      return jsonRes(authRouteResult.body, authRouteResult.status, {
+        ...noCacheHeaders,
+        ...(authRouteResult.headers || {}),
+      });
+    }
+
+    const authCtx = await resolveAuthContext({
+      request,
+      env: authEnv,
+      authRepo,
+    });
+
+    if (authCtx.authMode === 'invalid') {
       return jsonRes(
-        {
-          authenticated: Boolean(user),
-          needsBootstrap: false,
-          previewAllowed: false,
-          authMode: 'cloudflare-access',
-          user: user || null,
-        },
-        200,
+        { error: 'Authentication mode configuration error. Access paused safely.' },
+        503,
         noCacheHeaders
       );
     }
 
-    const user = await resolveWorkerAdminUser(request, env, repo);
-    if (!user) {
-      return jsonRes({ error: 'Cloudflare Access authentication required' }, 401, noCacheHeaders);
+    let user: UserRecord | null =
+      authCtx.authenticated && authCtx.owner
+        ? {
+            id: authCtx.owner.id,
+            email: authCtx.owner.email,
+            name: authCtx.owner.name,
+            role: authCtx.owner.role,
+            permissions: authCtx.owner.permissions,
+            mfaEnabled: true,
+            status: 'active',
+            lastLoginAt: authCtx.owner.lastLoginAt,
+            createdAt: authCtx.owner.createdAt,
+          }
+        : null;
+
+    // Preserve multi-role Cloudflare Access RBAC verification when ADMIN_AUTH_MODE=access and ADMIN_OWNER_EMAIL is unset
+    if (!user && authCtx.authMode === 'access' && !env.ADMIN_OWNER_EMAIL?.trim()) {
+      const jwt = request.headers.get('CF-Access-Jwt-Assertion');
+      if (jwt && env.CF_ACCESS_AUDIENCE) {
+        const verified = await verifyCloudflareAccessJwt(jwt, {
+          teamDomain: env.CF_ACCESS_TEAM_DOMAIN || 'iamsalikram.cloudflareaccess.com',
+          audience: env.CF_ACCESS_AUDIENCE,
+        });
+        if (verified) {
+          const allUsers = await repo.listUsers();
+          const matched = allUsers.find((u) => u.email.toLowerCase() === verified.email && u.status === 'active');
+          if (matched) user = matched;
+        }
+      }
     }
 
-    if (pathname.startsWith('/api/admin')) {
+    if (!user) {
+      if (pathname.startsWith('/api/admin') || pathname.startsWith('/api/auth/')) {
+        return jsonRes({ error: 'Authentication required' }, 401, noCacheHeaders);
+      }
+    }
+
+    if (pathname.startsWith('/api/admin') && user) {
       if (!checkPermissionForPath(user, request.method, pathname)) {
         return jsonRes({ error: 'Insufficient role permissions for this operation' }, 403, noCacheHeaders);
       }
@@ -2050,16 +2133,18 @@ async function handleAdminApi(
     });
   }
 
-  if (pathname === '/api/admin/users' && method === 'GET') return send(await repo.listUsers());
-  if (pathname === '/api/admin/users' && method === 'POST') {
-    const u = (await request.json()) as UserRecord;
-    const allUsers = await repo.listUsers();
-    const activeOwners = allUsers.filter((x) => x.role === 'owner' && x.status === 'active');
-    const target = allUsers.find((x) => x.id === u.id);
-    if (target && target.role === 'owner' && activeOwners.length <= 1 && (u.role !== 'owner' || u.status !== 'active')) {
-      return send({ error: 'Cannot remove or demote the last active owner.' }, 400);
-    }
-    return send(await repo.upsertUser({ ...u, id: u.id || `usr-${Date.now()}`, createdAt: u.createdAt || new Date().toISOString() }));
+  if (pathname === '/api/admin/users' && method === 'GET') {
+    const all = await repo.listUsers();
+    return send((all as Array<UserRecord & { passwordHash?: unknown }>).map(({ passwordHash: _ignored, ...safe }) => safe));
+  }
+  if (
+    (pathname === '/api/admin/users' && (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')) ||
+    pathname.startsWith('/api/admin/users/')
+  ) {
+    return send(
+      { error: 'Single-owner mode: creating, inviting, modifying, or deleting additional administrator accounts is disabled.' },
+      403
+    );
   }
 
   if (pathname === '/api/admin/redirects' && method === 'GET') return send(await repo.listRedirects());

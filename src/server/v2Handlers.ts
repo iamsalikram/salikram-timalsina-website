@@ -189,14 +189,20 @@ export async function handleAdminV2Route(params: {
   }
 
   if (pathname === '/api/admin/site/draft' && method === 'PUT') {
-    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string }>();
-    const saved = await v2Repo.saveV2DraftConfig(body.config || (body as Partial<V2SiteConfig>), actorEmail, body.note);
+    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string; scope?: string }>();
+    const saved =
+      body.scope === 'identity'
+        ? await v2Repo.saveSiteIdentityDraft(body.config || {}, actorEmail, body.note)
+        : await v2Repo.saveV2DraftConfig(body.config || (body as Partial<V2SiteConfig>), actorEmail, body.note);
     return { status: 200, body: { ok: true, draftConfig: saved } };
   }
 
   if (pathname === '/api/admin/site/publish' && method === 'POST') {
-    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string }>();
-    const result = await v2Repo.publishSiteConfig(body.config, actorEmail, body.note || 'Published live configuration');
+    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string; scope?: string }>();
+    const result =
+      body.scope === 'identity'
+        ? await v2Repo.publishSiteIdentity(body.config, actorEmail, body.note || 'Published Site Identity & branding assets live')
+        : await v2Repo.publishSiteConfig(body.config, actorEmail, body.note || 'Published live configuration');
     return { status: 200, body: { ok: true, ...result } };
   }
 

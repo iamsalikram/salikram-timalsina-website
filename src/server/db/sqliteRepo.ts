@@ -78,6 +78,7 @@ import type {
 import { extractDocumentMeta, normalizeDocumentRecord, serializeDocumentMeta } from '../../shared/documentMeta';
 import { getServerConfig } from '../config';
 import { ensurePhase3SqliteSchema } from './communicationRepo';
+import { ensureSingleOwnerAuthSqliteSchema } from './adminAuthRepo';
 import { ensureV2SqliteSchema } from './v2Repo';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
 
@@ -99,6 +100,7 @@ export class SqliteCmsRepository implements CmsRepository {
     this.initSchemaAndSeed();
     ensurePhase3SqliteSchema(this.db);
     ensureV2SqliteSchema(this.db);
+    ensureSingleOwnerAuthSqliteSchema(this.db);
   }
 
   getRawDb(): DatabaseSync {

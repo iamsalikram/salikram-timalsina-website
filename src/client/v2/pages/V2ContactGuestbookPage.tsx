@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Mail, MapPin, MessageSquare, X } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { GuestbookEntryRecord, V2SiteConfig } from '../../../shared/v2Types';
 import { submitContact } from '../../api';
 import { TurnstileWidget } from '../../components/TurnstileWidget';
@@ -36,7 +37,8 @@ export function V2ContactGuestbookPage({
   previewBlocked?: boolean;
 }) {
   const { locale } = useV2I18n();
-  const publicEmail = v2Config.publicContactEmail || 'info@salikramtimalsina.com.np';
+  const identity = resolveSiteIdentity(v2Config, settings, locale);
+  const publicEmail = identity.publicContactEmail;
 
   // Contact form state
   const [name, setName] = useState('');
@@ -140,8 +142,8 @@ export function V2ContactGuestbookPage({
           <div className="lg:col-span-6 space-y-6">
             <div className="rounded-2xl overflow-hidden shadow-md border border-[#E5E7EB] dark:border-[#1C3554] aspect-[4/3]">
               <V2ResilientImg
-                src={v2Config.about.profileImage}
-                alt="Salikram Timalsina"
+                src={identity.contactPhotoUrl}
+                alt={identity.displayPersonalName}
                 className="w-full h-full object-cover object-top"
               />
             </div>
@@ -331,7 +333,7 @@ export function V2ContactGuestbookPage({
                     <p className="text-sm text-[#374151] dark:text-slate-300 leading-relaxed">{entry.message}</p>
                     {entry.adminReply && (
                       <div className="mt-2 pl-3 border-l-2 border-[#FF7000] text-xs text-[#0B1930] dark:text-slate-200 bg-[#FFF1E5]/50 dark:bg-[#FF7000]/10 py-1.5 pr-2 rounded-r">
-                        <strong className="text-[#FF7000]">Salikram:</strong> {entry.adminReply}
+                        <strong className="text-[#FF7000]">{identity.firstName}:</strong> {entry.adminReply}
                       </div>
                     )}
                   </div>

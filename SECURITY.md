@@ -2,18 +2,24 @@
 
 ---
 
-## 1. Admin Authentication & Zero Trust
+## 1. Private Single-Owner Authentication & Fail-Closed Access
 
-- **Cloudflare Access Verification (`src/shared/securityHelpers.ts`)**:
-  - Reads `CF-Access-Jwt-Assertion` header from incoming admin/API requests.
-  - Fetches public JWKS certificates from `https://${CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs` and verifies RS256 signature via WebCrypto (`crypto.subtle.verify`), rejecting forged, expired, or wrong-audience tokens (`CF_ACCESS_AUDIENCE`).
-  - Matches JWT `email` against `users` table; revoked accounts (`status = 'revoked'`) are denied HTTP `403`.
-- **Fail-Closed Authorization**:
-  - Unauthenticated requests to `/api/admin/*` return HTTP `401`.
-  - Temporary `/__preview/admin` routes and `x-preview-demo: 1` header bypasses are **strictly rejected** (`404` / `401`) in `NODE_ENV=production` and inside Cloudflare Workers (`src/server/workerApp.ts`).
-- **Role-Based Access Control (RBAC)**:
-  - `hasPermission(user, perm)` enforces granular module permissions (`articles`, `pages`, `videos`, `gallery`, `documents`, `media`, `comments`, `messages`, `newsletter`, `announcements`, `ads`, `analytics`, `settings`, `home`, `users`, `backups`, `redirects`, `maintenance`) on every admin endpoint.
-  - Password hashes (`password_hash`) are never serialized to clients (`stripSecretsFromUsers`).
+- **Single-Owner Identity Lock (`src/server/adminAuthHandlers.ts`, `src/server/db/adminAuthRepo.ts`)**:
+  - Locked strictly to `ADMIN_OWNER_EMAIL` (`iamsalikram2057@gmail.com`) matching the sole active `owner` record in D1 `users`. If zero active owners, multiple active owners, or an email mismatch exists, authentication fails closed.
+  - Public registration, invite flows, and creating/deleting/mutating additional admin users are permanently blocked (`403` / `404`).
+- **Staged Authentication Modes (`ADMIN_AUTH_MODE`)**:
+  - `access` (default fallback if unset): Verifies `CF-Access-Jwt-Assertion` RS256 signatures via WebCrypto against Cloudflare Access JWKS (`CF_ACCESS_AUDIENCE`).
+  - `transition`: Accepts Cloudflare Access or verified native owner password session + supports non-destructive `?authTest=native` verification and one-time initial password setup.
+  - `native`: Rejects Cloudflare Access headers alone; requires an HttpOnly, Secure, `SameSite=Lax` `__Host-st_admin_session` token stored SHA-256 hashed in D1 `admin_sessions`.
+  - Any unrecognized mode fails closed with HTTP `503`.
+- **Credential & MFA Hardening (`src/shared/adminAuth.ts`)**:
+  - Passwords require a minimum of 15 characters and are hashed with WebCrypto PBKDF2-SHA-256 (`100_000` iterations, 16-byte random salt) combined with a server-side HMAC-SHA-256 `AUTH_PASSWORD_PEPPER`.
+  - Authenticator app MFA (RFC 6238 TOTP) encrypts seeds using AES-256-GCM (`AUTH_ENCRYPTION_KEY`), prevents TOTP time-step replay, and issues 8 single-use hashed recovery codes.
+  - Password reset tokens are valid for 15 minutes, stored SHA-256 hashed, invalidated when reissued, never consumed on `GET`, atomically consumed on `POST`, revoke all active sessions on reset while preserving MFA, and never auto-sign-in.
+- **Rate Limiting & Fail-Closed Authorization**:
+  - Progressive temporary cooldowns (10s -> 1m -> 5m -> capped at 15m; never permanently locks out the sole owner) + Cloudflare Turnstile on login and forgot-password requests.
+  - Unauthenticated requests to `/api/admin/*` return HTTP `401`; cross-origin mutations without matching `Origin`/`Referer` are rejected (`403`).
+  - Temporary `/__preview/admin` routes and `x-preview-demo: 1` header bypasses are strictly rejected in `NODE_ENV=production` and inside Cloudflare Workers.
 
 ---
 

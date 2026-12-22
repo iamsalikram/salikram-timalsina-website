@@ -23,6 +23,7 @@ import {
 import type { AdminModuleKey, MediaAssetRecord } from '../../../shared/types';
 import { V2_BASE_DICT } from '../../../shared/v2I18nDict';
 import { mergeV2SiteConfig } from '../../../shared/v2Defaults';
+import { extractSiteIdentityPatch } from '../../../shared/v2Identity';
 import type {
   GuestbookEntryRecord,
   LifeLatelyItemRecord,
@@ -306,7 +307,7 @@ function SectionBanner({
           <p className="text-xs text-[#64748B] dark:text-slate-400">{subtitle}</p>
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0 sm:shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -898,6 +899,7 @@ function SiteIdentityPanel({
   const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<'basic' | 'logos' | 'personal' | 'signature' | 'icons' | 'social'>('basic');
+  const touchedBannersRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     api.getSiteConfig().then((res) => setCfg(mergeV2SiteConfig(res.draftConfig))).catch((e) => flash('err', (e as Error).message));
@@ -906,11 +908,19 @@ function SiteIdentityPanel({
   const handleSave = async (publish: boolean) => {
     setSaving(true);
     try {
+      const identityPatch = extractSiteIdentityPatch(cfg, {
+        touchedBannerKeys: Array.from(touchedBannersRef.current),
+      });
       if (publish) {
-        await api.publishSiteConfig(cfg, 'Published Site Identity & branding assets live');
-        flash('ok', 'Site Identity published live.');
+        await api.publishSiteConfig(
+          identityPatch,
+          'Published Site Identity & branding assets live',
+          'identity'
+        );
+        touchedBannersRef.current.clear();
+        flash('ok', 'Site Identity published live without publishing unrelated drafts.');
       } else {
-        await api.saveSiteDraft(cfg, 'Saved Site Identity draft');
+        await api.saveSiteDraft(identityPatch, 'Saved Site Identity draft', 'identity');
         flash('ok', 'Site Identity draft saved.');
       }
       onDataChanged();
@@ -921,8 +931,10 @@ function SiteIdentityPanel({
     }
   };
 
-  const setAsset = (key: keyof V2SiteConfig['assets'], url: string) =>
+  const setAsset = (key: keyof V2SiteConfig['assets'], url: string, isBanner = false) => {
+    if (isBanner) touchedBannersRef.current.add(String(key));
     setCfg((prev) => ({ ...prev, assets: { ...prev.assets, [key]: url } }));
+  };
 
   return (
     <div className="space-y-6">
@@ -1166,7 +1178,7 @@ function SiteIdentityPanel({
                   label={label}
                   whereUsed="Header banner displayed at the top of that section."
                   value={cfg.assets[key] || ''}
-                  onChange={(url) => setAsset(key, url)}
+                  onChange={(url) => setAsset(key, url, true)}
                   recommendedDimensions="1920 × 640 px"
                   aspectRatio="3:1"
                   folder="backgrounds"

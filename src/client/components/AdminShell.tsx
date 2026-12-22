@@ -24,6 +24,7 @@ import {
   Plus,
   Search,
   Settings,
+  Shield,
   SlidersHorizontal,
   Sun,
   User,
@@ -128,6 +129,9 @@ export function AdminShell({
   onOpenTour,
   userName = 'Salikram Timalsina',
   userRole = 'Owner',
+  brandTitle = 'Salikram Timalsina',
+  adminLogoUrl,
+  adminAvatarUrl,
   children,
 }: {
   activeModule: AdminModuleKey;
@@ -156,6 +160,9 @@ export function AdminShell({
   onOpenTour?: () => void;
   userName?: string;
   userRole?: string;
+  brandTitle?: string;
+  adminLogoUrl?: string;
+  adminAvatarUrl?: string;
   children: React.ReactNode;
 }) {
   const { resolved, toggleLightDark } = useTheme();
@@ -191,6 +198,10 @@ export function AdminShell({
   const activeLabel =
     activeModule === 'website-designer'
       ? isNe ? 'वेबसाइट डिजाइनर' : 'Website Designer'
+      : activeModule === 'account' || activeModule === 'profile'
+      ? isNe ? 'मेरो खाता' : 'My Account'
+      : activeModule === 'login-appearance'
+      ? isNe ? 'लगइन पृष्ठ डिजाइन' : 'Admin Login Appearance'
       : activeModule === 'help'
       ? isNe ? 'सहयोग र गाइड' : 'Help & Documentation'
       : activeItem
@@ -315,12 +326,21 @@ export function AdminShell({
             setMobileOpen(false);
           }}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-          title="Salikram Timalsina — Digital Space CMS"
+          title={`${brandTitle} — Digital Space CMS`}
         >
-          <STLogoMark variant="white" size={28} />
+          {adminLogoUrl ? (
+            <img
+              src={adminLogoUrl}
+              alt={brandTitle}
+              referrerPolicy="no-referrer"
+              className="h-7 max-w-[36px] w-auto object-contain shrink-0"
+            />
+          ) : (
+            <STLogoMark variant="white" size={28} />
+          )}
           {!compact && (
             <div className="min-w-0 leading-tight">
-              <div className="text-[14px] font-semibold text-white truncate">Salikram Timalsina</div>
+              <div className="text-[14px] font-semibold text-white truncate">{brandTitle}</div>
               <div className="text-[12px] text-[#FF9C4D] font-medium truncate">
                 {isNe ? 'डिजिटल स्पेस CMS' : 'CMS Console v1.1'}
               </div>
@@ -523,9 +543,9 @@ export function AdminShell({
         </button>
         <button
           type="button"
-          title={compact ? 'Administrator Profile' : undefined}
+          title={compact ? 'My Account' : undefined}
           onClick={() => {
-            onSelectModule('profile');
+            onSelectModule('account');
             setMobileOpen(false);
           }}
           className={`w-full min-h-[34px] flex items-center ${
@@ -533,7 +553,7 @@ export function AdminShell({
           } rounded-md text-[14px] font-normal text-slate-300 hover:bg-white/8 hover:text-white text-left cursor-pointer`}
         >
           <UserCheck className="w-4 h-4 shrink-0" />
-          {!compact && <span className="truncate">{isNe ? 'प्रशासक प्रोफाइल' : 'Administrator Profile'}</span>}
+          {!compact && <span className="truncate">{isNe ? 'मेरो खाता' : 'My Account'}</span>}
         </button>
         <button
           type="button"
@@ -821,8 +841,9 @@ export function AdminShell({
               className="flex items-center gap-1.5 min-h-[34px] rounded-lg pl-1 pr-1.5 hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] cursor-pointer"
             >
               <img
-                src="/assets/extracted/admin_avatar.png"
+                src={adminAvatarUrl || '/assets/extracted/admin_avatar.png'}
                 alt={userName}
+                referrerPolicy="no-referrer"
                 className="w-7 h-7 rounded-full object-cover border border-[#D0D5DD]"
               />
               <ChevronDown className="w-3.5 h-3.5 text-[#59636E] dark:text-slate-300 hidden sm:block" />
@@ -949,10 +970,19 @@ export function AdminShell({
                 )}
                 <button
                   type="button"
-                  onClick={() => { onSelectModule('profile'); setProfileOpen(false); }}
-                  className="w-full min-h-[34px] px-3 text-left hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] cursor-pointer"
+                  onClick={() => { onSelectModule('account'); setProfileOpen(false); }}
+                  className="w-full min-h-[34px] px-3 text-left hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center gap-2 cursor-pointer"
                 >
-                  Administrator Profile
+                  <User className="w-4 h-4 text-[#59636E] dark:text-slate-300" />
+                  <span>{isNe ? 'मेरो खाता' : 'My Account'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onSelectModule('account', { tab: 'security' }); setProfileOpen(false); }}
+                  className="w-full min-h-[34px] px-3 text-left hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center gap-2 cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 text-[#59636E] dark:text-slate-300" />
+                  <span>{isNe ? 'खाता सुरक्षा' : 'Account Security'}</span>
                 </button>
                 <button
                   type="button"

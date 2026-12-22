@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, Download, FileText, Play } from 'lucide-react';
 import type { PublicBootstrapData } from '../../api';
 import type { LiteratureWorkRecord, V2HomeSectionConfig, V2SiteConfig } from '../../../shared/v2Types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
 import { V2Signature } from '../components/V2BrandMark';
@@ -24,6 +25,7 @@ export function V2HomePage({
   previewBlocked?: boolean;
 }) {
   const { locale, t } = useV2I18n();
+  const identity = resolveSiteIdentity(v2Config, undefined, locale);
   const orderedSections: V2HomeSectionConfig[] = [...(v2Config.homeSections || [])]
     .filter((s) => s.visible)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -42,11 +44,11 @@ export function V2HomePage({
             key={sec.id}
             image={v2Config.assets.homepageHero}
             eyebrow={locale === 'ne' ? 'व्यक्तिगत डिजिटल स्पेस' : 'PERSONAL DIGITAL SPACE'}
-            title={locale === 'ne' ? 'सालिकराम तिमल्सिना' : 'Salikram Timalsina'}
+            title={identity.displayPersonalName}
             subtitle={
               locale === 'ne'
                 ? 'शिक्षा, साहित्य, यात्रा अनुभव र हिमाली फोटोग्राफीको संगम।'
-                : 'Essays, literature, travel diaries, learning resources and photographs from Nepal.'
+                : identity.introduction
             }
             ctaLabel={locale === 'ne' ? 'लेखहरू पढ्नुहोस्' : 'Read latest articles'}
             ctaHref="/articles"
@@ -136,8 +138,8 @@ export function V2HomePage({
                 <div className="flex flex-col sm:flex-row items-start gap-6">
                   <div className="w-36 h-44 rounded-xl overflow-hidden shrink-0 bg-[#0D223B] shadow-sm">
                     <V2ResilientImg
-                      src={v2Config.about.profileImage}
-                      alt="Salikram Timalsina"
+                      src={identity.homepagePortraitUrl}
+                      alt={identity.displayPersonalName}
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
@@ -149,7 +151,8 @@ export function V2HomePage({
                       {locale === 'ne' ? v2Config.about.bioNe : v2Config.about.bio}
                     </p>
                     <V2Signature
-                      customUrl={v2Config.assets.signatureSvgUrl}
+                      customUrl={identity.signatureUrl}
+                      name={identity.displayPersonalName}
                       color="currentColor"
                       className="w-32 h-9 text-[#081B32] dark:text-white opacity-85"
                     />

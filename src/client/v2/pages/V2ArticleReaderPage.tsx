@@ -13,6 +13,7 @@ import { fetchPublicArticle, submitComment, type PublicBootstrapData } from '../
 import { extractHeadingsAndInjectIds } from '../../../shared/htmlSanitizer';
 import type { ArticleRecord, CommentRecord } from '../../../shared/types';
 import type { V2SiteConfig } from '../../../shared/v2Types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
 import { V2Signature } from '../components/V2BrandMark';
@@ -29,7 +30,8 @@ export function V2ArticleReaderPage({
   slug: string;
   previewBlocked?: boolean;
 }) {
-  const { t } = useV2I18n();
+  const { locale, t } = useV2I18n();
+  const identity = resolveSiteIdentity(v2Config, data.settings, locale);
   const [article, setArticle] = useState<ArticleRecord | null>(
     () => data.articles.find((a) => a.slug === slug) || null
   );
@@ -405,20 +407,29 @@ export function V2ArticleReaderPage({
             <V2SectionHeading title={t('reader.aboutAuthor')} />
             <div className="flex items-center gap-3 pt-1">
               <img
-                src={v2Config.about.profileImage}
-                alt="Salikram Timalsina"
+                src={identity.authorAvatarUrl}
+                alt={identity.displayPersonalName}
                 referrerPolicy="no-referrer"
                 className="w-14 h-14 rounded-full object-cover object-top shrink-0"
               />
               <div>
-                <p className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white">Salikram Timalsina</p>
-                <p className="text-xs text-[#64748B]">Educator · Writer · Photographer</p>
+                <p className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white">
+                  {identity.displayPersonalName}
+                </p>
+                <p className="text-xs text-[#64748B]">
+                  {identity.professionalTitle}
+                </p>
               </div>
             </div>
             <p className="text-xs leading-relaxed text-[#374151] dark:text-slate-300 line-clamp-4">
               {v2Config.about.bio}
             </p>
-            <V2Signature customUrl={v2Config.assets.signatureSvgUrl} color="currentColor" className="w-28 h-8 text-[#081B32] dark:text-white" />
+            <V2Signature
+              customUrl={identity.signatureUrl}
+              name={identity.displayPersonalName}
+              color="currentColor"
+              className="w-28 h-8 text-[#081B32] dark:text-white"
+            />
             <Link href="/about" className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF7000] hover:text-[#DE5800]">
               <span>More about me</span>
               <ArrowRight className="w-3.5 h-3.5" />

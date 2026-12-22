@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Calendar, Clock, MapPin, Moon, Sun } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useDeviceClock } from '../../hooks/useDeviceClock';
 import { useV2I18n } from '../../i18n/v2I18n';
@@ -25,6 +26,7 @@ export function V2WelcomePage({
   const [skipNext, setSkipNext] = useState(false);
 
   const w = v2Config.welcome;
+  const identity = resolveSiteIdentity(v2Config, settings, locale);
   const weatherTemp =
     clock.weather?.available && clock.weather.tempC !== undefined
       ? v2Config.clockWeather.weatherUnit === 'F'
@@ -56,7 +58,7 @@ export function V2WelcomePage({
         aria-hidden="true"
       >
         <V2ResilientImg
-          src={w.backgroundImage}
+          src={identity.welcomeBackdropUrl}
           alt="Mountain sunset backdrop"
           className="w-full h-full object-cover"
         />
@@ -101,8 +103,9 @@ export function V2WelcomePage({
         <V2BrandLogo
           variant="dark"
           compact
-          logoUrl={w.logoImage || v2Config.assets.welcomeLogoUrl || v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl || v2Config.assets.primaryLogoUrl}
-          name={t('brand.name')}
+          logoUrl={identity.welcomeLogoUrl}
+          mobileLogoUrl={identity.mobileLogoUrl}
+          name={identity.displayPersonalName}
         />
         <div className="flex items-center gap-3 text-sm">
           <div className="inline-flex items-center gap-1.5" role="group" aria-label="Language switch">
@@ -154,18 +157,23 @@ export function V2WelcomePage({
             className="font-v2-serif font-bold text-5xl sm:text-6xl lg:text-7xl leading-[1.06] tracking-tight text-white"
             style={{ textWrap: 'balance' }}
           >
-            {locale === 'ne' ? w.headlineNe : w.headline}
+            {locale === 'ne' ? identity.welcomeHeadlineNe : identity.welcomeHeadline}
           </h1>
           {w.showSignature && (
             <div className="pt-1">
-              <V2Signature customUrl={w.signatureImage} color="#FFFFFF" className="w-44 h-12 opacity-90" />
+              <V2Signature
+                customUrl={w.signatureImage || identity.signatureUrl}
+                name={identity.displayPersonalName}
+                color="#FFFFFF"
+                className="w-44 h-12 opacity-90"
+              />
             </div>
           )}
           <p
             lang={locale === 'ne' ? 'ne' : undefined}
             className="font-v2-serif italic text-lg sm:text-xl text-slate-200 leading-relaxed max-w-lg"
           >
-            {locale === 'ne' ? w.subtitleNe : w.subtitle}
+            {locale === 'ne' ? identity.welcomeSubtitleNe : identity.welcomeSubtitle}
           </p>
 
           <div className="pt-4 flex flex-wrap items-center gap-5">

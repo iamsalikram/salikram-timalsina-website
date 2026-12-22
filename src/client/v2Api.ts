@@ -95,15 +95,15 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
   return {
     getSiteConfig: () =>
       req<{ siteName: string; version: string; liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; revisions: WebsiteVersionRevisionRecord[] }>('/api/admin/site/config'),
-    saveSiteDraft: (config: Partial<V2SiteConfig>, note?: string) =>
+    saveSiteDraft: (config: Partial<V2SiteConfig>, note?: string, scope?: 'identity') =>
       req<{ ok: boolean; draftConfig: V2SiteConfig }>('/api/admin/site/draft', {
         method: 'PUT',
-        body: JSON.stringify({ config, note }),
+        body: JSON.stringify({ config, note, ...(scope ? { scope } : {}) }),
       }),
-    publishSiteConfig: (config?: Partial<V2SiteConfig>, note?: string) =>
+    publishSiteConfig: (config?: Partial<V2SiteConfig>, note?: string, scope?: 'identity') =>
       req<{ ok: boolean; liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; publishedAt: string }>('/api/admin/site/publish', {
         method: 'POST',
-        body: JSON.stringify({ config, note }),
+        body: JSON.stringify({ config, note, ...(scope ? { scope } : {}) }),
       }),
     listMedia: () => req<MediaAssetRecord[]>('/api/admin/media'),
     uploadMedia: (payload: { fileName: string; mimeType: string; base64Data: string; folder?: string; altText?: string }) =>

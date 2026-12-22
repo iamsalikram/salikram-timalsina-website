@@ -37,6 +37,8 @@ export type AdminModuleKey =
   | 'life-lately'
   | 'languages'
   | 'website-designer'
+  | 'login-appearance'
+  | 'account'
   | 'help';
 
 export interface AdminUiPreferences {

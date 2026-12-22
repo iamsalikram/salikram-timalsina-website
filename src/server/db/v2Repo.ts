@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../shared/v2Defaults';
+import { applySiteIdentityPatch } from '../../shared/v2Identity';
 import type {
   GuestbookEntryRecord,
   LifeLatelyItemRecord,
@@ -219,6 +220,74 @@ export class V2Repository {
       note
     );
     return { liveConfig: nextConfig, draftConfig: nextConfig, publishedAt: now };
+  }
+
+  async saveSiteIdentityDraft(
+    patch: Partial<V2SiteConfig>,
+    actorEmail: string,
+    note = 'Saved Site Identity draft'
+  ): Promise<V2SiteConfig> {
+    const now = new Date().toISOString();
+    const currentDraft = await this.getV2DraftConfig();
+    const nextDraft = mergeV2SiteConfig(applySiteIdentityPatch(currentDraft, patch));
+    const res = await this.db.run(
+      `UPDATE website_versions
+       SET draft_config_json = ?, updated_by = ?, updated_at = ?
+       WHERE version_key = 'v2'`,
+      [JSON.stringify(nextDraft), actorEmail, now]
+    );
+    if (!res || Number((res as { changes?: number }).changes ?? 1) === 0) {
+      await this.db.run(
+        `INSERT OR REPLACE INTO website_versions (id, version_key, label, description, status, is_active, config_json, draft_config_json, scheduled_at, published_at, updated_by, created_at, updated_at)
+         VALUES ('ver-v2', 'v2', 'Salikram Timalsina — Digital Space', 'Official website configuration (Version 1.0.0).', 'active', 1, ?, ?, NULL, ?, ?, ?, ?)`,
+        [JSON.stringify(currentDraft), JSON.stringify(nextDraft), now, actorEmail, now, now]
+      );
+    }
+    await this.appendVersionRevision('v2', 'save_draft', nextDraft as unknown as Record<string, unknown>, actorEmail, note);
+    return nextDraft;
+  }
+
+  async publishSiteIdentity(
+    patch: Partial<V2SiteConfig> | undefined,
+    actorEmail: string,
+    note = 'Published Site Identity & branding assets live'
+  ): Promise<{ liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; publishedAt: string }> {
+    const now = new Date().toISOString();
+    const versions = await this.getVersions();
+    const row = versions.find((v) => v.versionKey === 'v2');
+    const currentLive = mergeV2SiteConfig(
+      row && Object.keys(row.config || {}).length > 0 ? row.config : DEFAULT_V2_SITE_CONFIG
+    );
+    const currentDraft = mergeV2SiteConfig(
+      row && Object.keys(row.draftConfig || {}).length > 0 ? row.draftConfig : currentLive
+    );
+
+    const nextLive = mergeV2SiteConfig(applySiteIdentityPatch(currentLive, patch));
+    const nextDraft = mergeV2SiteConfig(applySiteIdentityPatch(currentDraft, patch));
+
+    const res = await this.db.run(
+      `UPDATE website_versions
+       SET is_active = 1, status = 'active', config_json = ?, draft_config_json = ?,
+           label = 'Salikram Timalsina — Digital Space',
+           scheduled_at = NULL, published_at = ?, updated_by = ?, updated_at = ?
+       WHERE version_key = 'v2'`,
+      [JSON.stringify(nextLive), JSON.stringify(nextDraft), now, actorEmail, now]
+    );
+    if (!res || Number((res as { changes?: number }).changes ?? 1) === 0) {
+      await this.db.run(
+        `INSERT OR REPLACE INTO website_versions (id, version_key, label, description, status, is_active, config_json, draft_config_json, scheduled_at, published_at, updated_by, created_at, updated_at)
+         VALUES ('ver-v2', 'v2', 'Salikram Timalsina — Digital Space', 'Official website configuration (Version 1.0.0).', 'active', 1, ?, ?, NULL, ?, ?, ?, ?)`,
+        [JSON.stringify(nextLive), JSON.stringify(nextDraft), now, actorEmail, now, now]
+      );
+    }
+    await this.appendVersionRevision(
+      'v2',
+      'publish',
+      nextLive as unknown as Record<string, unknown>,
+      actorEmail,
+      note
+    );
+    return { liveConfig: nextLive, draftConfig: nextDraft, publishedAt: now };
   }
 
   async appendVersionRevision(

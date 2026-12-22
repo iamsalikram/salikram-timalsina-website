@@ -49,7 +49,7 @@ export function CmsPageHeader({
           <p className="text-[13px] text-[#59636E] dark:text-slate-400 leading-normal max-w-3xl">{subtitle}</p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0 sm:shrink-0">{actions}</div>}
     </div>
   );
 }

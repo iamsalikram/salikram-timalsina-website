@@ -5,6 +5,7 @@ export function V2BrandLogo({
   name = 'Salikram Timalsina',
   tagline,
   logoUrl,
+  mobileLogoUrl,
   compact = false,
   className = '',
 }: {
@@ -12,21 +13,31 @@ export function V2BrandLogo({
   name?: string;
   tagline?: string;
   logoUrl?: string;
+  mobileLogoUrl?: string;
   compact?: boolean;
   className?: string;
 }) {
   const strokeColor = variant === 'dark' ? '#FFFFFF' : '#081B32';
   const textColor = variant === 'dark' ? 'text-white' : 'text-[#081B32] dark:text-white';
   const safeLogo = String(logoUrl || '').trim();
+  const safeMobileLogo = String(mobileLogoUrl || '').trim();
 
   return (
     <span className={`inline-flex items-center gap-3 shrink-0 select-none ${className}`}>
+      {safeMobileLogo && (
+        <img
+          src={safeMobileLogo}
+          alt={name}
+          referrerPolicy="no-referrer"
+          className={`sm:hidden ${compact ? 'h-8 max-w-[96px]' : 'h-9 max-w-[116px]'} w-auto object-contain shrink-0`}
+        />
+      )}
       {safeLogo ? (
         <img
           src={safeLogo}
           alt={name}
           referrerPolicy="no-referrer"
-          className={`${compact ? 'h-8 max-w-[120px]' : 'h-10 max-w-[148px]'} w-auto object-contain shrink-0`}
+          className={`${safeMobileLogo ? 'hidden sm:block ' : ''}${compact ? 'h-8 max-w-[120px]' : 'h-10 max-w-[148px]'} w-auto object-contain shrink-0`}
         />
       ) : (
         <svg
@@ -36,7 +47,7 @@ export function V2BrandLogo({
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
-          className="shrink-0"
+          className={`${safeMobileLogo ? 'hidden sm:block ' : ''}shrink-0`}
         >
         {/* Rising sun */}
         <circle cx="72" cy="24" r="10.5" fill="#FF7000" />
@@ -89,10 +100,12 @@ export function V2BrandLogo({
 
 export function V2Signature({
   customUrl,
+  name = 'Salikram Timalsina',
   color = '#081B32',
   className = 'w-36 h-11',
 }: {
   customUrl?: string;
+  name?: string;
   color?: string;
   className?: string;
 }) {
@@ -100,7 +113,7 @@ export function V2Signature({
     return (
       <img
         src={customUrl}
-        alt="Salikram Timalsina signature"
+        alt={`${name} signature`}
         referrerPolicy="no-referrer"
         className={`${className} object-contain`}
       />
@@ -112,7 +125,7 @@ export function V2Signature({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-label="Salikram signature"
+      aria-label={`${name} signature`}
     >
       <path
         d="M28 18C18 10 8 18 14 27C20 35 34 33 32 43C30 52 12 52 9 44"

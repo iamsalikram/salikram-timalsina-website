@@ -8,6 +8,7 @@ import {
   Share2,
 } from 'lucide-react';
 import type { LiteratureWorkRecord, V2SiteConfig } from '../../../shared/v2Types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import { likeLiteratureWork } from '../../v2Api';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
@@ -229,7 +230,9 @@ export function V2LiteraturePage({
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#FCFBF9]/92 via-[#FCFBF9]/60 to-transparent dark:from-[#071526]/92 dark:via-[#071526]/70" />
         <div className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12">
-          <p className="text-sm font-bold tracking-normal text-[#FF7000] mb-2" lang="ne">सालिकराम तिमल्सिना</p>
+          <p className="text-sm font-bold tracking-normal text-[#FF7000] mb-2" lang="ne">
+            {resolveSiteIdentity(v2Config, undefined, 'ne').personalNameNe}
+          </p>
           <h1 className="font-v2-serif font-bold text-4xl sm:text-6xl text-[#0B1930] dark:text-white leading-tight">
             {t('lit.bannerTitle')}
           </h1>

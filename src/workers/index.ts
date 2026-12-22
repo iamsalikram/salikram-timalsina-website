@@ -1,4 +1,5 @@
 import { handleInboundEmailWorker, processEmailOutboxQueue } from '../server/communicationService';
+import { AdminAuthRepository } from '../server/db/adminAuthRepo';
 import { CommunicationRepository, createD1SqlDb } from '../server/db/communicationRepo';
 import { D1CmsAdapter } from '../server/db/d1Adapter';
 import { handleWorkerRequest, type WorkerEnv } from '../server/workerApp';
@@ -25,6 +26,14 @@ export default {
       });
     } catch {
       // Never break scheduled article publishing or maintenance crons if email outbox tables are not migrated yet
+    }
+
+    // Expired auth session / challenge / reset-token cleanup (retains 7d window)
+    try {
+      const authRepo = new AdminAuthRepository(createD1SqlDb(env.DB));
+      await authRepo.cleanupExpiredAuthRecords(nowIso);
+    } catch {
+      // Ignore safely if auth migration 0009 has not yet been applied
     }
   },
 

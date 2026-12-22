@@ -11,6 +11,8 @@ import {
   PenTool,
   Users,
 } from 'lucide-react';
+import { DEFAULT_V2_SITE_CONFIG } from '../../../shared/v2Defaults';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
@@ -35,6 +37,11 @@ function MilestoneIcon({ icon }: { icon: string }) {
 export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
   const { locale, t } = useV2I18n();
   const ab = v2Config.about;
+  const identity = resolveSiteIdentity(v2Config, undefined, locale);
+  const valleyStripSrc =
+    ab.valleyStripImage && ab.valleyStripImage !== DEFAULT_V2_SITE_CONFIG.about.valleyStripImage
+      ? ab.valleyStripImage
+      : identity.valleyFooterStripUrl || ab.valleyStripImage;
 
   return (
     <div>
@@ -53,7 +60,7 @@ export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
             <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[#0D223B] shadow-md">
               <V2ResilientImg
                 src={ab.profileImage}
-                alt="Salikram Timalsina"
+                alt={identity.displayPersonalName}
                 className="w-full h-full object-cover object-top"
               />
             </div>
@@ -64,13 +71,14 @@ export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
               {locale === 'ne' ? 'नमस्ते,' : 'NAMASTE,'}
             </p>
             <h2 className="font-v2-serif font-bold text-3xl sm:text-4xl text-[#0B1930] dark:text-white leading-tight">
-              {locale === 'ne' ? 'म सलिकराम तिमल्सिना हुँ' : "I'm Salikram Timalsina"}
+              {locale === 'ne' ? `म ${identity.displayPersonalName} हुँ` : `I'm ${identity.displayPersonalName}`}
             </h2>
             <p className="text-[15px] sm:text-base leading-relaxed text-[#374151] dark:text-slate-300 max-w-2xl">
               {locale === 'ne' ? ab.bioNe : ab.bio}
             </p>
             <V2Signature
-              customUrl={v2Config.assets.signatureSvgUrl}
+              customUrl={identity.signatureUrl}
+              name={identity.displayPersonalName}
               color="currentColor"
               className="w-40 h-11 text-[#081B32] dark:text-white"
             />
@@ -207,7 +215,7 @@ export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
 
       {/* Panoramic Valley Strip */}
       <div className="w-full h-36 sm:h-44 overflow-hidden mt-8">
-        <V2ResilientImg src={ab.valleyStripImage} alt="Nepal mountain valley" className="w-full h-full object-cover" />
+        <V2ResilientImg src={valleyStripSrc} alt="Nepal mountain valley" className="w-full h-full object-cover" />
       </div>
     </div>
   );

@@ -95,7 +95,12 @@ function AppRoutes() {
   const isAdminPreviewRoute =
     import.meta.env.DEV && (pathname === '/__preview/admin' || pathname.startsWith('/__preview/admin/'));
   const isProtectedAdminRoute =
-    isAdminHostname || pathname === '/admin' || pathname.startsWith('/admin/') || pathname === '/home-manager';
+    isAdminHostname ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/home-manager' ||
+    pathname === '/forgot-password' ||
+    pathname === '/reset-password';
 
   const isSitePreviewPath =
     (import.meta.env.DEV &&

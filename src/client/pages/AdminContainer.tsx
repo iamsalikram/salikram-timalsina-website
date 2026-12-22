@@ -17,6 +17,9 @@ import type {
   VideoRecord,
 } from '../../shared/types';
 import { createAdminClient, getPublicSiteUrl } from '../api';
+import { createV2AdminClient } from '../v2Api';
+import { resolveSiteIdentity } from '../../shared/v2Identity';
+import type { V2SiteConfig } from '../../shared/v2Types';
 import {
   AdminShell,
   resolveAdminRouteAlias,
@@ -53,12 +56,32 @@ const WebsiteDesignerPage = React.lazy(() =>
 const HelpCenterPage = React.lazy(() =>
   import('../admin/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage }))
 );
+const AdminAuthFlow = React.lazy(() =>
+  import('../admin/AdminAuthPages').then((m) => ({ default: m.AdminAuthFlow }))
+);
+const MyAccountPage = React.lazy(() =>
+  import('../admin/MyAccountPage').then((m) => ({ default: m.MyAccountPage }))
+);
+const AdminLoginAppearancePage = React.lazy(() =>
+  import('../admin/AdminLoginAppearancePage').then((m) => ({ default: m.AdminLoginAppearancePage }))
+);
 
 interface AuthStatusResponse {
   authenticated: boolean;
   needsBootstrap: boolean;
-  passcodeConfigured: boolean;
+  passcodeConfigured?: boolean;
   previewAllowed: boolean;
+  authMode?: string;
+  configError?: string | null;
+  authMethod?: string;
+  accessAuthenticated?: boolean;
+  nativeAuthenticated?: boolean;
+  initialPasswordSetupEligible?: boolean;
+  passwordConfigured?: boolean;
+  mfaEnabled?: boolean;
+  turnstileSiteKey?: string;
+  turnstileRequired?: boolean;
+  user?: { email: string; name?: string; role?: string } | null;
 }
 
 export function AdminContainer({
@@ -73,13 +96,10 @@ export function AdminContainer({
   const { pathname, query, navigate } = useRouter();
   const isAdminHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('admin.');
   const [token, setToken] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<(AuthStatusResponse & { authMode?: string; user?: { email: string; name?: string; role?: string } }) | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authStatusLoading, setAuthStatusLoading] = useState(isAdminHost);
   const [authStatusError, setAuthStatusError] = useState<string | null>(null);
-  const [email, setEmail] = useState('iamsalikram2057@gmail.com');
-  const [password, setPassword] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
+  const [authRefreshKey, setAuthRefreshKey] = useState(0);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [preferences, setPreferences] = useState<AdminUiPreferences>(() => getDefaultAdminUiPreferences());
@@ -114,6 +134,7 @@ export function AdminContainer({
   const [tourOpen, setTourOpen] = useState(false);
   const [persistedNotifications, setPersistedNotifications] = useState<AdminNotificationRecord[]>([]);
   const [persistedUnreadCount, setPersistedUnreadCount] = useState<number>(0);
+  const [siteConfigLive, setSiteConfigLive] = useState<V2SiteConfig | null>(null);
 
   const resolvedRoute = useMemo((): { module: AdminModuleKey; defaultTab?: string } => {
     if (initialModule) return { module: initialModule };
@@ -155,11 +176,25 @@ export function AdminContainer({
     });
   }, [activeModule]);
 
-  const isAuthorized = (previewDemo && import.meta.env.DEV) || Boolean(token) || Boolean(authStatus?.authenticated);
+  const isTestNativeQuery = query.get('authTest') === 'native';
+  const cleanAuthPath = pathname.replace(/\/+$/, '');
+  const isResetPasswordRoute = cleanAuthPath === '/reset-password' || cleanAuthPath === '/admin/reset-password';
+  const isForgotPasswordRoute = cleanAuthPath === '/forgot-password' || cleanAuthPath === '/admin/forgot-password';
+  const isForcedAuthScreen = isResetPasswordRoute || isForgotPasswordRoute;
+  const isAuthorized =
+    !isForcedAuthScreen && ((previewDemo && import.meta.env.DEV) || Boolean(token) || Boolean(authStatus?.authenticated));
 
   const client = useMemo(
     () => createAdminClient({ previewDemo: previewDemo && import.meta.env.DEV, token }),
     [previewDemo, token]
+  );
+  const v2Client = useMemo(
+    () => createV2AdminClient({ previewDemo: previewDemo && import.meta.env.DEV, token }),
+    [previewDemo, token]
+  );
+  const adminIdentity = useMemo(
+    () => (siteConfigLive ? resolveSiteIdentity(siteConfigLive, homeBundle?.settings) : null),
+    [siteConfigLive, homeBundle?.settings]
   );
 
   // Check authentication status for protected admin routes
@@ -167,7 +202,8 @@ export function AdminContainer({
     if (previewDemo && import.meta.env.DEV) return;
     setAuthStatusLoading(true);
     setAuthStatusError(null);
-    fetch('/api/auth/status', {
+    const qs = isTestNativeQuery ? '?authTest=native' : '';
+    fetch(`/api/auth/status${qs}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : { 'X-Requested-With': 'XMLHttpRequest' },
       credentials: 'same-origin',
     })
@@ -176,7 +212,7 @@ export function AdminContainer({
         if (!r.ok) {
           throw new Error((s as { error?: string }).error || `Authentication check failed (${r.status})`);
         }
-        setAuthStatus(s as AuthStatusResponse & { authenticated?: boolean; user?: { email: string; name?: string; role?: string }; authMode?: string });
+        setAuthStatus(s as AuthStatusResponse);
       })
       .catch((err) => {
         setAuthStatusError((err as Error).message || 'Unable to verify authentication status');
@@ -184,7 +220,7 @@ export function AdminContainer({
       .finally(() => {
         setAuthStatusLoading(false);
       });
-  }, [previewDemo, token]);
+  }, [previewDemo, token, isTestNativeQuery, authRefreshKey]);
 
   const loadOverviewAndHome = useCallback(async () => {
     if (!isAuthorized) return;
@@ -273,6 +309,10 @@ export function AdminContainer({
       }
 
       setOverview(ovRes.value);
+      v2Client
+        .getSiteConfig()
+        .then((res) => setSiteConfigLive(res.liveConfig))
+        .catch(() => {});
       setHomeBundle({
         draft: hmRes.value.draft,
         published: hmRes.value.published,
@@ -294,7 +334,7 @@ export function AdminContainer({
     } finally {
       setAdminLoading(false);
     }
-  }, [client, isAuthorized]);
+  }, [client, isAuthorized, v2Client]);
 
   useEffect(() => {
     loadOverviewAndHome().catch(() => {});
@@ -442,30 +482,15 @@ export function AdminContainer({
     [selectModule]
   );
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      const endpoint = authStatus?.needsBootstrap ? '/api/auth/bootstrap' : '/api/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Authentication failed.');
-      } else {
-        setToken(data.token);
-        setPassword('');
-      }
-    } catch {
-      setAuthError('Unable to reach authentication server.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
+  const handleAuthViewNavigate = useCallback(
+    (nextView: 'login' | 'forgot-password' | 'reset-password') => {
+      const base = isAdminHost ? '' : '/admin';
+      if (nextView === 'forgot-password') navigate(`${base}/forgot-password`);
+      else if (nextView === 'reset-password') navigate(`${base}/reset-password`);
+      else navigate(isAdminHost ? '/' : '/admin');
+    },
+    [isAdminHost, navigate]
+  );
 
   const notifCounts = useMemo(
     () => ({
@@ -477,161 +502,85 @@ export function AdminContainer({
     [overview]
   );
 
-  if (isAdminHost && authStatusLoading) {
+  if (!previewDemo && !isForcedAuthScreen && (authStatusLoading || (!authStatus && !authStatusError))) {
     return (
-      <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 text-center space-y-3.5">
-          <div className="flex justify-center">
-            <STLogoMark size={40} />
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-[18px] font-semibold">Verifying Session...</h1>
-            <p className="text-[13px] text-[#59636E] dark:text-slate-300">
-              Validating Cloudflare Access credentials and administrator authorization.
-            </p>
-          </div>
-          <div className="w-6 h-6 border-2 border-[#155EEF] border-t-transparent rounded-full animate-spin mx-auto" />
+      <div className="min-h-screen bg-[#081B32] flex items-center justify-center p-4 text-white">
+        <div className="flex flex-col items-center gap-3">
+          <STLogoMark size={38} />
+          <div className="w-5 h-5 border-2 border-[#FF7000] border-t-transparent rounded-full animate-spin" />
         </div>
       </div>
     );
   }
 
   if (!isAuthorized) {
-    if (isAdminHost) {
+    // In strict Cloudflare Access mode, keep verified Access re-auth prompt
+    if (authStatus?.authMode === 'access' && !isForcedAuthScreen && isAdminHost) {
       return (
-        <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-          <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 space-y-4">
-            <div className="text-center space-y-1.5">
+        <div className="min-h-screen bg-[#081B32] flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white text-[#101828] rounded-lg border border-[#E4E7EC] shadow-lg p-6 space-y-4">
+            <div className="text-center space-y-2">
               <div className="flex justify-center">
                 <STLogoMark size={40} />
               </div>
-              <h1 className="text-[20px] font-semibold">Cloudflare Access Session Required</h1>
-              <p className="text-[13px] text-[#59636E] dark:text-slate-300">
+              <h1 className="text-[22px] font-semibold text-[#081B32]" style={{ fontFamily: 'Georgia, serif' }}>
+                Cloudflare Access Session Required
+              </h1>
+              <p className="text-[14px] text-[#475467]">
                 {authStatusError ||
-                  'Your Cloudflare Access session could not be verified or has expired. Please re-authenticate to access the Administration Console.'}
+                  'Your Cloudflare Access session could not be verified or has expired. Re-authenticate to continue to the Administration Console.'}
               </p>
             </div>
-
-            <div className="space-y-2 pt-2">
+            <div className="space-y-2 pt-1">
               <a
                 href="/cdn-cgi/access/logout"
-                className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#124ED1] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-11 rounded-md bg-[#FF7000] hover:bg-[#E06000] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Re-authenticate via Cloudflare Access</span>
               </a>
               <button
                 type="button"
-                onClick={() => {
-                  setAuthStatusLoading(true);
-                  setAuthStatusError(null);
-                  fetch('/api/auth/status', {
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                    credentials: 'same-origin',
-                  })
-                    .then(async (r) => {
-                      const s = await r.json().catch(() => ({}));
-                      if (!r.ok) throw new Error((s as { error?: string }).error || `Check failed (${r.status})`);
-                      setAuthStatus(s as any);
-                    })
-                    .catch((e) => setAuthStatusError((e as Error).message))
-                    .finally(() => setAuthStatusLoading(false));
-                }}
-                className="w-full h-9 rounded-lg border border-[#CBD5E1] dark:border-[#123661] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-[#062347] transition-colors"
+                onClick={() => setAuthRefreshKey((k) => k + 1)}
+                className="w-full h-10 rounded-md border border-[#D0D5DD] text-[#081B32] text-[14px] font-medium hover:bg-[#F9FAFB]"
               >
                 Retry Verification
               </button>
             </div>
-
-            <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-50">
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.href = getPublicSiteUrl('/');
-                }}
-                className="hover:text-[#155EEF] font-medium"
-              >
-                ← Return to Public Website
-              </button>
+            <div className="pt-2 border-t border-[#EAECF0] text-[13px] text-[#475467] flex justify-between">
+              <a href={getPublicSiteUrl('/')} className="hover:underline">
+                ← Return to website
+              </a>
             </div>
           </div>
         </div>
       );
     }
 
-    const needsBootstrap = authStatus?.needsBootstrap;
+    const authView = isResetPasswordRoute
+      ? 'reset-password'
+      : isForgotPasswordRoute
+        ? 'forgot-password'
+        : 'login';
+
     return (
-      <div className="min-h-screen bg-[#061B38] flex items-center justify-center p-4 text-white">
-        <div className="w-full max-w-md bg-white dark:bg-[#041F3E] text-[#1F2328] dark:text-white rounded-xl border border-[#D1D9E0] dark:border-[#123661] shadow-lg p-5 space-y-4">
-          <div className="text-center space-y-1.5">
-            <div className="flex justify-center">
-              <STLogoMark size={40} />
-            </div>
-            <h1 className="text-[20px] font-semibold">Administration Console</h1>
-            <p className="text-[13px] text-[#59636E] dark:text-slate-300">
-              {needsBootstrap
-                ? 'First-run setup: create your owner administrator password to unlock CMS controls.'
-                : 'Sign in with your administrator credentials or Cloudflare Access identity.'}
-            </p>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="space-y-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Administrator Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#CBD5E1] dark:border-[#123661] bg-white dark:bg-[#03162D] text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">
-                {needsBootstrap ? 'Create Owner Password (min 8 chars)' : 'Password / Admin Passcode'}
-              </label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full h-10 px-3 rounded-lg border border-[#CBD5E1] dark:border-[#123661] bg-white dark:bg-[#03162D] text-sm"
-              />
-            </div>
-            {authError && (
-              <div className="p-2.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-medium">
-                {authError}
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full h-10 rounded-lg bg-[#155EEF] hover:bg-[#124ED1] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-            >
-              {needsBootstrap ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              <span>{authLoading ? 'Verifying...' : needsBootstrap ? 'Claim Owner Account & Sign In' : 'Sign In'}</span>
-            </button>
-          </form>
-
-          <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#123661] flex items-center justify-between text-xs text-slate-500">
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = getPublicSiteUrl('/');
-              }}
-              className="hover:text-[#155EEF] font-medium"
-            >
-              ← Return to Website
-            </button>
-            {import.meta.env.DEV && (
-              <button type="button" onClick={() => navigate('/__preview/admin')} className="text-[#155EEF] font-semibold">
-                Open Isolated Demo Preview →
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      <Suspense fallback={<div className="min-h-screen bg-[#081B32]" />}>
+        <AdminAuthFlow
+          initialView={authView}
+          resetTokenFromUrl={query.get('token') || ''}
+          authMode={authStatus?.authMode || 'native'}
+          configError={authStatus?.configError || null}
+          turnstileSiteKey={authStatus?.turnstileSiteKey || ''}
+          turnstileRequired={Boolean(authStatus?.turnstileRequired)}
+          onNavigateView={handleAuthViewNavigate}
+          onSignedIn={() => {
+            setAuthRefreshKey((k) => k + 1);
+            if (isTestNativeQuery) {
+              navigate(isAdminHost ? '/' : '/admin');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -648,9 +597,20 @@ export function AdminContainer({
       activeTabLabel={activeTab || undefined}
       onSelectModule={selectModule}
       onCreateAction={handleCreateAction}
-      onSignOut={() => {
+      onSignOut={async () => {
         setToken(null);
-        if (isAdminHost) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }).catch(() => {});
+        if (
+          authStatus?.authMode === 'native' ||
+          (authStatus?.authMethod === 'native_password' && !authStatus?.accessAuthenticated)
+        ) {
+          setAuthRefreshKey((k) => k + 1);
+          navigate(isAdminHost ? '/' : '/admin');
+        } else if (isAdminHost) {
           window.location.href = '/cdn-cgi/access/logout';
         } else {
           window.location.href = getPublicSiteUrl('/');
@@ -701,8 +661,11 @@ export function AdminContainer({
       adminLocale={preferences.adminLocale || 'en'}
       onChangeAdminLocale={(adminLocale) => savePreferences({ ...preferences, adminLocale })}
       onOpenTour={() => setTourOpen(true)}
-      userName={authStatus?.user?.name || 'Salikram Timalsina'}
+      userName={authStatus?.user?.name || adminIdentity?.personalName || 'Salikram Timalsina'}
       userRole={authStatus?.user?.role || 'Owner'}
+      brandTitle={adminIdentity?.personalName || 'Salikram Timalsina'}
+      adminLogoUrl={adminIdentity?.adminLogoUrl || undefined}
+      adminAvatarUrl={adminIdentity?.adminAvatarUrl || undefined}
     >
       {toast && (
         <div className="px-3.5 py-2.5 rounded-lg bg-[#DAFBE1]/70 border border-[#ACEEBB] text-[#1A7F37] text-[14px] font-medium flex items-center justify-between gap-3">
@@ -828,6 +791,22 @@ export function AdminContainer({
             onDataChanged={async () => {
               await loadOverviewAndHome();
               onPublicDataChanged();
+            }}
+          />
+        </Suspense>
+      ) : activeModule === 'login-appearance' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <AdminLoginAppearancePage previewDemo={previewDemo && import.meta.env.DEV} />
+        </Suspense>
+      ) : activeModule === 'account' || activeModule === 'users' || activeModule === 'security' ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <MyAccountPage
+            activeTab={activeTab || (activeModule === 'security' ? 'security' : 'profile')}
+            onTabChange={handleTabChange}
+            previewDemo={previewDemo && import.meta.env.DEV}
+            onSignedOutAll={() => {
+              setToken(null);
+              setAuthRefreshKey((k) => k + 1);
             }}
           />
         </Suspense>
@@ -993,7 +972,7 @@ export function AdminContainer({
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">
           <div className="bg-[#081B32] text-white px-4 py-2 flex items-center justify-between text-[14px] border-b border-white/15">
             <span className="font-medium">
-              Draft Website Preview — Salikram Timalsina — Digital Space
+              Draft Website Preview — {adminIdentity?.siteDisplayName || 'Salikram Timalsina — Digital Space'}
             </span>
             <button
               type="button"
