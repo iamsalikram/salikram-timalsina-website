@@ -166,7 +166,7 @@ async function resolveAdminAuth(req: AuthedRequest, res: Response, next: NextFun
       request: webReq,
       env: {
         ADMIN_OWNER_EMAIL: process.env.ADMIN_OWNER_EMAIL || (IS_PROD ? undefined : 'iamsalikram2057@gmail.com'),
-        ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'native'),
+        ADMIN_AUTH_MODE: process.env.ADMIN_AUTH_MODE || (IS_PROD ? 'access' : 'transition'),
         CF_ACCESS_TEAM_DOMAIN: process.env.CF_ACCESS_TEAM_DOMAIN,
         CF_ACCESS_AUDIENCE: process.env.CF_ACCESS_AUDIENCE,
         isProduction: IS_PROD,

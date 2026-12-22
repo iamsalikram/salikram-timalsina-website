@@ -847,4 +847,97 @@ describe('Single-Owner Native Authentication, MFA, Recovery & Isolation', () => 
     assert.equal(cleaned.resetTokensDeleted, 1);
     assert.ok(await authRepo.resolveActiveSession(cookie));
   });
+
+  it('reads transition mode from wrangler.toml without override and enforces ?authTest=native when Access JWT is present without native session', async () => {
+    const wranglerRaw = fs.readFileSync(path.resolve(process.cwd(), 'wrangler.toml'), 'utf8');
+    assert.match(wranglerRaw, /ADMIN_AUTH_MODE\s*=\s*"transition"/);
+    assert.match(wranglerRaw, /ADMIN_OWNER_EMAIL\s*=\s*"iamsalikram2057@gmail\.com"/);
+
+    const { jwks, signJwt } = await createEphemeralRsaAccessSigner();
+    const freshJwt = await signJwt({ email: OWNER_EMAIL });
+
+    const owner = (await authRepo.resolveSoleActiveOwner(OWNER_EMAIL) as { ok: true; owner: { id: string } }).owner;
+    const hash = await hashOwnerPassword(STRONG_PW_1, { pepper: PEPPER });
+    await authRepo.setInitialPassword({
+      userId: owner.id,
+      passwordHash: hash,
+      passwordVersion: 'pbkdf2_sha256_v1',
+      ipHash: '1234',
+    });
+
+    // Normal status in transition mode with verified CF Access JWT (no native session)
+    const normalStatus = await handleAdminAuthRoute({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status', {
+        headers: { 'CF-Access-Jwt-Assertion': freshJwt },
+      }),
+      url: new URL('https://admin.salikramtimalsina.com.np/api/auth/status'),
+      env: { ...baseEnv, ADMIN_AUTH_MODE: 'transition' },
+      authRepo,
+      cfJwtJwksOverride: jwks,
+    });
+    assert.equal(normalStatus?.status, 200);
+    const normalBody = normalStatus!.body as Record<string, unknown>;
+    assert.equal(normalBody.authMode, 'transition');
+    assert.equal(normalBody.authenticated, true);
+    assert.equal(normalBody.accessAuthenticated, true);
+    assert.equal(normalBody.nativeAuthenticated, false);
+    assert.equal(normalBody.authMethod, 'cloudflare_access');
+    assert.ok(normalBody.user);
+
+    // /?authTest=native with verified CF Access JWT and NO native session -> forces authenticated=false & user=null so native login renders!
+    const testNativeStatus = await handleAdminAuthRoute({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native', {
+        headers: { 'CF-Access-Jwt-Assertion': freshJwt },
+      }),
+      url: new URL('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native'),
+      env: { ...baseEnv, ADMIN_AUTH_MODE: 'transition' },
+      authRepo,
+      cfJwtJwksOverride: jwks,
+    });
+    assert.equal(testNativeStatus?.status, 200);
+    const testBody = testNativeStatus!.body as Record<string, unknown>;
+    assert.equal(testBody.authMode, 'transition');
+    assert.equal(testBody.authenticated, false);
+    assert.equal(testBody.accessAuthenticated, true);
+    assert.equal(testBody.nativeAuthenticated, false);
+    assert.equal(testBody.authMethod, 'none');
+    assert.equal(testBody.user, null);
+
+    // Worker handleWorkerRequest preserves env.ADMIN_AUTH_MODE = 'transition'
+    const workerStatusRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native'),
+      { ...workerEnv, ADMIN_AUTH_MODE: 'transition' }
+    );
+    assert.equal(workerStatusRes.status, 200);
+    const workerBody = (await workerStatusRes.json()) as Record<string, unknown>;
+    assert.equal(workerBody.authMode, 'transition');
+    assert.equal(workerBody.authenticated, false);
+
+    // Once native session exists, /api/auth/status?authTest=native becomes authenticated via native_password
+    const loginRes = await handleWorkerRequest(
+      new Request('https://admin.salikramtimalsina.com.np/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://admin.salikramtimalsina.com.np' },
+        body: JSON.stringify({ email: OWNER_EMAIL, password: STRONG_PW_1 }),
+      }),
+      { ...workerEnv, ADMIN_AUTH_MODE: 'transition' }
+    );
+    assert.equal(loginRes.status, 200);
+    const cookie = extractSetCookieToken(loginRes.headers.get('Set-Cookie'))!;
+    const afterNativeStatus = await handleAdminAuthRoute({
+      request: new Request('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native', {
+        headers: {
+          'CF-Access-Jwt-Assertion': freshJwt,
+          Cookie: `__Host-st_admin_session=${cookie}`,
+        },
+      }),
+      url: new URL('https://admin.salikramtimalsina.com.np/api/auth/status?authTest=native'),
+      env: { ...baseEnv, ADMIN_AUTH_MODE: 'transition' },
+      authRepo,
+      cfJwtJwksOverride: jwks,
+    });
+    assert.equal((afterNativeStatus!.body as Record<string, unknown>).authenticated, true);
+    assert.equal((afterNativeStatus!.body as Record<string, unknown>).nativeAuthenticated, true);
+    assert.equal((afterNativeStatus!.body as Record<string, unknown>).authMethod, 'native_password');
+  });
 });

@@ -382,14 +382,16 @@ export async function handleAdminAuthRoute(params: {
   if ((pathname === '/api/auth/status' || pathname === '/api/admin/auth/status') && method === 'GET') {
     const creds = ctx.owner ? await authRepo.getCredentials(ctx.owner.id) : null;
     const isTestNativeRequested = url.searchParams.get('authTest') === 'native';
+    const effectiveAuthenticated =
+      ctx.authenticated && !(ctx.authMode === 'transition' && isTestNativeRequested && !ctx.nativeAuthenticated);
     return {
       status: 200,
       headers: NO_STORE_HEADERS,
       body: {
-        authenticated: ctx.authenticated && !(ctx.authMode === 'transition' && isTestNativeRequested && !ctx.nativeAuthenticated),
+        authenticated: effectiveAuthenticated,
         authMode: ctx.authMode,
         configError: ctx.authModeError,
-        authMethod: ctx.authMethod,
+        authMethod: effectiveAuthenticated ? ctx.authMethod : 'none',
         accessAuthenticated: ctx.accessVerified,
         nativeAuthenticated: ctx.nativeAuthenticated,
         initialPasswordSetupEligible: ctx.initialSetupEligible,
@@ -399,9 +401,9 @@ export async function handleAdminAuthRoute(params: {
         previewAllowed: false,
         turnstileSiteKey: turnstileConfigured ? env.TURNSTILE_SITE_KEY!.trim() : '',
         turnstileRequired: turnstileConfigured,
-        // Never expose owner email to unauthenticated visitors!
+        // Never expose owner email when effectiveAuthenticated is false
         user:
-          ctx.authenticated && ctx.owner
+          effectiveAuthenticated && ctx.owner
             ? {
                 id: ctx.owner.id,
                 email: ctx.owner.email,

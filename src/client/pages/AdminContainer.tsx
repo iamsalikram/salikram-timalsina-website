@@ -485,11 +485,12 @@ export function AdminContainer({
   const handleAuthViewNavigate = useCallback(
     (nextView: 'login' | 'forgot-password' | 'reset-password') => {
       const base = isAdminHost ? '' : '/admin';
-      if (nextView === 'forgot-password') navigate(`${base}/forgot-password`);
-      else if (nextView === 'reset-password') navigate(`${base}/reset-password`);
-      else navigate(isAdminHost ? '/' : '/admin');
+      const qs = isTestNativeQuery ? '?authTest=native' : '';
+      if (nextView === 'forgot-password') navigate(`${base}/forgot-password${qs}`);
+      else if (nextView === 'reset-password') navigate(`${base}/reset-password${qs}`);
+      else navigate(`${isAdminHost ? '/' : '/admin'}${qs}`);
     },
-    [isAdminHost, navigate]
+    [isAdminHost, isTestNativeQuery, navigate]
   );
 
   const notifCounts = useMemo(
