@@ -351,7 +351,7 @@ async function startServer() {
   app.use('/api/public', enforcePublicMaintenanceApi);
   app.use('/api/documents', enforcePublicMaintenanceApi);
 
-  // Version 2.0 Public Routes (bundle, weather, literature, travel, social wall, guestbook, life lately)
+  // Salikram Timalsina — Digital Space Public Routes (bundle, weather, literature, travel, social wall, guestbook, life lately)
   app.use('/api/public', async (req, res, next) => {
     const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
     const fullUrl = new URL(req.originalUrl, `http://${req.headers.host || 'localhost:3000'}`);
@@ -2190,6 +2190,8 @@ async function startServer() {
       '/newsletter/unsubscribe',
     ]);
     if (staticRoutes.has(clean)) return { status: 200 };
+    if (clean === '/__preview/site' || clean.startsWith('/__preview/site/')) return { status: 200 };
+    if (clean === '/admin/preview/site' || clean.startsWith('/admin/preview/site/')) return { status: 200 };
     if (clean === '/__preview/v2' || clean.startsWith('/__preview/v2/')) return { status: 200 };
 
     const segs = clean.slice(1).split('/');

@@ -142,12 +142,10 @@ export function getDefaultAdminUiPreferences(): AdminUiPreferences {
     sidebarCollapsed: false,
     expandedGroups: [
       'core',
-      'v2-editorial',
       'content',
-      'design',
+      'audience',
       'growth',
       'system',
-      'account',
     ],
     dashboardWidgets: [
       { id: 'kpis', label: 'Key Performance Metrics', visible: true, order: 1 },

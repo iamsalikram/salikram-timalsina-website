@@ -28,7 +28,7 @@ import {
 import { isAnnouncementVisibleNow } from '../../shared/maintenance';
 import type { AnnouncementRecord } from '../../shared/types';
 import type { createAdminClient } from '../api';
-import { LatestUpdatesStrip } from '../components/PublicShell';
+import { LatestUpdatesStrip } from '../components/PublicNotices';
 import {
   CMS_BTN_DANGER,
   CMS_BTN_PRIMARY,

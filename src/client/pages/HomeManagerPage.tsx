@@ -51,7 +51,6 @@ import { createAdminClient } from '../api';
 import type { AdminModuleKey } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
 import { HomeContentSettingsTab } from '../components/HomeContentSettingsTab';
-import { HomeTemplatesImportTab } from '../components/HomeTemplatesImportTab';
 import { useTheme } from '../theme';
 
 type HomeManagerTab =
@@ -63,8 +62,7 @@ type HomeManagerTab =
   | 'Homepage Ads'
   | 'Homepage SEO'
   | 'Revision History'
-  | 'Page Settings'
-  | 'Templates & Import';
+  | 'Page Settings';
 
 const HOME_TAB_SLUGS: Record<string, HomeManagerTab> = {
   visual: 'Visual Editor',
@@ -76,7 +74,6 @@ const HOME_TAB_SLUGS: Record<string, HomeManagerTab> = {
   seo: 'Homepage SEO',
   history: 'Revision History',
   settings: 'Page Settings',
-  templates: 'Templates & Import',
 };
 
 export function HomeManagerView({
@@ -387,7 +384,6 @@ export function HomeManagerView({
     'Homepage SEO',
     'Revision History',
     'Page Settings',
-    'Templates & Import',
   ];
 
   const sortedBlocks = [...draft.blocks].sort((a, b) => a.order - b.order);
@@ -1691,22 +1687,6 @@ export function HomeManagerView({
               ))}
           </div>
         </div>
-      )}
-
-      {/* TAB 9: TEMPLATES & IMPORT */}
-      {activeTab === 'Templates & Import' && (
-        <HomeTemplatesImportTab
-          client={client}
-          draft={draft}
-          published={published}
-          onApplyDraftLayout={(nextDoc) => {
-            setDraft(nextDoc);
-            setDirty(false);
-          }}
-          onNavigateModule={onNavigateModule}
-          onRefreshAll={onRefreshAll}
-          onStatusMessage={(msg) => setStatusMsg(msg)}
-        />
       )}
 
       {/* COMPARE DRAFT & LIVE MODAL */}

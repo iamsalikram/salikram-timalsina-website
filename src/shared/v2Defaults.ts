@@ -25,7 +25,7 @@ export const DEFAULT_V2_SITE_CONFIG: V2SiteConfig = {
     eyebrow: "NAMASTE, I'M",
     eyebrowNe: 'नमस्ते, म हुँ',
     headline: 'Salikram Timalsina',
-    headlineNe: 'सलिकराम तिमल्सिना',
+    headlineNe: 'सालिकराम तिमल्सिना',
     subtitle: 'Educator, writer, photographer & lifelong learner from Nepal.',
     subtitleNe: 'शिक्षक, लेखक, फोटोग्राफर र आजीवन विद्यार्थी — नेपालबाट।',
     ctaLabel: 'Enter Website',

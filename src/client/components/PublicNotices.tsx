@@ -161,3 +161,153 @@ export function PublicPopupAnnouncement({ config }: { config?: PopupAnnouncement
     </div>
   );
 }
+
+export function LatestUpdatesStrip({
+  announcements,
+  pillLabel,
+  separator,
+  tickerConfig,
+  previewMode,
+}: {
+  announcements: AnnouncementRecord[];
+  pillLabel?: string;
+  separator?: string;
+  tickerConfig?: import('../../shared/communication').TickerSettings;
+  previewMode?: boolean;
+}) {
+  const [paused, setPaused] = useState(false);
+  const [rotateIdx, setRotateIdx] = useState(0);
+
+  const cfgEnabled = tickerConfig ? tickerConfig.enabled : true;
+  const maxItems = tickerConfig?.maxItems && tickerConfig.maxItems > 0 ? tickerConfig.maxItems : 12;
+  const eligible = (previewMode
+    ? announcements
+    : announcements.filter((a) => (!a.placement || a.placement === 'ticker') && isAnnouncementVisibleNow(a))
+  ).slice(0, maxItems);
+
+  const direction = tickerConfig?.direction || 'rtl';
+  const effectiveLabel = pillLabel || tickerConfig?.pillLabel || 'Latest Updates';
+  const effectiveSeparator = separator || tickerConfig?.separator || '◆';
+  const speedSec = Math.max(8, tickerConfig?.speedSeconds || 36);
+  const mobileSpeedSec = Math.max(6, tickerConfig?.mobileSpeedSeconds || 26);
+  const shouldRotate = direction === 'rotate' && eligible.length > 1;
+  const isStatic =
+    direction === 'static' ||
+    (Boolean(tickerConfig?.staticWhenSingle ?? true) && eligible.length === 1);
+
+  useEffect(() => {
+    if (!shouldRotate || paused) return;
+    const t = setInterval(() => {
+      setRotateIdx((i) => (i + 1) % eligible.length);
+    }, Math.max(2500, Math.round((speedSec / Math.max(2, eligible.length)) * 500)));
+    return () => clearInterval(t);
+  }, [shouldRotate, paused, eligible.length, speedSec]);
+
+  if (!cfgEnabled || !eligible.length) return null;
+
+  const renderGroup = (isDuplicate: boolean) => (
+    <div
+      aria-hidden={isDuplicate || undefined}
+      className={`flex items-center shrink-0 gap-4 pr-6 text-[#374151] dark:text-slate-300 whitespace-nowrap ${
+        isDuplicate ? 'select-none' : ''
+      }`}
+      style={{
+        fontSize: tickerConfig?.fontSize || '12px',
+        color: tickerConfig?.textColor || undefined,
+      }}
+    >
+      {eligible.map((a, idx) => (
+        <React.Fragment key={`${isDuplicate ? 'dup' : 'src'}-${a.id}`}>
+          {(idx > 0 || isDuplicate) && (
+            <span className="text-[#FF7000] text-[10px]" aria-hidden="true">
+              {effectiveSeparator}
+            </span>
+          )}
+          <Link
+            href={previewMode ? '#' : a.href}
+            tabIndex={isDuplicate ? -1 : undefined}
+            target={a.openNewTab && !previewMode ? '_blank' : undefined}
+            rel={a.openNewTab && !previewMode ? 'noopener noreferrer' : undefined}
+            onClick={(e) => {
+              if (previewMode) e.preventDefault();
+            }}
+            className="hover:text-[#FF7000] transition-colors inline-flex items-center gap-1"
+          >
+            <span className="font-semibold text-[#0B1930] dark:text-white">{a.label}:</span>{' '}
+            <span>{a.text}</span>
+          </Link>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+
+  return (
+    <div role="region" aria-label={effectiveLabel} className="bg-[#FCFBF9] dark:bg-[#081B32] border-b border-[#E5E7EB] dark:border-[#1C3554]">
+      <div
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-3"
+        style={{ minHeight: `${Math.max(32, tickerConfig?.heightPx || 38)}px` }}
+      >
+        <span
+          className="text-white text-[11px] font-semibold px-3 py-0.5 rounded-full whitespace-nowrap shrink-0"
+          style={{
+            backgroundColor: tickerConfig?.pillBgColor || '#FF7000',
+            color: tickerConfig?.pillTextColor || '#FFFFFF',
+          }}
+        >
+          {effectiveLabel}
+        </span>
+        <div className="ticker-viewport flex-1 min-w-0 overflow-hidden relative">
+          {shouldRotate ? (
+            <div key={eligible[rotateIdx % eligible.length]?.id} className="truncate text-xs text-[#374151] dark:text-slate-300">
+              <Link
+                href={previewMode ? '#' : eligible[rotateIdx % eligible.length].href}
+                onClick={(e) => {
+                  if (previewMode) e.preventDefault();
+                }}
+                className="hover:text-[#FF7000]"
+              >
+                <span className="font-semibold text-[#0B1930] dark:text-white">
+                  {eligible[rotateIdx % eligible.length].label}:
+                </span>{' '}
+                {eligible[rotateIdx % eligible.length].text}
+              </Link>
+            </div>
+          ) : isStatic ? (
+            <div className="flex items-center gap-3 overflow-x-auto no-scrollbar whitespace-nowrap">
+              {renderGroup(false)}
+            </div>
+          ) : (
+            <div
+              className={`ticker-track ${direction === 'ltr' ? 'ticker-ltr' : ''} ${paused ? 'ticker-paused' : ''}`}
+              style={
+                {
+                  '--ticker-duration': `${speedSec}s`,
+                  '--ticker-duration-mobile': `${mobileSpeedSec}s`,
+                } as React.CSSProperties
+              }
+            >
+              {renderGroup(false)}
+              {renderGroup(true)}
+            </div>
+          )}
+        </div>
+        {!isStatic && (
+          <button
+            type="button"
+            aria-label={paused ? 'Resume latest updates ticker' : 'Pause latest updates ticker'}
+            aria-pressed={paused}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPaused((p) => !p);
+            }}
+            className="w-6 h-6 rounded-full border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] text-[#374151] dark:text-slate-200 hover:border-[#FF7000] flex items-center justify-center shrink-0 text-[10px] font-bold"
+          >
+            {paused ? '▶' : '❚❚'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+

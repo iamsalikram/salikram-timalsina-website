@@ -15,7 +15,7 @@ import type {
   SiteSettings,
   VideoRecord,
 } from '../../shared/types';
-import { createAdminClient, getPublicSiteUrl, type PublicBootstrapData } from '../api';
+import { createAdminClient, getPublicSiteUrl } from '../api';
 import {
   AdminShell,
   resolveAdminRouteAlias,
@@ -23,7 +23,6 @@ import {
   type CreateActionKey,
 } from '../components/AdminShell';
 import { STLogoMark } from '../components/BrandMark';
-import { HomePageRenderer } from '../components/HomeSections';
 import { NotificationCenterModal } from '../components/admin/NotificationCenter';
 import type { AdminNotificationRecord } from '../../shared/communication';
 import { useRouter } from '../router';
@@ -102,7 +101,7 @@ export function AdminContainer({
   const [startCreatingAd, setStartCreatingAd] = useState(false);
   const [returnedFromHomeManager, setReturnedFromHomeManager] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [authSitePreview, setAuthSitePreview] = useState<PublicBootstrapData | null>(null);
+  const [authSitePreview, setAuthSitePreview] = useState(false);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [persistedNotifications, setPersistedNotifications] = useState<AdminNotificationRecord[]>([]);
   const [persistedUnreadCount, setPersistedUnreadCount] = useState<number>(0);
@@ -850,8 +849,9 @@ export function AdminContainer({
         </Suspense>
       ) : (
         [
-          'version-manager',
-          'v2-welcome',
+          'welcome-page',
+          'site-identity',
+          'about-manager',
           'literature',
           'travel',
           'social-wall',
@@ -865,7 +865,7 @@ export function AdminContainer({
             moduleKey={activeModule}
             previewDemo={previewDemo}
             token={token}
-            onPreviewV2={() => navigate(previewDemo ? '/__preview/v2' : '/admin/preview/v2')}
+            onPreviewV2={() => navigate(previewDemo ? '/__preview/site' : '/admin/preview/site')}
             onDataChanged={async () => {
               await loadOverviewAndHome();
               onPublicDataChanged();
@@ -904,32 +904,23 @@ export function AdminContainer({
 
       {authSitePreview && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex flex-col">
-          <div className="bg-[#061B38] text-white px-4 py-2.5 flex items-center justify-between text-xs border-b border-white/15">
+          <div className="bg-[#081B32] text-white px-4 py-2.5 flex items-center justify-between text-xs border-b border-white/15">
             <span className="font-semibold">
-              Authenticated Website Preview (Maintenance Mode remains Active for public visitors)
+              Draft Website Preview — Salikram Timalsina — Digital Space
             </span>
             <button
               type="button"
-              onClick={() => setAuthSitePreview(null)}
-              className="px-3 py-1 rounded bg-[#155EEF] hover:bg-[#124ED1] text-white font-semibold"
+              onClick={() => setAuthSitePreview(false)}
+              className="px-3 py-1 rounded bg-[#FF7000] hover:bg-[#DE5800] text-white font-semibold"
             >
               Close Preview
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto bg-[#F8FAFC]">
-            <HomePageRenderer
-              layout={authSitePreview.homeLayout}
-              settings={authSitePreview.settings}
-              announcements={authSitePreview.announcements}
-              articles={authSitePreview.articles}
-              videos={authSitePreview.videos}
-              albums={authSitePreview.albums}
-              documents={authSitePreview.documents}
-              adSlots={authSitePreview.adSlots}
-              adItems={authSitePreview.adItems}
-              previewEnabled={false}
-            />
-          </div>
+          <iframe
+            title="Website Draft Preview"
+            src={previewDemo ? '/__preview/site' : '/admin/preview/site'}
+            className="flex-1 w-full bg-white border-0"
+          />
         </div>
       )}
     </AdminShell>

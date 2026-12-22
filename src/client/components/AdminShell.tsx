@@ -74,78 +74,63 @@ export const ADMIN_NAV_GROUPS: Array<{
     title: 'Core',
     items: [
       { key: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+      { key: 'welcome-page', label: 'Welcome Page', icon: Globe },
       { key: 'home-manager', label: 'Home Manager', icon: Home },
-      { key: 'version-manager', label: 'Version Manager', icon: Layers },
-      { key: 'v2-welcome', label: 'Welcome & Clock', icon: Globe },
-    ],
-  },
-  {
-    id: 'v2-editorial',
-    title: 'Editorial & V2',
-    items: [
-      { key: 'literature', label: 'Literature', icon: BookOpen },
-      { key: 'travel', label: 'Travel Diaries', icon: Compass },
-      { key: 'social-wall', label: 'Social Wall', icon: Share2 },
-      { key: 'guestbook', label: 'Guestbook', icon: MessageSquare },
-      { key: 'life-lately', label: 'Life Lately', icon: Sparkles },
-      { key: 'languages', label: 'Languages', icon: Languages },
+      { key: 'template-editor', label: 'Template Editor', icon: Palette },
+      { key: 'site-identity', label: 'Site Identity', icon: Sparkles },
+      { key: 'about-manager', label: 'About Me', icon: UserCheck },
     ],
   },
   {
     id: 'content',
     title: 'Content',
     items: [
-      { key: 'articles', label: 'Articles Manager', icon: BookOpen, badgeKey: 'pendingReviewArticles' },
-      { key: 'pages', label: 'Pages Manager', icon: FileText },
+      { key: 'articles', label: 'Articles', icon: BookOpen, badgeKey: 'pendingReviewArticles' },
+      { key: 'literature', label: 'Literature', icon: BookOpen },
+      { key: 'travel', label: 'Travel Diaries', icon: Compass },
+      { key: 'gallery', label: 'Photography', icon: ImageIcon },
       { key: 'videos', label: 'Videos', icon: Video },
-      { key: 'gallery', label: 'Gallery', icon: ImageIcon },
-      { key: 'documents', label: 'Documents', icon: FolderOpen },
-      { key: 'media', label: 'Media Library', icon: Layers },
+      { key: 'documents', label: 'Resources & Downloads', icon: FolderOpen },
+      { key: 'social-wall', label: 'Social Wall', icon: Share2 },
+      { key: 'life-lately', label: 'Life Lately', icon: Sparkles },
       { key: 'comments', label: 'Comments', icon: MessageSquare, badgeKey: 'pendingComments' },
+      { key: 'pages', label: 'Pages', icon: FileText },
+      { key: 'media', label: 'Media Library', icon: Layers },
     ],
   },
   {
-    id: 'design',
-    title: 'Design & Updates',
+    id: 'audience',
+    title: 'Audience & Comms',
     items: [
-      { key: 'template-editor', label: 'Template Editor', icon: Palette },
+      { key: 'messages', label: 'Contact & Inbox', icon: Mail, badgeKey: 'unreadMessages' },
+      { key: 'guestbook', label: 'Guestbook', icon: MessageSquare },
+      { key: 'newsletter', label: 'Newsletter & Email', icon: Send },
       { key: 'announcements', label: 'Announcements', icon: Megaphone },
     ],
   },
   {
     id: 'growth',
-    title: 'Growth & Revenue',
+    title: 'Growth & SEO',
     items: [
-      { key: 'analytics', label: 'Analytics', icon: BarChart3 },
       { key: 'ads', label: 'Advertisements', icon: Activity },
+      { key: 'analytics', label: 'Analytics', icon: BarChart3 },
       { key: 'seo', label: 'SEO & Redirects', icon: Globe },
-    ],
-  },
-  {
-    id: 'audience',
-    title: 'Audience',
-    items: [
-      { key: 'messages', label: 'Messages & Email', icon: Mail, badgeKey: 'unreadMessages' },
-      { key: 'newsletter', label: 'Newsletter', icon: Send },
+      { key: 'languages', label: 'Languages', icon: Languages },
     ],
   },
   {
     id: 'system',
-    title: 'System & Admin',
+    title: 'System & Settings',
     items: [
-      { key: 'users', label: 'Users & Roles', icon: Shield },
-      { key: 'integrations', label: 'Integrations', icon: Layers },
-      { key: 'maintenance', label: 'Maintenance Centre', icon: Wrench },
-      { key: 'backup', label: 'Backup & Restore', icon: Database },
+      { key: 'maintenance', label: 'Maintenance', icon: Wrench },
       { key: 'security', label: 'Security', icon: Lock },
+      { key: 'backup', label: 'Backup & Restore', icon: Database },
+      { key: 'integrations', label: 'Integrations', icon: Layers },
+      { key: 'users', label: 'Users & Roles', icon: Shield },
       { key: 'activity-logs', label: 'Activity Logs', icon: Activity },
-      { key: 'settings', label: 'General Settings', icon: Settings },
+      { key: 'settings', label: 'Settings', icon: Settings },
+      { key: 'profile', label: 'My Profile', icon: UserCheck },
     ],
-  },
-  {
-    id: 'account',
-    title: 'Account',
-    items: [{ key: 'profile', label: 'My Profile', icon: UserCheck }],
   },
 ];
 
@@ -156,6 +141,11 @@ export const VALID_ADMIN_MODULE_KEYS = new Set<AdminModuleKey>(
 export function resolveAdminRouteAlias(rawSegment: string): { module: AdminModuleKey; defaultTab?: string } | null {
   const seg = (rawSegment || '').trim().toLowerCase();
   if (!seg || seg === 'dashboard') return { module: 'overview' };
+  if (seg === 'v2-welcome' || seg === 'welcome') return { module: 'welcome-page' };
+  if (seg === 'version-manager') return { module: 'home-manager' };
+  if (seg === 'about') return { module: 'about-manager' };
+  if (seg === 'identity') return { module: 'site-identity' };
+  if (seg === 'downloads' || seg === 'resources') return { module: 'documents' };
   if (seg === 'layout') return { module: 'template-editor', defaultTab: 'layout' };
   if (seg === 'appearance') return { module: 'template-editor', defaultTab: 'colors' };
   if (seg === 'header-nav') return { module: 'template-editor', defaultTab: 'navigation' };
@@ -450,6 +440,11 @@ export function AdminShell({
           <LogOut className="w-4 h-4 shrink-0" />
           {!compact && <span className="truncate">Sign Out</span>}
         </button>
+        {!compact && (
+          <div className="pt-1.5 mt-1 border-t border-white/10 px-2.5 text-[10px] text-slate-400 tracking-wide">
+            Salikram Timalsina · Digital Space v1.0.0
+          </div>
+        )}
       </div>
     </div>
   );

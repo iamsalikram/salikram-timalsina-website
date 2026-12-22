@@ -64,31 +64,16 @@ export class V2Repository {
     const now = new Date().toISOString();
     return [
       {
-        id: 'ver-v1',
-        versionKey: 'v1',
-        label: 'Version 1.0 — Classic Website',
-        description: 'Existing live production website design and layout.',
-        status: 'active',
-        isActive: true,
-        config: {},
-        draftConfig: {},
-        scheduledAt: null,
-        publishedAt: '2026-12-16T10:24:00+05:45',
-        updatedBy: 'system',
-        createdAt: '2026-12-16T10:24:00+05:45',
-        updatedAt: now,
-      },
-      {
         id: 'ver-v2',
         versionKey: 'v2',
-        label: 'Version 2.0 — The Himalayan Editorial Experience',
-        description: 'Redesigned bilingual digital magazine edition.',
-        status: 'draft',
-        isActive: false,
+        label: 'Salikram Timalsina — Digital Space',
+        description: 'Official website configuration (Version 1.0.0).',
+        status: 'active',
+        isActive: true,
         config: DEFAULT_V2_SITE_CONFIG,
         draftConfig: DEFAULT_V2_SITE_CONFIG,
         scheduledAt: null,
-        publishedAt: null,
+        publishedAt: now,
         updatedBy: 'system',
         createdAt: now,
         updatedAt: now,
@@ -147,7 +132,7 @@ export class V2Repository {
   async saveV2DraftConfig(
     patch: Partial<V2SiteConfig>,
     actorEmail: string,
-    note = 'Updated V2 draft configuration'
+    note = 'Updated site draft configuration'
   ): Promise<V2SiteConfig> {
     const now = new Date().toISOString();
     const current = await this.getV2DraftConfig();
@@ -159,14 +144,81 @@ export class V2Repository {
       about: { ...current.about, ...(patch.about || {}) },
       assets: { ...current.assets, ...(patch.assets || {}) },
     });
-    await this.db.run(
+    const res = await this.db.run(
       `UPDATE website_versions
        SET draft_config_json = ?, updated_by = ?, updated_at = ?
        WHERE version_key = 'v2'`,
       [JSON.stringify(merged), actorEmail, now]
     );
+    if (!res || Number((res as { changes?: number }).changes ?? 1) === 0) {
+      await this.db.run(
+        `INSERT OR REPLACE INTO website_versions (id, version_key, label, description, status, is_active, config_json, draft_config_json, scheduled_at, published_at, updated_by, created_at, updated_at)
+         VALUES ('ver-v2', 'v2', 'Salikram Timalsina — Digital Space', 'Official website configuration (Version 1.0.0).', 'active', 1, ?, ?, NULL, ?, ?, ?, ?)`,
+        [JSON.stringify(merged), JSON.stringify(merged), now, actorEmail, now, now]
+      );
+    }
     await this.appendVersionRevision('v2', 'save_draft', merged as unknown as Record<string, unknown>, actorEmail, note);
     return merged;
+  }
+
+  async getSiteConfigBundle(): Promise<{
+    siteName: string;
+    version: string;
+    liveConfig: V2SiteConfig;
+    draftConfig: V2SiteConfig;
+    revisions: WebsiteVersionRevisionRecord[];
+  }> {
+    const [versions, draftConfig, revisions] = await Promise.all([
+      this.getVersions(),
+      this.getV2DraftConfig(),
+      this.listVersionRevisions(30),
+    ]);
+    const row = versions.find((v) => v.versionKey === 'v2');
+    const liveConfig = mergeV2SiteConfig(
+      row && Object.keys(row.config || {}).length > 0 ? row.config : DEFAULT_V2_SITE_CONFIG
+    );
+    return {
+      siteName: 'Salikram Timalsina — Digital Space',
+      version: '1.0.0',
+      liveConfig,
+      draftConfig,
+      revisions,
+    };
+  }
+
+  async publishSiteConfig(
+    patch: Partial<V2SiteConfig> | undefined,
+    actorEmail: string,
+    note = 'Published website configuration live'
+  ): Promise<{ liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; publishedAt: string }> {
+    const now = new Date().toISOString();
+    const base = await this.getV2DraftConfig();
+    const nextConfig = patch
+      ? mergeV2SiteConfig({
+          ...base,
+          ...patch,
+          welcome: { ...base.welcome, ...(patch.welcome || {}) },
+          clockWeather: { ...base.clockWeather, ...(patch.clockWeather || {}) },
+          about: { ...base.about, ...(patch.about || {}) },
+          assets: { ...base.assets, ...(patch.assets || {}) },
+        })
+      : base;
+    await this.db.run(
+      `UPDATE website_versions
+       SET is_active = 1, status = 'active', config_json = ?, draft_config_json = ?,
+           label = 'Salikram Timalsina — Digital Space',
+           scheduled_at = NULL, published_at = ?, updated_by = ?, updated_at = ?
+       WHERE version_key = 'v2'`,
+      [JSON.stringify(nextConfig), JSON.stringify(nextConfig), now, actorEmail, now]
+    );
+    await this.appendVersionRevision(
+      'v2',
+      'publish',
+      nextConfig as unknown as Record<string, unknown>,
+      actorEmail,
+      note
+    );
+    return { liveConfig: nextConfig, draftConfig: nextConfig, publishedAt: now };
   }
 
   async activateVersion(

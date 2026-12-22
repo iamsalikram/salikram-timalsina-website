@@ -8,7 +8,7 @@ import {
   RssFeedPage,
   SearchPage,
   SitemapPage,
-} from '../pages/PublicPages';
+} from '../components/PublicUtilityPages';
 import { useRouter } from '../router';
 import { V2I18nProvider } from '../i18n/v2I18n';
 import { mergeV2SiteConfig } from '../../shared/v2Defaults';
@@ -37,20 +37,45 @@ import { V2SocialWallPage } from './pages/V2SocialWallPage';
 import { V2ContactGuestbookPage } from './pages/V2ContactGuestbookPage';
 import { V2LifeLatelyPage } from './pages/V2LifeLatelyPage';
 
-export function V2PublicApp({
+const ENTER_TRANSITION_MS = 950;
+
+function shouldShowWelcomeInitially(pathname: string, isPreviewMode: boolean): boolean {
+  if (isPreviewMode) return false;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/welcome') return true;
+  if (clean !== '/') return false;
+  if (typeof window === 'undefined') return true;
+  try {
+    if (window.localStorage.getItem('st_skip_welcome') === '1') return false;
+    if (window.sessionStorage.getItem('st_entered_space') === '1') return false;
+  } catch {
+    return true;
+  }
+  return true;
+}
+
+export function DigitalSpaceApp({
   data,
   isPreviewMode = false,
-  devSwitcher,
   onExitPreview,
 }: {
   data: PublicBootstrapData;
   isPreviewMode?: boolean;
-  devSwitcher?: React.ReactNode;
   onExitPreview?: () => void;
 }) {
   const { pathname, navigate } = useRouter();
   const [bundle, setBundle] = useState<V2PublicBundle | null>(null);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [enteredSession, setEnteredSession] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem('st_entered_space') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [transitioning, setTransitioning] = useState(false);
+  const [justEntered, setJustEntered] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -100,10 +125,12 @@ export function V2PublicApp({
       ? V2_PREVIEW_LIFE_LATELY
       : [];
 
-  // Normalize preview prefix if visited at /__preview/v2 or /admin/preview/v2
+  // Normalize preview path prefix when opened from Admin Console
   const normalizedPath = (() => {
-    let p = pathname.replace(/\/+$/, '') || '/';
-    if (p === '/__preview/v2' || p === '/admin/preview/v2') return '/';
+    const p = pathname.replace(/\/+$/, '') || '/';
+    if (p === '/__preview/site' || p === '/admin/preview/site' || p === '/__preview/v2' || p === '/admin/preview/v2') return '/';
+    if (p.startsWith('/__preview/site/')) return p.slice('/__preview/site'.length) || '/';
+    if (p.startsWith('/admin/preview/site/')) return p.slice('/admin/preview/site'.length) || '/';
     if (p.startsWith('/__preview/v2/')) return p.slice('/__preview/v2'.length) || '/';
     if (p.startsWith('/admin/preview/v2/')) return p.slice('/admin/preview/v2'.length) || '/';
     return p;
@@ -112,11 +139,46 @@ export function V2PublicApp({
   const segs = normalizedPath === '/' ? [] : normalizedPath.slice(1).split('/');
   const previewBlocked = isPreviewMode;
 
+  const isWelcomeEligible =
+    normalizedPath === '/welcome' ||
+    (normalizedPath === '/' &&
+      !enteredSession &&
+      v2Config.welcome.enabled !== false &&
+      shouldShowWelcomeInitially(normalizedPath, isPreviewMode));
+
+  const triggerEnterSpace = (skipNext: boolean) => {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    try {
+      window.sessionStorage.setItem('st_entered_space', '1');
+      if (skipNext) window.localStorage.setItem('st_skip_welcome', '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (reducedMotion) {
+      setEnteredSession(true);
+      if (normalizedPath === '/welcome') navigate('/');
+      return;
+    }
+
+    setTransitioning(true);
+    setJustEntered(true);
+    setTimeout(() => {
+      setEnteredSession(true);
+      setTransitioning(false);
+      if (normalizedPath === '/welcome') navigate('/');
+      setTimeout(() => setJustEntered(false), 950);
+    }, ENTER_TRANSITION_MS);
+  };
+
   const previewBanner = isPreviewMode ? (
     <div className="v2-no-print bg-[#FF7000] text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
       <div className="flex items-center gap-2 font-semibold">
-        <span>PREVIEW MODE — Version 2.0 (Not Published Live)</span>
-        <span className="hidden sm:inline opacity-90">· Real emails & submissions paused</span>
+        <span>Draft Preview — Salikram Timalsina — Digital Space</span>
+        <span className="hidden sm:inline opacity-90">· Public submissions paused</span>
       </div>
       <div className="flex items-center gap-2">
         <div className="hidden md:flex items-center gap-1 bg-black/15 rounded-lg p-0.5">
@@ -150,19 +212,17 @@ export function V2PublicApp({
         )}
       </div>
     </div>
-  ) : (
-    devSwitcher
-  );
+  ) : null;
 
-  // Full-bleed Welcome Cover
-  if (normalizedPath === '/welcome') {
+  // Full-screen Welcome Screen (standalone route OR first eligible visit to /)
+  if (isWelcomeEligible && !transitioning) {
     return (
       <V2I18nProvider defaultLocale={v2Config.defaultLocale} overrides={bundle?.translations}>
         {previewBanner}
         <V2WelcomePage
           settings={data.settings}
           v2Config={v2Config}
-          onEnter={() => navigate('/')}
+          onEnter={triggerEnterSpace}
         />
       </V2I18nProvider>
     );
@@ -171,7 +231,7 @@ export function V2PublicApp({
   let darkBody = false;
   let content: React.ReactNode;
 
-  if (normalizedPath === '/') {
+  if (normalizedPath === '/' || normalizedPath === '/welcome') {
     content = (
       <V2HomePage
         data={data}
@@ -276,18 +336,31 @@ export function V2PublicApp({
   }
 
   const wrappedShell = (
-    <V2Shell
-      settings={data.settings}
-      v2Config={v2Config}
-      darkBody={darkBody}
-      previewBanner={previewBanner}
-    >
-      {content}
-    </V2Shell>
+    <div className={justEntered ? 'ds-home-reveal' : undefined}>
+      <V2Shell
+        settings={data.settings}
+        v2Config={v2Config}
+        darkBody={darkBody}
+        previewBanner={previewBanner}
+      >
+        {content}
+      </V2Shell>
+    </div>
   );
 
   return (
     <V2I18nProvider defaultLocale={v2Config.defaultLocale} overrides={bundle?.translations}>
+      {/* During the cinematic transition, render the homepage underneath while Welcome zooms & fades away */}
+      {transitioning && (
+        <div className="fixed inset-0 z-50">
+          <V2WelcomePage
+            settings={data.settings}
+            v2Config={v2Config}
+            exiting={true}
+            onEnter={() => {}}
+          />
+        </div>
+      )}
       {isPreviewMode && previewViewport !== 'desktop' ? (
         <div className="min-h-screen bg-[#0B1E35] flex flex-col items-center">
           <div
@@ -304,3 +377,6 @@ export function V2PublicApp({
     </V2I18nProvider>
   );
 }
+
+// Re-export under previous alias only if referenced internally during refactor
+export { DigitalSpaceApp as V2PublicApp };

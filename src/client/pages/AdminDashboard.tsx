@@ -37,7 +37,6 @@ import {
   Video,
   Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import type {
   AdSlotRecord,
@@ -441,11 +440,11 @@ export function AdminDashboardView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => onNavigateModule('version-manager')}
+            onClick={() => onNavigateModule('welcome-page')}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] hover:border-[#FF7000] text-[#081B32] dark:text-white text-xs font-semibold transition-colors"
           >
-            <Zap className="w-3.5 h-3.5 text-[#FF7000]" />
-            <span>Versions</span>
+            <Globe className="w-3.5 h-3.5 text-[#FF7000]" />
+            <span>Welcome Page</span>
           </button>
           <button
             type="button"

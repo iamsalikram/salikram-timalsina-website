@@ -77,35 +77,55 @@ test('Bilingual dictionary: EN/NE lookup and admin overrides', () => {
   assert.equal(translateV2('nonexistent.key', 'en'), 'nonexistent.key');
 });
 
-test('V2Repository: non-destructive version switching, scheduling, rollback & CRUD', async () => {
+test('V2Repository: single-website draft save, publish live, revision history & CRUD', async () => {
   const sqlite = new DatabaseSync(':memory:');
   ensureV2SqliteSchema(sqlite);
   const repo = new V2Repository(createSqliteSqlDb(sqlite));
 
-  // Default state keeps V1 active and V2 as draft
-  const initial = await repo.getActiveVersionSummary();
-  assert.equal(initial.activeVersion, 'v1');
-  assert.equal(initial.v2Status, 'draft');
+  // Save draft config without mutating live config_json
+  await repo.saveV2DraftConfig(
+    {
+      publicContactEmail: 'info@salikramtimalsina.com.np',
+      welcome: {
+        enabled: true,
+        eyebrow: "NAMASTE, I'M",
+        eyebrowNe: 'नमस्ते, म हुँ',
+        headline: 'Draft Headline Test',
+        headlineNe: 'सालिकराम तिमल्सिना',
+        subtitle: 'Draft subtitle',
+        subtitleNe: 'ड्राफ्ट उपशीर्षक',
+        ctaLabel: 'Enter Website',
+        ctaLabelNe: 'वेबसाइट प्रवेश गर्नुहोस्',
+        backgroundImage: '/assets/v2/himalayan_sunset.jpg',
+        portraitImage: '/assets/extracted/about_portrait.png',
+        signatureImage: '',
+        showSignature: true,
+        showClock: true,
+        showBsDate: true,
+        showWeather: true,
+        showSkipOption: true,
+        showSocials: true,
+      },
+    },
+    'admin@test',
+    'Draft welcome update'
+  );
+  const afterDraft = await repo.getSiteConfigBundle();
+  assert.equal(afterDraft.siteName, 'Salikram Timalsina — Digital Space');
+  assert.equal(afterDraft.version, '1.0.0');
+  assert.equal(afterDraft.draftConfig.welcome.headline, 'Draft Headline Test');
+  assert.notEqual(afterDraft.liveConfig.welcome.headline, 'Draft Headline Test');
 
-  // Save draft config without changing active version
-  await repo.saveV2DraftConfig({ publicContactEmail: 'info@salikramtimalsina.com.np' }, 'admin@test', 'Draft tweak');
-  const afterDraft = await repo.getActiveVersionSummary();
-  assert.equal(afterDraft.activeVersion, 'v1');
-
-  // Schedule V2 launch and cancel
-  await repo.scheduleV2Publish('2099-01-01T00:00:00Z', 'admin@test', 'Future launch');
-  assert.equal((await repo.getActiveVersionSummary()).v2Status, 'scheduled');
-  await repo.cancelV2Schedule('admin@test');
-  assert.equal((await repo.getActiveVersionSummary()).v2Status, 'draft');
-
-  // Activate V2 and verify rollback to V1
-  await repo.activateVersion('v2', 'admin@test', 'Go live V2');
-  assert.equal((await repo.getActiveVersionSummary()).activeVersion, 'v2');
-  await repo.activateVersion('v1', 'admin@test', 'Rollback to V1');
-  assert.equal((await repo.getActiveVersionSummary()).activeVersion, 'v1');
+  // Publish live promotes draft directly into live config_json
+  const published = await repo.publishSiteConfig(afterDraft.draftConfig, 'admin@test', 'Publish welcome live');
+  assert.equal(published.liveConfig.welcome.headline, 'Draft Headline Test');
+  const afterPublish = await repo.getActiveVersionSummary();
+  assert.equal(afterPublish.v2Config.welcome.headline, 'Draft Headline Test');
+  assert.equal(afterPublish.v2Config.publicContactEmail, 'info@salikramtimalsina.com.np');
 
   const revisions = await repo.listVersionRevisions(10);
-  assert.ok(revisions.length >= 4);
+  assert.ok(revisions.length >= 2);
+  assert.equal(revisions[0].action, 'publish');
 
   // Literature CRUD + like counter
   const lit = await repo.upsertLiterature({

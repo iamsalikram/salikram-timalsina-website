@@ -197,7 +197,24 @@ export async function handleAdminV2Route(params: {
 }): Promise<V2RouteResult | null> {
   const { pathname, method, v2Repo, actorEmail, readJson } = params;
 
-  // ===== Website Version Manager =====
+  // ===== Official Site Configuration (Draft / Publish / Revisions) =====
+  if (pathname === '/api/admin/site/config' && method === 'GET') {
+    return { status: 200, body: await v2Repo.getSiteConfigBundle() };
+  }
+
+  if (pathname === '/api/admin/site/draft' && method === 'PUT') {
+    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string }>();
+    const saved = await v2Repo.saveV2DraftConfig(body.config || (body as Partial<V2SiteConfig>), actorEmail, body.note);
+    return { status: 200, body: { ok: true, draftConfig: saved } };
+  }
+
+  if (pathname === '/api/admin/site/publish' && method === 'POST') {
+    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string }>();
+    const result = await v2Repo.publishSiteConfig(body.config, actorEmail, body.note || 'Published live configuration');
+    return { status: 200, body: { ok: true, ...result } };
+  }
+
+  // ===== Legacy Version Endpoints (retained safely as single-site config endpoints) =====
   if (pathname === '/api/admin/versions' && method === 'GET') {
     const [versions, draftConfig, revisions] = await Promise.all([
       v2Repo.getVersions(),
@@ -215,14 +232,13 @@ export async function handleAdminV2Route(params: {
 
   if (pathname === '/api/admin/versions/publish' && method === 'POST') {
     const body = await readJson<{ versionKey?: WebsiteVersionKey; note?: string; confirm?: boolean }>();
-    const target: WebsiteVersionKey = body.versionKey === 'v1' ? 'v1' : 'v2';
-    const result = await v2Repo.activateVersion(target, actorEmail, body.note || '');
+    const result = await v2Repo.activateVersion('v2', actorEmail, body.note || 'Published configuration live');
     return { status: 200, body: { ok: true, ...result } };
   }
 
   if (pathname === '/api/admin/versions/rollback' && method === 'POST') {
     const body = await readJson<{ targetVersion?: WebsiteVersionKey; note?: string }>();
-    const target: WebsiteVersionKey = body.targetVersion === 'v2' ? 'v2' : 'v1';
+    const target: WebsiteVersionKey = body.targetVersion === 'v1' ? 'v1' : 'v2';
     const result = await v2Repo.activateVersion(target, actorEmail, body.note || `Rolled back to ${target.toUpperCase()}`);
     return { status: 200, body: { ok: true, ...result } };
   }

@@ -11,11 +11,13 @@ import { V2ResilientImg, V2SocialLinksRow } from '../components/V2EditorialUI';
 export function V2WelcomePage({
   settings,
   v2Config,
+  exiting = false,
   onEnter,
 }: {
   settings: SiteSettings;
   v2Config: V2SiteConfig;
-  onEnter: () => void;
+  exiting?: boolean;
+  onEnter: (skipNext: boolean) => void;
 }) {
   const { locale, setLocale, t } = useV2I18n();
   const { resolved: themeMode, toggleLightDark } = useTheme();
@@ -31,24 +33,35 @@ export function V2WelcomePage({
       : null;
 
   const handleEnter = () => {
+    if (exiting) return;
     if (skipNext) {
       try {
-        window.localStorage.setItem('st_v2_skip_welcome', '1');
+        window.localStorage.setItem('st_skip_welcome', '1');
       } catch {
-        // ignore storage errors
+        // ignore storage restrictions
       }
     }
-    onEnter();
+    onEnter(skipNext);
   };
 
   return (
-    <div className="v2-editorial relative min-h-[calc(100vh-36px)] w-full overflow-hidden bg-[#081B32] text-white flex flex-col justify-between">
-      {/* Full-bleed Himalayan Sunset Backdrop */}
-      <V2ResilientImg
-        src={w.backgroundImage}
-        alt="Himalayan sunset backdrop"
-        className="absolute inset-0 w-full h-full object-cover"
-      />
+    <div
+      className={`v2-editorial relative min-h-screen w-full overflow-hidden bg-[#081B32] text-white flex flex-col justify-between ${
+        exiting ? 'ds-welcome-exit pointer-events-none' : ''
+      }`}
+    >
+      {/* Full-bleed Mountain Sunset Backdrop with subtle cinematic zoom on Enter */}
+      <div
+        className={`absolute inset-0 ds-welcome-bg ${exiting ? 'ds-welcome-bg-exit' : ''}`}
+        aria-hidden="true"
+      >
+        <V2ResilientImg
+          src={w.backgroundImage}
+          alt="Mountain sunset backdrop"
+          className="w-full h-full object-cover"
+        />
+      </div>
+
       {/* Left/Bottom atmospheric contrast scrim */}
       <div
         className="absolute inset-0 bg-gradient-to-r from-[#081B32]/92 via-[#081B32]/58 to-[#081B32]/20"
@@ -62,7 +75,9 @@ export function V2WelcomePage({
       {/* Right-side Framed Portrait (Desktop) */}
       {w.portraitImage && (
         <div
-          className="hidden lg:flex items-end absolute right-10 xl:right-16 bottom-24 w-[28%] max-w-[330px] pointer-events-none select-none z-10"
+          className={`hidden lg:flex items-end absolute right-10 xl:right-16 bottom-24 w-[28%] max-w-[330px] pointer-events-none select-none z-10 ds-welcome-content ${
+            exiting ? 'ds-welcome-content-exit' : ''
+          }`}
           aria-hidden="true"
         >
           <div className="relative w-full aspect-[4/5] rounded-t-[180px] rounded-b-2xl overflow-hidden border-2 border-white/25 shadow-2xl bg-[#0D223B]">
@@ -78,7 +93,11 @@ export function V2WelcomePage({
       )}
 
       {/* Top Welcome Bar */}
-      <header className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between gap-4">
+      <header
+        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between gap-4 ds-welcome-content ${
+          exiting ? 'ds-welcome-content-exit' : ''
+        }`}
+      >
         <V2BrandLogo variant="dark" compact name={t('brand.name')} />
         <div className="flex items-center gap-3 text-sm">
           <div className="inline-flex items-center gap-1.5" role="group" aria-label="Language switch">
@@ -93,6 +112,7 @@ export function V2WelcomePage({
             <button
               type="button"
               onClick={() => setLocale('ne')}
+              lang="ne"
               className={locale === 'ne' ? 'text-white font-semibold' : 'text-slate-300 hover:text-white'}
             >
               नेपाली
@@ -112,12 +132,20 @@ export function V2WelcomePage({
       </header>
 
       {/* Center Hero Stack */}
-      <main className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 lg:py-8 flex flex-col justify-center">
+      <main
+        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 lg:py-8 flex flex-col justify-center ds-welcome-content ${
+          exiting ? 'ds-welcome-content-exit' : ''
+        }`}
+      >
         <div className="max-w-xl space-y-4">
-          <p className="text-xs sm:text-sm font-bold tracking-[0.22em] text-[#FF7000] uppercase">
+          <p
+            lang={locale === 'ne' ? 'ne' : undefined}
+            className="text-xs sm:text-sm font-bold tracking-[0.22em] text-[#FF7000] uppercase"
+          >
             {locale === 'ne' ? w.eyebrowNe : w.eyebrow}
           </p>
           <h1
+            lang={locale === 'ne' ? 'ne' : undefined}
             className="font-v2-serif font-bold text-5xl sm:text-6xl lg:text-7xl leading-[1.06] tracking-tight text-white"
             style={{ textWrap: 'balance' }}
           >
@@ -128,7 +156,10 @@ export function V2WelcomePage({
               <V2Signature customUrl={w.signatureImage} color="#FFFFFF" className="w-44 h-12 opacity-90" />
             </div>
           )}
-          <p className="font-v2-serif italic text-lg sm:text-xl text-slate-200 leading-relaxed max-w-lg">
+          <p
+            lang={locale === 'ne' ? 'ne' : undefined}
+            className="font-v2-serif italic text-lg sm:text-xl text-slate-200 leading-relaxed max-w-lg"
+          >
             {locale === 'ne' ? w.subtitleNe : w.subtitle}
           </p>
 
@@ -136,10 +167,13 @@ export function V2WelcomePage({
             <button
               type="button"
               onClick={handleEnter}
-              className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#FF7000] hover:bg-[#DE5800] text-white text-base font-semibold shadow-lg transition-colors"
+              disabled={exiting}
+              className="group inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-[#FF7000] hover:bg-[#DE5800] text-white text-base font-semibold shadow-lg transition-all duration-300 cursor-pointer disabled:opacity-90"
             >
-              <span>{locale === 'ne' ? w.ctaLabelNe : w.ctaLabel}</span>
-              <ArrowRight className="w-4.5 h-4.5" />
+              <span lang={locale === 'ne' ? 'ne' : undefined}>
+                {locale === 'ne' ? w.ctaLabelNe : w.ctaLabel}
+              </span>
+              <ArrowRight className="w-4.5 h-4.5 transition-transform duration-300 group-hover:translate-x-1" />
             </button>
             {w.showSkipOption && (
               <label className="inline-flex items-center gap-2 text-sm text-slate-200 cursor-pointer select-none">
@@ -149,7 +183,7 @@ export function V2WelcomePage({
                   onChange={(e) => setSkipNext(e.target.checked)}
                   className="w-4 h-4 rounded border-white/40 accent-[#FF7000]"
                 />
-                <span>{t('welcome.skipNextTime')}</span>
+                <span lang={locale === 'ne' ? 'ne' : undefined}>{t('welcome.skipNextTime')}</span>
               </label>
             )}
           </div>
@@ -159,7 +193,9 @@ export function V2WelcomePage({
       {/* Bottom Device-Local Clock + Socials Strip */}
       <div
         role="contentinfo"
-        className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pb-6 pt-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-t border-white/15 bg-transparent"
+        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pb-6 pt-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-t border-white/15 bg-transparent ds-welcome-content ${
+          exiting ? 'ds-welcome-content-exit' : ''
+        }`}
       >
         {w.showClock && (
           <div className="space-y-1.5 tabular-nums">

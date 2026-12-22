@@ -30,7 +30,7 @@
   }
 }
 
-/* Version 2.0: The Himalayan Editorial Design Tokens */
+/* Salikram Timalsina — Digital Space (Version 1.0.0) Design Tokens */
 .v2-editorial {
   --v2-navy: #081B32;
   --v2-navy-deep: #0D223B;
@@ -91,6 +91,57 @@
 @media print {
   .v2-no-print {
     display: none !important;
+  }
+}
+
+/* Cinematic Welcome -> Digital Space Entry Transition (~950ms) */
+.ds-welcome-bg {
+  transform: scale(1);
+  transition: transform 950ms cubic-bezier(0.22, 1, 0.36, 1), opacity 900ms ease;
+  will-change: transform, opacity;
+}
+.ds-welcome-bg-exit {
+  transform: scale(1.075);
+}
+.ds-welcome-content {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.ds-welcome-content-exit {
+  opacity: 0;
+  transform: translate3d(0, -18px, 0);
+}
+.ds-welcome-exit {
+  animation: ds-welcome-fade-out 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes ds-welcome-fade-out {
+  0% { opacity: 1; }
+  45% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+.ds-home-reveal {
+  animation: ds-home-depth-in 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes ds-home-depth-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.985) translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-welcome-bg,
+  .ds-welcome-content,
+  .ds-welcome-exit,
+  .ds-home-reveal {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }
 

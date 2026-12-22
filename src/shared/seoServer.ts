@@ -117,13 +117,13 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
   const cleanPath = (input.pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
   const domain = (settings.domain || 'salikramtimalsina.com.np').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const baseUrl = `https://${domain}`;
-  const siteName = settings.siteName || 'Salikram Timalsina';
+  const siteName = settings.siteName || 'Salikram Timalsina — Digital Space';
   const titleSuffix = settings.seoConfig?.defaultTitleSuffix?.trim() || siteName;
   const defaultDesc =
     settings.seoConfig?.defaultDescription?.trim() ||
     settings.bio ||
     settings.tagline ||
-    `${siteName} — Official Website`;
+    `${siteName} — Educator, writer, photographer & lifelong learner from Nepal.`;
   const defaultOgImage =
     toAbsoluteUrl(baseUrl, settings.seoConfig?.defaultOgImage) ||
     toAbsoluteUrl(baseUrl, settings.templateDesign?.identity?.socialPreviewImage) ||

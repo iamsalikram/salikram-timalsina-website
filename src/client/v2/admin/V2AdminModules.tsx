@@ -1,24 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  CalendarClock,
   Check,
   Compass,
-  ExternalLink,
   Eye,
   Globe,
   Languages,
-  Layers,
   MessageSquare,
   Plus,
-  RotateCcw,
   Save,
   Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Upload,
+  UserCheck,
 } from 'lucide-react';
 import type { AdminModuleKey } from '../../../shared/types';
 import { V2_BASE_DICT } from '../../../shared/v2I18nDict';
@@ -32,8 +30,8 @@ import type {
   SocialPostRecord,
   TranslationOverrideRecord,
   TravelDestinationRecord,
+  V2JourneyMilestone,
   V2SiteConfig,
-  WebsiteVersionRecord,
   WebsiteVersionRevisionRecord,
 } from '../../../shared/v2Types';
 import { createV2AdminClient } from '../../v2Api';
@@ -46,6 +44,112 @@ const BTN_SECONDARY =
   'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] hover:border-[#FF7000] text-[#0B1930] dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50';
 const CARD_CLS =
   'rounded-xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] p-4 sm:p-5 shadow-xs';
+
+type V2Api = ReturnType<typeof createV2AdminClient>;
+type FlashFn = (kind: 'ok' | 'err', text: string) => void;
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function MediaUrlUploadField({
+  label,
+  value,
+  onChange,
+  api,
+  flash,
+  folder = 'site',
+  accept = 'image/*',
+  previewImage = true,
+  placeholder = '/assets/... or upload a file',
+}: {
+  label: string;
+  value: string;
+  onChange: (nextUrl: string) => void;
+  api: V2Api;
+  flash: FlashFn;
+  folder?: string;
+  accept?: string;
+  previewImage?: boolean;
+  placeholder?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      flash('err', 'Please choose a file smaller than 10 MB.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const base64Data = await readFileAsBase64(file);
+      const uploaded = await api.uploadMedia({
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        base64Data,
+        folder,
+        altText: label,
+      });
+      onChange(uploaded.url);
+      flash('ok', `Uploaded "${uploaded.fileName}" successfully.`);
+    } catch (err) {
+      flash('err', (err as Error).message || 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 text-xs">
+      <span className="font-semibold text-[#0B1930] dark:text-slate-200">{label}</span>
+      <div className="flex items-center gap-2">
+        {previewImage && value && /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(value) && (
+          <img
+            src={value}
+            alt={label}
+            className="w-10 h-10 rounded-lg object-cover border border-[#E5E7EB] dark:border-[#1C3554] shrink-0 bg-slate-100"
+          />
+        )}
+        <input
+          type="text"
+          className={INPUT_CLS}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input
+          ref={inputRef}
+          type="file"
+          accept={accept}
+          onChange={handleFile}
+          className="hidden"
+        />
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+          className={`${BTN_SECONDARY} shrink-0 whitespace-nowrap`}
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>{uploading ? 'Uploading...' : 'Upload'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function SectionBanner({
   title,
@@ -110,11 +214,14 @@ export function V2AdminModuleView({
         </div>
       )}
 
-      {moduleKey === 'version-manager' && (
-        <VersionManagerPanel api={api} flash={flash} onPreviewV2={onPreviewV2} onDataChanged={onDataChanged} />
+      {moduleKey === 'welcome-page' && (
+        <WelcomeClockPanel api={api} flash={flash} onPreviewSite={onPreviewV2} onDataChanged={onDataChanged} />
       )}
-      {moduleKey === 'v2-welcome' && (
-        <WelcomeClockPanel api={api} flash={flash} onPreviewV2={onPreviewV2} onDataChanged={onDataChanged} />
+      {moduleKey === 'site-identity' && (
+        <SiteIdentityPanel api={api} flash={flash} onPreviewSite={onPreviewV2} onDataChanged={onDataChanged} />
+      )}
+      {moduleKey === 'about-manager' && (
+        <AboutManagerPanel api={api} flash={flash} onPreviewSite={onPreviewV2} onDataChanged={onDataChanged} />
       )}
       {moduleKey === 'literature' && <LiteraturePanel api={api} flash={flash} onDataChanged={onDataChanged} />}
       {moduleKey === 'travel' && <TravelPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
@@ -126,269 +233,56 @@ export function V2AdminModuleView({
   );
 }
 
-type V2Api = ReturnType<typeof createV2AdminClient>;
-type FlashFn = (kind: 'ok' | 'err', text: string) => void;
-
-/* ==================== 1. WEBSITE VERSION MANAGER ==================== */
-function VersionManagerPanel({
+/* ==================== 1. WELCOME PAGE, CLOCK & HOMEPAGE ORDER ==================== */
+function WelcomeClockPanel({
   api,
   flash,
-  onPreviewV2,
+  onPreviewSite,
   onDataChanged,
 }: {
   api: V2Api;
   flash: FlashFn;
-  onPreviewV2: () => void;
+  onPreviewSite: () => void;
   onDataChanged: () => void;
 }) {
-  const [versions, setVersions] = useState<WebsiteVersionRecord[]>([]);
+  const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
   const [revisions, setRevisions] = useState<WebsiteVersionRevisionRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [confirmPub, setConfirmPub] = useState(false);
-  const [schedInput, setSchedInput] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.getVersions();
-      setVersions(res.versions || []);
-      setRevisions(res.revisions || []);
-    } catch (e) {
-      flash('err', (e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+  const load = useCallback(() => {
+    api
+      .getSiteConfig()
+      .then((res) => {
+        setCfg(mergeV2SiteConfig(res.draftConfig));
+        setRevisions(res.revisions || []);
+      })
+      .catch((e) => flash('err', (e as Error).message));
   }, [api, flash]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const active = versions.find((v) => v.isActive)?.versionKey || 'v1';
-  const v2 = versions.find((v) => v.versionKey === 'v2');
-
-  const handlePublishV2 = async () => {
-    if (!confirmPub) {
-      flash('err', 'Please tick the confirmation checkbox before switching the live public site.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await api.publishVersion('v2', 'Published V2.0 Himalayan Editorial Edition from Version Manager');
-      setConfirmPub(false);
-      flash('ok', 'Version 2.0 is now active publicly. You can roll back to V1.0 anytime.');
-      await load();
-      onDataChanged();
-    } catch (e) {
-      flash('err', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRollbackV1 = async () => {
-    setBusy(true);
-    try {
-      await api.rollbackVersion('v1', 'Rolled back to V1.0 Classic Website');
-      flash('ok', 'Rolled back cleanly to Version 1.0 (Classic Website).');
-      await load();
-      onDataChanged();
-    } catch (e) {
-      flash('err', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSchedule = async () => {
-    if (!schedInput) return;
-    setBusy(true);
-    try {
-      // Convert local datetime input assuming Asia/Kathmandu (+05:45)
-      const iso = schedInput.includes('+') || schedInput.endsWith('Z') ? schedInput : `${schedInput}:00+05:45`;
-      await api.scheduleV2(iso, 'Scheduled V2.0 launch (Asia/Kathmandu)');
-      flash('ok', 'Scheduled Version 2.0 launch.');
-      setSchedInput('');
-      await load();
-    } catch (e) {
-      flash('err', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCancelSchedule = async () => {
-    setBusy(true);
-    try {
-      await api.cancelV2Schedule();
-      flash('ok', 'Cancelled scheduled V2.0 launch.');
-      await load();
-    } catch (e) {
-      flash('err', (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <SectionBanner
-        title="Website Version Manager"
-        subtitle="Switch safely between Version 1.0 (Classic) and Version 2.0 (Himalayan Editorial Edition) without deleting content."
-        icon={Layers}
-        actions={
-          <button type="button" onClick={onPreviewV2} className={BTN_SECONDARY}>
-            <Eye className="w-3.5 h-3.5 text-[#FF7000]" />
-            <span>Preview V2.0</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        }
-      />
-
-      {loading ? (
-        <div className={`${CARD_CLS} text-center text-xs text-[#64748B] py-10`}>Loading version status...</div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className={`${CARD_CLS} space-y-3`}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white">Version 1.0 — Classic Website</h2>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                  active === 'v1'
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                {active === 'v1' ? 'Active Live' : 'Archived / Ready'}
-              </span>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-slate-400">
-              Your existing production website, Home Manager blocks, templates, and all 24 CMS modules remain fully preserved.
-            </p>
-            {active !== 'v1' && (
-              <button type="button" disabled={busy} onClick={handleRollbackV1} className={BTN_SECONDARY}>
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Rollback to V1.0 Classic</span>
-              </button>
-            )}
-          </div>
-
-          <div className={`${CARD_CLS} space-y-4 border-[#FF7000]/40`}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white">Version 2.0 — Himalayan Editorial</h2>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                  active === 'v2'
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    : v2?.status === 'scheduled'
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                    : 'bg-[#FFF1E5] text-[#DE5800] dark:bg-[#FF7000]/20 dark:text-[#FF9E44]'
-                }`}
-              >
-                {active === 'v2' ? 'Active Live' : v2?.status === 'scheduled' ? 'Scheduled' : 'Draft'}
-              </span>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-slate-400">
-              Complete bilingual magazine redesign with Welcome cover, Bikram Sambat calendar, Literature, Travel, Social Wall, Guestbook, and Life Lately.
-            </p>
-
-            {v2?.scheduledAt && (
-              <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs flex items-center justify-between gap-2">
-                <span>Scheduled launch: <strong>{v2.scheduledAt}</strong></span>
-                <button type="button" disabled={busy} onClick={handleCancelSchedule} className="text-red-600 font-semibold underline">
-                  Cancel
-                </button>
-              </div>
-            )}
-
-            {active !== 'v2' && (
-              <div className="space-y-3 pt-2 border-t border-[#E5E7EB] dark:border-[#1C3554]">
-                <label className="flex items-start gap-2 text-xs text-[#374151] dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={confirmPub}
-                    onChange={(e) => setConfirmPub(e.target.checked)}
-                    className="mt-0.5 accent-[#FF7000]"
-                  />
-                  <span>I have previewed Version 2.0 and confirm switching the live public site (V1.0 stays saved for instant rollback).</span>
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" disabled={busy || !confirmPub} onClick={handlePublishV2} className={BTN_PRIMARY}>
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Publish V2.0 Live</span>
-                  </button>
-                  <button type="button" onClick={onPreviewV2} className={BTN_SECONDARY}>
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Open Preview</span>
-                  </button>
-                </div>
-
-                <div className="pt-2 border-t border-[#E5E7EB] dark:border-[#1C3554] flex flex-wrap items-center gap-2">
-                  <CalendarClock className="w-4 h-4 text-[#FF7000]" />
-                  <input
-                    type="datetime-local"
-                    value={schedInput}
-                    onChange={(e) => setSchedInput(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#081B32] text-xs"
-                  />
-                  <button type="button" disabled={busy || !schedInput} onClick={handleSchedule} className={BTN_SECONDARY}>
-                    Schedule Launch (NPT)
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className={CARD_CLS}>
-        <h3 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-3">Version Revision History</h3>
-        {revisions.length === 0 ? (
-          <p className="text-xs text-[#64748B]">No version transitions recorded yet.</p>
-        ) : (
-          <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554] text-xs">
-            {revisions.slice(0, 10).map((r) => (
-              <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-bold uppercase text-[#FF7000] mr-2">{r.versionKey}</span>
-                  <span className="font-semibold text-[#0B1930] dark:text-white">{r.action}</span>
-                  {r.note && <span className="text-[#64748B] ml-2">— {r.note}</span>}
-                </div>
-                <span className="text-[#64748B] tabular-nums">{r.createdAt.slice(0, 16).replace('T', ' ')}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ==================== 2. WELCOME, CLOCK & WEATHER SETTINGS ==================== */
-function WelcomeClockPanel({
-  api,
-  flash,
-  onPreviewV2,
-  onDataChanged,
-}: {
-  api: V2Api;
-  flash: FlashFn;
-  onPreviewV2: () => void;
-  onDataChanged: () => void;
-}) {
-  const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    api.getVersions().then((res) => setCfg(mergeV2SiteConfig(res.draftConfig))).catch((e) => flash('err', (e as Error).message));
-  }, [api, flash]);
-
-  const handleSave = async () => {
+  const handleSaveDraft = async () => {
     setSaving(true);
     try {
-      await api.saveV2Draft(cfg, 'Updated Welcome, Clock, Weather & Home Sections');
-      flash('ok', 'Saved V2.0 draft configuration.');
+      await api.saveSiteDraft(cfg, 'Saved Welcome Page & homepage section draft');
+      flash('ok', 'Draft saved. Click Publish Live to update the public website.');
+      load();
+      onDataChanged();
+    } catch (e) {
+      flash('err', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePublishLive = async () => {
+    setSaving(true);
+    try {
+      await api.publishSiteConfig(cfg, 'Published Welcome Page & homepage layout live');
+      flash('ok', 'Published live to Salikram Timalsina — Digital Space.');
+      load();
       onDataChanged();
     } catch (e) {
       flash('err', (e as Error).message);
@@ -410,17 +304,21 @@ function WelcomeClockPanel({
     <div className="space-y-4">
       <SectionBanner
         title="Welcome Page, Clock & Weather"
-        subtitle="Customize the V2.0 Welcome cover, device-local clock, Bikram Sambat display, weather coordinates, and homepage sections."
+        subtitle="Customize the full-screen Welcome Page, visitor device-local clock, Bikram Sambat calendar, weather, and homepage section order."
         icon={Globe}
         actions={
           <>
-            <button type="button" onClick={onPreviewV2} className={BTN_SECONDARY}>
+            <button type="button" onClick={onPreviewSite} className={BTN_SECONDARY}>
               <Eye className="w-3.5 h-3.5" />
-              <span>Preview V2.0</span>
+              <span>Preview</span>
             </button>
-            <button type="button" disabled={saving} onClick={handleSave} className={BTN_PRIMARY}>
+            <button type="button" disabled={saving} onClick={handleSaveDraft} className={BTN_SECONDARY}>
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Saving...' : 'Save V2 Draft'}</span>
+              <span>Save Draft</span>
+            </button>
+            <button type="button" disabled={saving} onClick={handlePublishLive} className={BTN_PRIMARY}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{saving ? 'Publishing...' : 'Publish Live'}</span>
             </button>
           </>
         }
@@ -428,29 +326,85 @@ function WelcomeClockPanel({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className={`${CARD_CLS} space-y-3`}>
-          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Welcome Cover Copy</h2>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Headline (English)</span>
-            <input className={INPUT_CLS} value={cfg.welcome.headline} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headline: e.target.value } })} />
-          </label>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Headline (नेपाली)</span>
-            <input className={INPUT_CLS} value={cfg.welcome.headlineNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headlineNe: e.target.value } })} />
-          </label>
+          <div className="flex items-center justify-between">
+            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Welcome Cover Copy & Media</h2>
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cfg.welcome.enabled}
+                onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, enabled: e.target.checked } })}
+                className="accent-[#FF7000]"
+              />
+              <span>Enabled</span>
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold">Eyebrow (English)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.eyebrow} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrow: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Eyebrow (नेपाली)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.eyebrowNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, eyebrowNe: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Headline (English)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.headline} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headline: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Headline (नेपाली)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.headlineNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, headlineNe: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Enter Button (EN)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.ctaLabel} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabel: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Enter Button (NE)</span>
+              <input className={INPUT_CLS} value={cfg.welcome.ctaLabelNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, ctaLabelNe: e.target.value } })} />
+            </label>
+          </div>
           <label className="block space-y-1 text-xs">
             <span className="font-semibold">Subtitle (English)</span>
             <textarea rows={2} className={INPUT_CLS} value={cfg.welcome.subtitle} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitle: e.target.value } })} />
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Background Image URL</span>
-            <input className={INPUT_CLS} value={cfg.welcome.backgroundImage} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, backgroundImage: e.target.value } })} />
+            <span className="font-semibold">Subtitle (नेपाली)</span>
+            <textarea rows={2} className={INPUT_CLS} value={cfg.welcome.subtitleNe} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, subtitleNe: e.target.value } })} />
           </label>
+          <MediaUrlUploadField
+            label="Welcome Backdrop Image"
+            value={cfg.welcome.backgroundImage}
+            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, backgroundImage: url } })}
+            api={api}
+            flash={flash}
+            folder="welcome"
+          />
+          <MediaUrlUploadField
+            label="Welcome Portrait Image"
+            value={cfg.welcome.portraitImage}
+            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, portraitImage: url } })}
+            api={api}
+            flash={flash}
+            folder="welcome"
+          />
+          <MediaUrlUploadField
+            label="Signature Graphic (Optional SVG/PNG)"
+            value={cfg.welcome.signatureImage}
+            onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, signatureImage: url } })}
+            api={api}
+            flash={flash}
+            folder="branding"
+            accept="image/*,.svg"
+          />
           <div className="flex flex-wrap gap-4 pt-1 text-xs">
             {([
               ['showClock', 'Show Clock'],
               ['showBsDate', 'Show BS Date'],
               ['showWeather', 'Show Weather'],
               ['showSignature', 'Show Signature'],
+              ['showSkipOption', 'Show Skip Option'],
+              ['showSocials', 'Show Social Links'],
             ] as const).map(([key, label]) => (
               <label key={key} className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -465,62 +419,451 @@ function WelcomeClockPanel({
           </div>
         </div>
 
-        <div className={`${CARD_CLS} space-y-3`}>
-          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Universal Clock & Weather</h2>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <label className="space-y-1">
-              <span className="font-semibold">Timezone Mode</span>
-              <select
-                className={INPUT_CLS}
-                value={cfg.clockWeather.mode}
-                onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, mode: e.target.value as 'device' | 'fixed' } })}
-              >
-                <option value="device">Visitor Device Local (Recommended)</option>
-                <option value="fixed">Fixed Timezone Override</option>
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Fixed Timezone</span>
-              <input className={INPUT_CLS} value={cfg.clockWeather.fixedTimezone} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, fixedTimezone: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Weather City</span>
-              <input className={INPUT_CLS} value={cfg.clockWeather.weatherCity} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherCity: e.target.value } })} />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">Unit</span>
-              <select className={INPUT_CLS} value={cfg.clockWeather.weatherUnit} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherUnit: e.target.value as 'C' | 'F' } })}>
-                <option value="C">Celsius (°C)</option>
-                <option value="F">Fahrenheit (°F)</option>
-              </select>
-            </label>
+        <div className="space-y-4">
+          <div className={`${CARD_CLS} space-y-3`}>
+            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Clock & Weather Display</h2>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold">Timezone Mode</span>
+                <select
+                  className={INPUT_CLS}
+                  value={cfg.clockWeather.mode}
+                  onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, mode: e.target.value as 'device' | 'fixed' } })}
+                >
+                  <option value="device">Visitor Device Local (Default)</option>
+                  <option value="fixed">Fixed Timezone Override</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Fixed Timezone</span>
+                <input className={INPUT_CLS} value={cfg.clockWeather.fixedTimezone} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, fixedTimezone: e.target.value } })} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Fallback City</span>
+                <input className={INPUT_CLS} value={cfg.clockWeather.weatherCity} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherCity: e.target.value } })} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Temperature Unit</span>
+                <select className={INPUT_CLS} value={cfg.clockWeather.weatherUnit} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherUnit: e.target.value as 'C' | 'F' } })}>
+                  <option value="C">Celsius (°C)</option>
+                  <option value="F">Fahrenheit (°F)</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Hour Format</span>
+                <select className={INPUT_CLS} value={cfg.clockWeather.hourFormat} onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, hourFormat: e.target.value as '12' | '24' } })}>
+                  <option value="12">12-hour (AM/PM)</option>
+                  <option value="24">24-hour</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 pt-5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfg.clockWeather.weatherEnabled}
+                  onChange={(e) => setCfg({ ...cfg, clockWeather: { ...cfg.clockWeather, weatherEnabled: e.target.checked } })}
+                  className="accent-[#FF7000]"
+                />
+                <span className="font-semibold">Enable Live Weather</span>
+              </label>
+            </div>
           </div>
-          <label className="block space-y-1 text-xs">
-            <span className="font-semibold">Official Public Contact Email</span>
-            <input className={INPUT_CLS} value={cfg.publicContactEmail} onChange={(e) => setCfg({ ...cfg, publicContactEmail: e.target.value })} />
-          </label>
+
+          <div className={CARD_CLS}>
+            <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-2">Homepage Section Order & Visibility</h2>
+            <p className="text-[11px] text-[#64748B] mb-3">Reorder or toggle sections, then click Publish Live to update the homepage immediately.</p>
+            <div className="space-y-2">
+              {[...cfg.homeSections].sort((a, b) => a.order - b.order).map((sec, idx) => (
+                <div key={sec.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] bg-[#FCFBF9] dark:bg-[#081B32]">
+                  <span className="text-xs font-semibold text-[#0B1930] dark:text-white">
+                    {idx + 1}. {sec.label}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => moveSection(idx, -1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={() => moveSection(idx, 1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
+                    <input
+                      type="checkbox"
+                      checked={sec.visible}
+                      onChange={(e) => {
+                        const next = cfg.homeSections.map((s) => (s.id === sec.id ? { ...s, visible: e.target.checked } : s));
+                        setCfg({ ...cfg, homeSections: next });
+                      }}
+                      className="accent-[#FF7000]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
       <div className={CARD_CLS}>
-        <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-3">V2 Homepage Section Order & Visibility</h2>
-        <div className="space-y-2">
-          {cfg.homeSections.map((sec, idx) => (
-            <div key={sec.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] bg-[#FCFBF9] dark:bg-[#081B32]">
-              <span className="text-xs font-semibold text-[#0B1930] dark:text-white">{sec.label}</span>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => moveSection(idx, -1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
-                <button type="button" onClick={() => moveSection(idx, 1)} className="p-1 text-[#64748B] hover:text-[#FF7000]" aria-label="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
-                <input
-                  type="checkbox"
-                  checked={sec.visible}
-                  onChange={(e) => {
-                    const next = cfg.homeSections.map((s) => (s.id === sec.id ? { ...s, visible: e.target.checked } : s));
-                    setCfg({ ...cfg, homeSections: next });
-                  }}
-                  className="accent-[#FF7000]"
-                />
+        <h3 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white mb-2">Configuration Revision History</h3>
+        {revisions.length === 0 ? (
+          <p className="text-xs text-[#64748B]">No configuration changes recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554] text-xs">
+            {revisions.slice(0, 8).map((r) => (
+              <div key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold uppercase text-[#FF7000] mr-2">{r.action}</span>
+                  <span className="text-[#0B1930] dark:text-white">{r.note || 'Updated configuration'}</span>
+                </div>
+                <span className="text-[#64748B] tabular-nums">{r.createdAt.slice(0, 16).replace('T', ' ')}</span>
               </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 2. SITE IDENTITY & BRAND ASSETS ==================== */
+function SiteIdentityPanel({
+  api,
+  flash,
+  onPreviewSite,
+  onDataChanged,
+}: {
+  api: V2Api;
+  flash: FlashFn;
+  onPreviewSite: () => void;
+  onDataChanged: () => void;
+}) {
+  const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.getSiteConfig().then((res) => setCfg(mergeV2SiteConfig(res.draftConfig))).catch((e) => flash('err', (e as Error).message));
+  }, [api, flash]);
+
+  const handleSave = async (publish: boolean) => {
+    setSaving(true);
+    try {
+      if (publish) {
+        await api.publishSiteConfig(cfg, 'Published Site Identity & brand assets live');
+        flash('ok', 'Site Identity published live.');
+      } else {
+        await api.saveSiteDraft(cfg, 'Saved Site Identity draft');
+        flash('ok', 'Site Identity draft saved.');
+      }
+      onDataChanged();
+    } catch (e) {
+      flash('err', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const assetFields: Array<[keyof V2SiteConfig['assets'], string]> = [
+    ['homepageHero', 'Homepage Hero Banner'],
+    ['authorAvatar', 'Author Avatar'],
+    ['signatureSvgUrl', 'Brand Signature Graphic (SVG/PNG)'],
+    ['valleyFooterStrip', 'Footer Mountain Strip'],
+    ['literatureBanner', 'Literature Page Banner'],
+    ['travelBanner', 'Travel Diaries Banner'],
+    ['photographyBanner', 'Photography Banner'],
+    ['videosBanner', 'Videos Banner'],
+    ['resourcesBanner', 'Learning Resources Banner'],
+    ['downloadsBanner', 'Downloads Banner'],
+    ['socialBanner', 'Social Wall Banner'],
+    ['lifeLatelyBanner', 'Life Lately Banner'],
+    ['contactBanner', 'Contact & Guestbook Banner'],
+  ];
+
+  return (
+    <div className="space-y-4">
+      <SectionBanner
+        title="Site Identity & Brand Media"
+        subtitle="Manage official branding, public correspondence email, default language preferences, and page banner uploads."
+        icon={Sparkles}
+        actions={
+          <>
+            <button type="button" onClick={onPreviewSite} className={BTN_SECONDARY}>
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSave(false)} className={BTN_SECONDARY}>
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Draft</span>
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSave(true)} className={BTN_PRIMARY}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{saving ? 'Publishing...' : 'Publish Live'}</span>
+            </button>
+          </>
+        }
+      />
+
+      <div className={`${CARD_CLS} space-y-4`}>
+        <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Identity & Preferences</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <label className="space-y-1 sm:col-span-2">
+            <span className="font-semibold">Public Contact Email</span>
+            <input className={INPUT_CLS} value={cfg.publicContactEmail} onChange={(e) => setCfg({ ...cfg, publicContactEmail: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold">Default Language</span>
+            <select
+              className={INPUT_CLS}
+              value={cfg.defaultLocale}
+              onChange={(e) => setCfg({ ...cfg, defaultLocale: e.target.value as 'en' | 'ne' })}
+            >
+              <option value="en">English</option>
+              <option value="ne">नेपाली (Nepali)</option>
+            </select>
+          </label>
+          <div className="flex flex-col justify-center gap-2 pt-3">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cfg.enableNepaliNumerals}
+                onChange={(e) => setCfg({ ...cfg, enableNepaliNumerals: e.target.checked })}
+                className="accent-[#FF7000]"
+              />
+              <span>Nepali numerals in नेपाली mode</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cfg.enableDarkModeToggle}
+                onChange={(e) => setCfg({ ...cfg, enableDarkModeToggle: e.target.checked })}
+                className="accent-[#FF7000]"
+              />
+              <span>Allow Dark Mode toggle</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div className={`${CARD_CLS} space-y-4`}>
+        <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Brand & Section Banner Uploads</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {assetFields.map(([key, label]) => (
+            <MediaUrlUploadField
+              key={key}
+              label={label}
+              value={cfg.assets[key]}
+              onChange={(url) => setCfg({ ...cfg, assets: { ...cfg.assets, [key]: url } })}
+              api={api}
+              flash={flash}
+              folder="banners"
+              accept="image/*,.svg"
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== 3. ABOUT ME PAGE MANAGER ==================== */
+function AboutManagerPanel({
+  api,
+  flash,
+  onPreviewSite,
+  onDataChanged,
+}: {
+  api: V2Api;
+  flash: FlashFn;
+  onPreviewSite: () => void;
+  onDataChanged: () => void;
+}) {
+  const [cfg, setCfg] = useState<V2SiteConfig>(() => mergeV2SiteConfig(null));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.getSiteConfig().then((res) => setCfg(mergeV2SiteConfig(res.draftConfig))).catch((e) => flash('err', (e as Error).message));
+  }, [api, flash]);
+
+  const handleSave = async (publish: boolean) => {
+    setSaving(true);
+    try {
+      if (publish) {
+        await api.publishSiteConfig(cfg, 'Published About Me page live');
+        flash('ok', 'About Me page published live.');
+      } else {
+        await api.saveSiteDraft(cfg, 'Saved About Me draft');
+        flash('ok', 'About Me draft saved.');
+      }
+      onDataChanged();
+    } catch (e) {
+      flash('err', (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateMilestone = (idx: number, patch: Partial<V2JourneyMilestone>) => {
+    const next = cfg.about.milestones.map((m, i) => (i === idx ? { ...m, ...patch } : m));
+    setCfg({ ...cfg, about: { ...cfg.about, milestones: next } });
+  };
+
+  const addMilestone = () => {
+    const next: V2JourneyMilestone = {
+      id: `ms-${Date.now()}`,
+      title: 'New Chapter',
+      titleNe: '',
+      period: '',
+      subtitle: '',
+      description: '',
+      icon: 'education',
+    };
+    setCfg({ ...cfg, about: { ...cfg.about, milestones: [...cfg.about.milestones, next] } });
+  };
+
+  return (
+    <div className="space-y-4">
+      <SectionBanner
+        title="About Me Manager"
+        subtitle="Edit biography, CV upload, portrait & gallery images, skills, passions, and your journey timeline."
+        icon={UserCheck}
+        actions={
+          <>
+            <button type="button" onClick={onPreviewSite} className={BTN_SECONDARY}>
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSave(false)} className={BTN_SECONDARY}>
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Draft</span>
+            </button>
+            <button type="button" disabled={saving} onClick={() => handleSave(true)} className={BTN_PRIMARY}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{saving ? 'Publishing...' : 'Publish Live'}</span>
+            </button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className={`${CARD_CLS} space-y-3`}>
+          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Biography & CV</h2>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-semibold">Eyebrow</span>
+              <input className={INPUT_CLS} value={cfg.about.eyebrow} onChange={(e) => setCfg({ ...cfg, about: { ...cfg.about, eyebrow: e.target.value } })} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold">Heading</span>
+              <input className={INPUT_CLS} value={cfg.about.heading} onChange={(e) => setCfg({ ...cfg, about: { ...cfg.about, heading: e.target.value } })} />
+            </label>
+          </div>
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold">Biography (English)</span>
+            <textarea rows={4} className={INPUT_CLS} value={cfg.about.bio} onChange={(e) => setCfg({ ...cfg, about: { ...cfg.about, bio: e.target.value } })} />
+          </label>
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold">Biography (नेपाली)</span>
+            <textarea rows={4} className={INPUT_CLS} value={cfg.about.bioNe} onChange={(e) => setCfg({ ...cfg, about: { ...cfg.about, bioNe: e.target.value } })} />
+          </label>
+          <MediaUrlUploadField
+            label="CV / Resume File (PDF)"
+            value={cfg.about.cvUrl}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, cvUrl: url } })}
+            api={api}
+            flash={flash}
+            folder="documents"
+            accept=".pdf,application/pdf"
+            previewImage={false}
+            placeholder="Upload your CV PDF or paste a link"
+          />
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold">Skills (comma-separated)</span>
+            <input
+              className={INPUT_CLS}
+              value={cfg.about.skills.join(', ')}
+              onChange={(e) =>
+                setCfg({
+                  ...cfg,
+                  about: {
+                    ...cfg.about,
+                    skills: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                  },
+                })
+              }
+            />
+          </label>
+        </div>
+
+        <div className={`${CARD_CLS} space-y-3`}>
+          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">About Page Photography</h2>
+          <MediaUrlUploadField
+            label="Hero Banner Image"
+            value={cfg.about.bannerImage}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, bannerImage: url } })}
+            api={api}
+            flash={flash}
+            folder="about"
+          />
+          <MediaUrlUploadField
+            label="Primary Portrait Photo"
+            value={cfg.about.profileImage}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, profileImage: url } })}
+            api={api}
+            flash={flash}
+            folder="about"
+          />
+          <MediaUrlUploadField
+            label="Secondary Photo 1"
+            value={cfg.about.secondaryImage1}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, secondaryImage1: url } })}
+            api={api}
+            flash={flash}
+            folder="about"
+          />
+          <MediaUrlUploadField
+            label="Secondary Photo 2"
+            value={cfg.about.secondaryImage2}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, secondaryImage2: url } })}
+            api={api}
+            flash={flash}
+            folder="about"
+          />
+          <MediaUrlUploadField
+            label="Valley Strip Banner"
+            value={cfg.about.valleyStripImage}
+            onChange={(url) => setCfg({ ...cfg, about: { ...cfg.about, valleyStripImage: url } })}
+            api={api}
+            flash={flash}
+            folder="about"
+          />
+        </div>
+      </div>
+
+      <div className={`${CARD_CLS} space-y-3`}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">My Journey Timeline</h2>
+          <button type="button" onClick={addMilestone} className={BTN_SECONDARY}>
+            <Plus className="w-3.5 h-3.5" /> Add Milestone
+          </button>
+        </div>
+        <div className="space-y-3">
+          {cfg.about.milestones.map((m, idx) => (
+            <div key={m.id} className="p-3 rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] bg-[#FCFBF9] dark:bg-[#081B32] space-y-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input className={INPUT_CLS} placeholder="Title (EN)" value={m.title} onChange={(e) => updateMilestone(idx, { title: e.target.value })} />
+                <input className={INPUT_CLS} placeholder="Title (NE)" value={m.titleNe} onChange={(e) => updateMilestone(idx, { titleNe: e.target.value })} />
+                <input className={INPUT_CLS} placeholder="Period" value={m.period} onChange={(e) => updateMilestone(idx, { period: e.target.value })} />
+                <div className="flex gap-2">
+                  <select className={INPUT_CLS} value={m.icon} onChange={(e) => updateMilestone(idx, { icon: e.target.value as V2JourneyMilestone['icon'] })}>
+                    {['education', 'teaching', 'writing', 'photography', 'travel', 'award'].map((ic) => (
+                      <option key={ic} value={ic}>{ic}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label="Remove milestone"
+                    onClick={() => setCfg({ ...cfg, about: { ...cfg.about, milestones: cfg.about.milestones.filter((_, i) => i !== idx) } })}
+                    className="text-red-500 p-2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <input className={INPUT_CLS} placeholder="Subtitle" value={m.subtitle} onChange={(e) => updateMilestone(idx, { subtitle: e.target.value })} />
+              <textarea rows={2} className={INPUT_CLS} placeholder="Description" value={m.description} onChange={(e) => updateMilestone(idx, { description: e.target.value })} />
             </div>
           ))}
         </div>
@@ -529,7 +872,7 @@ function WelcomeClockPanel({
   );
 }
 
-/* ==================== 3. LITERATURE MANAGER ==================== */
+/* ==================== 4. LITERATURE MANAGER ==================== */
 function LiteraturePanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [items, setItems] = useState<LiteratureWorkRecord[]>([]);
   const [editing, setEditing] = useState<Partial<LiteratureWorkRecord> | null>(null);
@@ -547,6 +890,7 @@ function LiteraturePanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
       excerpt: '',
       body: '',
       quoteHighlight: '',
+      coverImage: '',
       isPoetry: true,
       featured: false,
       status: 'draft',
@@ -631,6 +975,14 @@ function LiteraturePanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
               </select>
             </label>
           </div>
+          <MediaUrlUploadField
+            label="Cover Image (Optional)"
+            value={editing.coverImage || ''}
+            onChange={(url) => setEditing({ ...editing, coverImage: url })}
+            api={api}
+            flash={flash}
+            folder="literature"
+          />
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex items-center gap-4 text-xs">
               <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={Boolean(editing.isPoetry)} onChange={(e) => setEditing({ ...editing, isPoetry: e.target.checked })} className="accent-[#FF7000]" /> Poetry Formatting</label>
@@ -668,7 +1020,7 @@ function LiteraturePanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
   );
 }
 
-/* ==================== 4. TRAVEL MANAGER ==================== */
+/* ==================== 5. TRAVEL MANAGER ==================== */
 function TravelPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [items, setItems] = useState<TravelDestinationRecord[]>([]);
   const [editing, setEditing] = useState<Partial<TravelDestinationRecord> | null>(null);
@@ -689,6 +1041,7 @@ function TravelPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn
       altitude: '2,500 m',
       bestSeason: 'Oct – Apr',
       summary: '',
+      coverImage: '',
       status: 'draft',
       itinerary: [],
       budget: [],
@@ -732,6 +1085,14 @@ function TravelPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn
             <label className="space-y-1"><span className="font-semibold">Longitude</span><input type="number" step="0.0001" className={INPUT_CLS} value={editing.longitude ?? 85.3} onChange={(e) => setEditing({ ...editing, longitude: Number(e.target.value) })} /></label>
             <label className="space-y-1"><span className="font-semibold">Duration</span><input className={INPUT_CLS} value={editing.duration || ''} onChange={(e) => setEditing({ ...editing, duration: e.target.value })} /></label>
           </div>
+          <MediaUrlUploadField
+            label="Destination Cover Photo"
+            value={editing.coverImage || ''}
+            onChange={(url) => setEditing({ ...editing, coverImage: url })}
+            api={api}
+            flash={flash}
+            folder="travel"
+          />
           <label className="block space-y-1 text-xs"><span className="font-semibold">Summary</span><textarea rows={3} className={INPUT_CLS} value={editing.summary || ''} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} /></label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>Cancel</button>
@@ -764,7 +1125,7 @@ function TravelPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn
   );
 }
 
-/* ==================== 5. SOCIAL WALL MANAGER ==================== */
+/* ==================== 6. SOCIAL WALL MANAGER ==================== */
 function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [items, setItems] = useState<SocialPostRecord[]>([]);
   const [editing, setEditing] = useState<Partial<SocialPostRecord> | null>(null);
@@ -795,7 +1156,7 @@ function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
         actions={
           <button
             type="button"
-            onClick={() => setEditing({ platform: 'instagram', handle: '@salikramtimalsina', postType: 'photo', caption: '', postUrl: '', status: 'published' })}
+            onClick={() => setEditing({ platform: 'instagram', handle: '@salikramtimalsina', postType: 'photo', caption: '', postUrl: '', mediaUrl: '', status: 'published' })}
             className={BTN_PRIMARY}
           >
             <Plus className="w-3.5 h-3.5" /> Add Post
@@ -811,10 +1172,15 @@ function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
             <label className="space-y-1"><span className="font-semibold">Type</span><select className={INPUT_CLS} value={editing.postType || 'photo'} onChange={(e) => setEditing({ ...editing, postType: e.target.value as SocialPostRecord['postType'] })}><option value="photo">Photo</option><option value="video">Video</option><option value="quote">Quote</option><option value="link">Link</option></select></label>
           </div>
           <label className="block space-y-1"><span className="font-semibold">Caption</span><textarea rows={3} required className={INPUT_CLS} value={editing.caption || ''} onChange={(e) => setEditing({ ...editing, caption: e.target.value })} /></label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1"><span className="font-semibold">Post URL</span><input className={INPUT_CLS} value={editing.postUrl || ''} onChange={(e) => setEditing({ ...editing, postUrl: e.target.value })} /></label>
-            <label className="space-y-1"><span className="font-semibold">Media Image URL</span><input className={INPUT_CLS} value={editing.mediaUrl || ''} onChange={(e) => setEditing({ ...editing, mediaUrl: e.target.value })} /></label>
-          </div>
+          <label className="block space-y-1"><span className="font-semibold">Post URL</span><input className={INPUT_CLS} value={editing.postUrl || ''} onChange={(e) => setEditing({ ...editing, postUrl: e.target.value })} /></label>
+          <MediaUrlUploadField
+            label="Media Preview Image"
+            value={editing.mediaUrl || ''}
+            onChange={(url) => setEditing({ ...editing, mediaUrl: url })}
+            api={api}
+            flash={flash}
+            folder="social"
+          />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>Cancel</button>
             <button type="submit" className={BTN_PRIMARY}><Save className="w-3.5 h-3.5" /> Save</button>
@@ -846,7 +1212,7 @@ function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
   );
 }
 
-/* ==================== 6. GUESTBOOK MODERATION ==================== */
+/* ==================== 7. GUESTBOOK MODERATION ==================== */
 function GuestbookPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [items, setItems] = useState<GuestbookEntryRecord[]>([]);
   const load = useCallback(() => api.listGuestbook().then(setItems).catch((e) => flash('err', (e as Error).message)), [api, flash]);
@@ -867,7 +1233,7 @@ function GuestbookPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Flas
     <div className="space-y-4">
       <SectionBanner
         title="Guestbook Moderation"
-        subtitle="Review visitor notes before they appear publicly. Reader emails remain private inside this admin panel."
+        subtitle="Review visitor notes before they appear publicly. Reader emails remain private inside this admin console."
         icon={MessageSquare}
       />
       <div className={CARD_CLS}>
@@ -902,7 +1268,7 @@ function GuestbookPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Flas
   );
 }
 
-/* ==================== 7. LIFE LATELY MANAGER ==================== */
+/* ==================== 8. LIFE LATELY MANAGER ==================== */
 function LifeLatelyPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [items, setItems] = useState<LifeLatelyItemRecord[]>([]);
   const [editing, setEditing] = useState<Partial<LifeLatelyItemRecord> | null>(null);
@@ -933,7 +1299,7 @@ function LifeLatelyPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
         actions={
           <button
             type="button"
-            onClick={() => setEditing({ itemType: 'quote', title: '', titleNe: '', subtitle: '', description: '', progressPercent: 0, status: 'published' })}
+            onClick={() => setEditing({ itemType: 'quote', title: '', titleNe: '', subtitle: '', description: '', imageUrl: '', progressPercent: 0, status: 'published' })}
             className={BTN_PRIMARY}
           >
             <Plus className="w-3.5 h-3.5" /> Add Item
@@ -948,10 +1314,15 @@ function LifeLatelyPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
             <label className="space-y-1"><span className="font-semibold">Title (EN)</span><input required className={INPUT_CLS} value={editing.title || ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} /></label>
             <label className="space-y-1"><span className="font-semibold">Title (NE)</span><input className={INPUT_CLS} value={editing.titleNe || ''} onChange={(e) => setEditing({ ...editing, titleNe: e.target.value })} /></label>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1"><span className="font-semibold">Image URL</span><input className={INPUT_CLS} value={editing.imageUrl || ''} onChange={(e) => setEditing({ ...editing, imageUrl: e.target.value })} /></label>
-            <label className="space-y-1"><span className="font-semibold">Progress % (Reading)</span><input type="number" min={0} max={100} className={INPUT_CLS} value={editing.progressPercent || 0} onChange={(e) => setEditing({ ...editing, progressPercent: Number(e.target.value) })} /></label>
-          </div>
+          <MediaUrlUploadField
+            label="Image"
+            value={editing.imageUrl || ''}
+            onChange={(url) => setEditing({ ...editing, imageUrl: url })}
+            api={api}
+            flash={flash}
+            folder="life-lately"
+          />
+          <label className="block space-y-1"><span className="font-semibold">Progress % (Reading)</span><input type="number" min={0} max={100} className={INPUT_CLS} value={editing.progressPercent || 0} onChange={(e) => setEditing({ ...editing, progressPercent: Number(e.target.value) })} /></label>
           <label className="block space-y-1"><span className="font-semibold">Description</span><textarea rows={2} className={INPUT_CLS} value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>Cancel</button>
@@ -984,7 +1355,7 @@ function LifeLatelyPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
   );
 }
 
-/* ==================== 8. LANGUAGES & TRANSLATIONS ==================== */
+/* ==================== 9. LANGUAGES & TRANSLATIONS ==================== */
 function LanguagesPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
   const [overrides, setOverrides] = useState<TranslationOverrideRecord[]>([]);
   const [search, setSearch] = useState('');
@@ -1023,7 +1394,7 @@ function LanguagesPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Flas
     <div className="space-y-4">
       <SectionBanner
         title="Languages & Bilingual Translations"
-        subtitle="Customize any English or नेपाली interface label used across Version 2.0."
+        subtitle="Customize any English or नेपाली interface label used across Salikram Timalsina — Digital Space."
         icon={Languages}
       />
       <div className={`${CARD_CLS} space-y-3`}>

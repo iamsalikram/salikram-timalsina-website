@@ -1190,7 +1190,7 @@ async function handleAdminApi(
     return send(phase3Res.body, phase3Res.status);
   }
 
-  // Dispatch Version 2.0 Admin endpoints (Version Manager, Literature, Travel, Social Wall, Guestbook, Life Lately, Translations)
+  // Dispatch Digital Space v1.0.0 Admin endpoints (Site Config, Literature, Travel, Social Wall, Guestbook, Life Lately, Translations)
   const v2Repo = new V2Repository(createD1SqlDb(env.DB));
   const v2AdminRes = await handleAdminV2Route({
     pathname,

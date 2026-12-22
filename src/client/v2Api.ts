@@ -82,6 +82,24 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
   }
 
   return {
+    getSiteConfig: () =>
+      req<{ siteName: string; version: string; liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; revisions: WebsiteVersionRevisionRecord[] }>('/api/admin/site/config'),
+    saveSiteDraft: (config: Partial<V2SiteConfig>, note?: string) =>
+      req<{ ok: boolean; draftConfig: V2SiteConfig }>('/api/admin/site/draft', {
+        method: 'PUT',
+        body: JSON.stringify({ config, note }),
+      }),
+    publishSiteConfig: (config?: Partial<V2SiteConfig>, note?: string) =>
+      req<{ ok: boolean; liveConfig: V2SiteConfig; draftConfig: V2SiteConfig; publishedAt: string }>('/api/admin/site/publish', {
+        method: 'POST',
+        body: JSON.stringify({ config, note }),
+      }),
+    uploadMedia: (payload: { fileName: string; mimeType: string; base64Data: string; folder?: string; altText?: string }) =>
+      req<{ id: string; url: string; fileName: string }>('/api/admin/upload', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
     getVersions: () =>
       req<{ versions: WebsiteVersionRecord[]; draftConfig: V2SiteConfig; revisions: WebsiteVersionRevisionRecord[] }>('/api/admin/versions'),
     saveV2Draft: (config: Partial<V2SiteConfig>, note?: string) =>

@@ -316,7 +316,7 @@ export function MaintenanceCenterPage({
               >
                 <option value="professional">Professional Navy</option>
                 <option value="minimal">Clean Minimal</option>
-                <option value="mountain">Himalayan Editorial</option>
+                <option value="mountain">Mountain Horizon</option>
                 <option value="dark">Deep Slate Dark</option>
                 <option value="custom">Custom Colors & Media</option>
               </select>
