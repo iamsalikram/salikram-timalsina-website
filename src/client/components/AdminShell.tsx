@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Compass,
   Database,
   ExternalLink,
   FileText,
@@ -14,6 +15,7 @@ import {
   HelpCircle,
   Home,
   Image as ImageIcon,
+  Languages,
   Layers,
   LayoutDashboard,
   Lock,
@@ -28,7 +30,9 @@ import {
   Search,
   Send,
   Settings,
+  Share2,
   Shield,
+  Sparkles,
   Sun,
   UserCheck,
   Video,
@@ -39,6 +43,7 @@ import type { AdminModuleKey } from '../../shared/types';
 import { formatKathmanduTimestamp, type AdminNotificationRecord } from '../../shared/communication';
 import { useTheme } from '../theme';
 import { STLogoMark } from './BrandMark';
+import { V2BrandLogo } from '../v2/components/V2BrandMark';
 import { getPublicSiteUrl } from '../api';
 import { NotificationCategoryIcon } from './admin/NotificationCenter';
 
@@ -68,8 +73,22 @@ export const ADMIN_NAV_GROUPS: Array<{
     id: 'core',
     title: 'Core',
     items: [
-      { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { key: 'overview', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'home-manager', label: 'Home Manager', icon: Home },
+      { key: 'version-manager', label: 'Version Manager', icon: Layers },
+      { key: 'v2-welcome', label: 'Welcome & Clock', icon: Globe },
+    ],
+  },
+  {
+    id: 'v2-editorial',
+    title: 'Editorial & V2',
+    items: [
+      { key: 'literature', label: 'Literature', icon: BookOpen },
+      { key: 'travel', label: 'Travel Diaries', icon: Compass },
+      { key: 'social-wall', label: 'Social Wall', icon: Share2 },
+      { key: 'guestbook', label: 'Guestbook', icon: MessageSquare },
+      { key: 'life-lately', label: 'Life Lately', icon: Sparkles },
+      { key: 'languages', label: 'Languages', icon: Languages },
     ],
   },
   {
@@ -290,27 +309,42 @@ export function AdminShell({
     <div
       className={`${
         compact ? 'w-[68px]' : 'w-[244px]'
-      } bg-[#061B38] dark:bg-[#03152D] text-white h-full flex flex-col shrink-0 select-none transition-all duration-150 border-r border-white/10`}
+      } bg-[#081B32] text-white h-full flex flex-col shrink-0 select-none transition-all duration-150 border-r border-white/10 relative overflow-hidden`}
     >
+      {/* Subtle bottom Himalayan accent artwork matching reference 15 */}
+      <div
+        className="pointer-events-none absolute bottom-0 left-0 right-0 h-44 opacity-40"
+        aria-hidden="true"
+      >
+        <img
+          src="/assets/v2/himalayan_sunset.jpg"
+          alt=""
+          className="w-full h-full object-cover object-bottom"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-transparent via-[#081B32]/75 to-[#081B32]" />
+      </div>
+
       {/* Brand Lockup */}
-      <div className={`px-3 py-3 border-b border-white/10 flex items-center ${compact ? 'justify-center' : 'justify-between gap-2'}`}>
+      <div className={`relative z-10 px-3 py-3.5 border-b border-white/10 flex items-center ${compact ? 'justify-center' : 'justify-between gap-2'}`}>
         <button
           type="button"
           onClick={() => {
             onSelectModule('overview');
             setMobileOpen(false);
           }}
-          className="flex items-center gap-2.5 min-w-0 text-left"
-          title="Overview"
+          className="flex flex-col items-start min-w-0 text-left gap-1"
+          title="Dashboard"
         >
-          <STLogoMark variant="white" size={compact ? 32 : 36} />
-          {!compact && (
-            <div className="min-w-0">
-              <div className="font-display font-bold text-[13px] leading-tight text-white truncate">
-                Salikram Timalsina
+          {compact ? (
+            <STLogoMark variant="white" size={32} />
+          ) : (
+            <>
+              <V2BrandLogo variant="dark" compact name="Salikram Timalsina" />
+              <div className="inline-flex items-center gap-1 text-[10px] text-amber-300/90 font-semibold tracking-wider uppercase pl-0.5">
+                <Lock className="w-2.5 h-2.5" />
+                <span>PRIVATE Admin Console</span>
               </div>
-              <div className="text-[10.5px] text-slate-300/80 truncate">CMS Console</div>
-            </div>
+            </>
           )}
         </button>
         {showMobileClose && (
@@ -326,7 +360,7 @@ export function AdminShell({
       </div>
 
       {/* Collapsible Nav Groups */}
-      <nav aria-label="Administration Console navigation" className="flex-1 overflow-y-auto px-2 py-2.5 space-y-2">
+      <nav aria-label="Administration Console navigation" className="relative z-10 flex-1 overflow-y-auto px-2 py-2.5 space-y-2">
         {ADMIN_NAV_GROUPS.map((grp, idx) => {
           const isOpen = compact || expandedGroups.includes(grp.id) || grp.items.some((i) => i.key === activeModule);
           return (
@@ -361,7 +395,7 @@ export function AdminShell({
                           compact ? 'justify-center px-0' : 'justify-between gap-2 px-2.5'
                         } py-2 rounded-lg text-[12.5px] font-medium transition-colors text-left ${
                           active
-                            ? 'bg-[#155EEF] text-white'
+                            ? 'bg-[#FF7000] text-white shadow-sm'
                             : 'text-slate-300 hover:bg-white/10 hover:text-white'
                         }`}
                       >
@@ -372,7 +406,7 @@ export function AdminShell({
                         {!compact && badge > 0 && (
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shrink-0 ${
-                              active ? 'bg-white/20 text-white' : 'bg-[#155EEF]/30 text-sky-200'
+                              active ? 'bg-white/25 text-white' : 'bg-[#FF7000]/25 text-[#FFAD66]'
                             }`}
                           >
                             {badge}
@@ -389,7 +423,7 @@ export function AdminShell({
       </nav>
 
       {/* Fixed Bottom Controls */}
-      <div className="p-2 border-t border-white/10 space-y-1 text-[12px]">
+      <div className="relative z-10 p-2 border-t border-white/15 bg-[#081B32]/85 backdrop-blur-sm space-y-1 text-[12px]">
         <button
           type="button"
           title={compact ? 'View Live Website' : undefined}
@@ -399,7 +433,7 @@ export function AdminShell({
           }}
           className={`w-full flex items-center ${
             compact ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-          } py-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white text-left`}
+          } py-2 rounded-lg text-slate-200 hover:bg-white/10 hover:text-white text-left`}
         >
           <ExternalLink className="w-4 h-4 shrink-0" />
           {!compact && <span className="truncate">View Live Website</span>}
@@ -411,7 +445,7 @@ export function AdminShell({
           onClick={onSignOut}
           className={`w-full flex items-center ${
             compact ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-          } py-2 rounded-lg text-slate-300 hover:bg-red-500/20 hover:text-red-200 text-left`}
+          } py-2 rounded-lg text-slate-200 hover:bg-red-500/20 hover:text-red-200 text-left`}
         >
           <LogOut className="w-4 h-4 shrink-0" />
           {!compact && <span className="truncate">Sign Out</span>}
@@ -537,10 +571,10 @@ export function AdminShell({
             <button
               type="button"
               onClick={() => window.open(getPublicSiteUrl('/'), '_blank', 'noopener')}
-              className="hidden xl:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D0D5DD] dark:border-[#1E497A] bg-white dark:bg-[#041F3E] text-[12px] font-semibold text-[#344054] dark:text-slate-200 hover:border-[#155EEF] whitespace-nowrap"
+              className="hidden xl:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#FF7000] bg-white dark:bg-[#0D223B] text-[12px] font-semibold text-[#FF7000] hover:bg-[#FFF1E5] dark:hover:bg-[#FF7000]/15 whitespace-nowrap transition-colors"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-[#155EEF]" />
-              <span>View Website</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>View Site</span>
             </button>
 
             <button

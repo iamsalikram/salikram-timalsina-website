@@ -487,7 +487,7 @@ export function aggregateRealAnalytics(
       uniqueVisitors: formatNumberCompact(uniqueCount),
       pageViews: formatNumberCompact(pageViewsCount),
       avgEngagement: formatDurationCompact(avgDur),
-      rangeLabel: activeRange?.label || 'All Recorded Events (Asia/Kathmandu)',
+      rangeLabel: activeRange?.label || 'All events (NPT)',
       interactionCounts: {
         videoPlays,
         galleryOpens,

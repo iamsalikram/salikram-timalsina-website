@@ -421,68 +421,217 @@ export function AdminDashboardView({
 
   return (
     <div className="space-y-3.5">
-      {/* Compact Navy-to-Blue Welcome Banner */}
-      <section className="rounded-xl bg-gradient-to-r from-[#061B38] via-[#0B2E5E] to-[#155EEF] text-white px-4 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <STLogoMark variant="circle" size={40} />
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display font-bold text-[18px] leading-tight">
-                Welcome back, Salikram
-              </h1>
-              <span className="text-[11.5px] font-semibold text-sky-200">
-                · {settings?.maintenanceMode ? 'Maintenance Active' : 'Website Online'}
-              </span>
-            </div>
-            <p className="text-[12px] text-sky-100/90 mt-0.5">
-              {settings?.domain || 'salikramtimalsina.com.np'} · Updated{' '}
-              <span className="tabular-nums">
-                {overview.lastUpdatedAt
-                  ? new Date(overview.lastUpdatedAt).toLocaleString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                      timeZone: 'Asia/Kathmandu',
-                    })
-                  : 'Just now'}{' '}
-                NPT
-              </span>
-            </p>
+      {/* Editorial Dashboard Header matching reference 15 */}
+      <section className="flex flex-wrap items-center justify-between gap-4 pb-1">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-v2-serif font-bold text-2xl sm:text-3xl text-[#081B32] dark:text-white tracking-tight">
+              Dashboard
+            </h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              {settings?.maintenanceMode ? 'Maintenance Active' : 'Online'}
+            </span>
           </div>
+          <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 mt-0.5">
+            Welcome back, Salikram. Here&apos;s what&apos;s happening with your site.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => onNavigateModule('version-manager')}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] hover:border-[#FF7000] text-[#081B32] dark:text-white text-xs font-semibold transition-colors"
+          >
+            <Zap className="w-3.5 h-3.5 text-[#FF7000]" />
+            <span>Versions</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setCustomizeOpen(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[12px] font-semibold"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D2D5DA] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] hover:border-[#FF7000] text-[#081B32] dark:text-slate-200 text-xs font-semibold transition-colors"
           >
             <Sliders className="w-3.5 h-3.5" />
             <span>Customize</span>
           </button>
           <button
             type="button"
-            onClick={() =>
-              settings?.maintenanceMode && onPreviewWebsite
-                ? onPreviewWebsite()
-                : window.open(getPublicSiteUrl('/'), '_blank', 'noopener')
-            }
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white text-[#155EEF] hover:bg-blue-50 text-[12px] font-semibold"
+            onClick={onNewArticle}
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#FF7000] hover:bg-[#DE5800] text-white text-xs font-semibold shadow-sm transition-colors"
           >
-            <span>View Website</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onQuickPublishHome}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[12px] font-semibold"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Publish Home</span>
+            <span>+ New post</span>
           </button>
         </div>
       </section>
+
+      {/* 4 Pastel-Tinted Editorial KPI Cards (Real Database Metrics Only) */}
+      {currentTab === 'overview' && (
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {
+              label: 'Visitors',
+              value: overview.analytics.totalVisitors || '0',
+              sub: `${overview.analytics.uniqueVisitors || '0'} unique`,
+              tint: 'from-[#FFF8F1] to-[#FFEDE0] dark:from-[#0D223B] dark:to-[#1C2A3A]',
+              iconBg: 'bg-[#FFF1E5] text-[#FF7000]',
+              wave: '#FDBA74',
+              Icon: Users,
+              target: 'analytics' as AdminModuleKey,
+            },
+            {
+              label: 'Views',
+              value: overview.analytics.pageViews || '0',
+              sub: overview.analytics.rangeLabel || 'Recorded views',
+              tint: 'from-[#F4F8FF] to-[#E6F0FF] dark:from-[#0D223B] dark:to-[#132944]',
+              iconBg: 'bg-[#E6F0FF] text-[#2563EB]',
+              wave: '#93C5FD',
+              Icon: Eye,
+              target: 'analytics' as AdminModuleKey,
+            },
+            {
+              label: 'Downloads',
+              value: String(overview.analytics.interactionCounts?.documentDownloads ?? 0),
+              sub: `${overview.kpis.documents} published files`,
+              tint: 'from-[#F7F5FF] to-[#ECE7FF] dark:from-[#0D223B] dark:to-[#1B2240]',
+              iconBg: 'bg-[#EDE9FE] text-[#7C3AED]',
+              wave: '#C4B5FD',
+              Icon: HardDrive,
+              target: 'documents' as AdminModuleKey,
+            },
+            {
+              label: 'Posts',
+              value: String(overview.kpis.publishedArticles),
+              sub: `${overview.kpis.draftArticles} drafts · ${overview.kpis.totalArticles} total`,
+              tint: 'from-[#FFF9F2] to-[#FEF1DE] dark:from-[#0D223B] dark:to-[#242936]',
+              iconBg: 'bg-[#FFEDD5] text-[#EA580C]',
+              wave: '#FCD34D',
+              Icon: FileText,
+              target: 'articles' as AdminModuleKey,
+            },
+          ].map(({ label, value, sub, tint, iconBg, wave, Icon, target }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onNavigateModule(target)}
+              className={`relative overflow-hidden text-left rounded-2xl border border-[#E5E7EB] dark:border-[#1C3554] bg-gradient-to-br ${tint} p-4 shadow-xs hover:border-[#FF7000] transition-all flex items-center gap-3.5`}
+            >
+              <div className={`w-11 h-11 rounded-full ${iconBg} flex items-center justify-center shrink-0 relative z-10`}>
+                <Icon className="w-5 h-5" />
+              </div>
+              <div className="relative z-10 min-w-0">
+                <p className="text-xs font-semibold text-[#374151] dark:text-slate-300">{label}</p>
+                <p className="font-v2-serif font-bold text-2xl text-[#081B32] dark:text-white leading-tight tabular-nums">
+                  {value}
+                </p>
+                <p className="text-[11px] text-[#64748B] dark:text-slate-400 truncate mt-0.5">{sub}</p>
+              </div>
+              <svg viewBox="0 0 120 42" className="absolute bottom-0 right-0 w-28 h-10 opacity-35 pointer-events-none" aria-hidden="true">
+                <path d="M0 32 Q 25 22 48 28 T 96 14 L 120 8 L 120 42 L 0 42 Z" fill={wave} />
+              </svg>
+            </button>
+          ))}
+        </section>
+      )}
+
+      {/* Traffic Overview + Home Manager Quick Panel matching reference 15 */}
+      {currentTab === 'overview' && (
+        <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          <div className="xl:col-span-8 rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-[2px] bg-[#FF7000]" aria-hidden="true" />
+                <h2 className="font-v2-serif font-bold text-lg text-[#081B32] dark:text-white">Traffic Overview</h2>
+              </div>
+              <div className="inline-flex items-center rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] overflow-hidden text-xs">
+                {(['daily', 'weekly', 'monthly'] as const).map((tf) => (
+                  <button
+                    key={tf}
+                    type="button"
+                    onClick={() => setTimeframe(tf)}
+                    className={`px-3 py-1.5 font-semibold capitalize transition-colors ${
+                      timeframe === tf
+                        ? 'bg-[#FF7000] text-white'
+                        : 'bg-white dark:bg-[#0D223B] text-[#64748B] dark:text-slate-300 hover:text-[#FF7000]'
+                    }`}
+                  >
+                    {tf === 'daily' ? '7 Days' : tf === 'weekly' ? '30 Days' : 'Monthly'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {series.length > 0 ? (
+              <div className="w-full overflow-hidden">
+                <svg viewBox="0 0 640 190" className="w-full h-44" role="img" aria-label="Traffic overview chart">
+                  <defs>
+                    <linearGradient id="v2TrafficGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FF7000" stopOpacity="0.32" />
+                      <stop offset="100%" stopColor="#FF7000" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  {[30, 70, 110, 150].map((y) => (
+                    <line key={y} x1="0" y1={y} x2="640" y2={y} stroke="#E5E7EB" strokeOpacity="0.55" strokeWidth="1" />
+                  ))}
+                  {(() => {
+                    const line = buildPath(series.map((s) => s.current), 620, 160, maxTraffic);
+                    const area = `${line} L 620 165 L 0 165 Z`;
+                    return (
+                      <>
+                        <path d={area} transform="translate(10, 8)" fill="url(#v2TrafficGrad)" />
+                        <path d={line} transform="translate(10, 8)" fill="none" stroke="#FF7000" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </>
+                    );
+                  })()}
+                </svg>
+                <div className="flex justify-between text-[10.5px] text-[#64748B] dark:text-slate-400 px-2 mt-1">
+                  {series.slice(0, 8).map((s) => (
+                    <span key={s.label} className="truncate">{s.label}</span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="py-12 text-center text-xs text-[#64748B]">No analytics data recorded yet for this range.</div>
+            )}
+          </div>
+
+          <div className="xl:col-span-4 rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-[2px] bg-[#FF7000]" aria-hidden="true" />
+                <h2 className="font-v2-serif font-bold text-lg text-[#081B32] dark:text-white">Home Manager</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateModule('home-manager')}
+                className="text-xs font-semibold text-[#FF7000] hover:underline"
+              >
+                Edit
+              </button>
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Active blocks on your live homepage layout.
+            </p>
+            <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-1">
+              {(homeLayout?.blocks || []).slice(0, 7).map((blk) => (
+                <div
+                  key={blk.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[#E5E7EB] dark:border-[#1C3554] bg-[#FCFBF9] dark:bg-[#081B32] text-xs"
+                >
+                  <span className="font-semibold text-[#081B32] dark:text-white truncate">{blk.label}</span>
+                  <span
+                    className={`w-8 h-4.5 rounded-full flex items-center px-0.5 shrink-0 ${
+                      blk.visible ? 'bg-[#FF7000] justify-end' : 'bg-slate-300 dark:bg-slate-600 justify-start'
+                    }`}
+                  >
+                    <span className="w-3.5 h-3.5 rounded-full bg-white shadow-sm" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Active Maintenance Alert Banner */}
       {settings?.maintenanceMode && (

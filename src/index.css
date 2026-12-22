@@ -30,6 +30,70 @@
   }
 }
 
+/* Version 2.0: The Himalayan Editorial Design Tokens */
+.v2-editorial {
+  --v2-navy: #081B32;
+  --v2-navy-deep: #0D223B;
+  --v2-ink: #0B1930;
+  --v2-orange: #FF7000;
+  --v2-orange-hover: #DE5800;
+  --v2-orange-tint: #FFF1E5;
+  --v2-bg: #FCFBF9;
+  --v2-surface: #FFFFFF;
+  --v2-text: #0B1930;
+  --v2-secondary: #374151;
+  --v2-muted: #64748B;
+  --v2-border: #E5E7EB;
+  --v2-divider: #D2D5DA;
+  --v2-font-serif: 'Lora', 'Noto Serif Devanagari', Georgia, serif;
+  --v2-font-sans: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  font-family: var(--v2-font-sans);
+  background-color: var(--v2-bg);
+  color: var(--v2-text);
+}
+
+.dark .v2-editorial {
+  --v2-bg: #071526;
+  --v2-surface: #0D223B;
+  --v2-text: #F1F5F9;
+  --v2-secondary: #CBD5E1;
+  --v2-muted: #94A3B8;
+  --v2-border: #1C3554;
+  --v2-divider: #1C3554;
+  --v2-orange-tint: rgba(255, 112, 0, 0.14);
+}
+
+.font-v2-serif {
+  font-family: 'Lora', 'Noto Serif Devanagari', Georgia, serif;
+}
+
+.font-v2-sans {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+}
+
+.v2-editorial [lang="ne"],
+.v2-editorial [lang="ne"] * {
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+.v2-dropcap::first-letter {
+  font-family: 'Lora', 'Noto Serif Devanagari', Georgia, serif;
+  font-weight: 700;
+  font-size: 3.4rem;
+  line-height: 0.85;
+  float: left;
+  margin-right: 0.55rem;
+  margin-top: 0.25rem;
+  color: #FF7000;
+}
+
+@media print {
+  .v2-no-print {
+    display: none !important;
+  }
+}
+
 /* Seamless infinite latest updates ticker */
 @keyframes ticker-scroll-rtl {
   0% { transform: translate3d(0, 0, 0); }

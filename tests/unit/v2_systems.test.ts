@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  bsToGregorian,
+  buildBsMonthGrid,
+  formatBsDate,
+  formatTimeInTimezone,
+  getDaysInBsMonth,
+  getZonedDateParts,
+  gregorianToBs,
+  inferCityFromTimezone,
+  toNepaliDigits,
+} from '../../src/shared/bikramSambat';
+import { translateV2 } from '../../src/shared/v2I18nDict';
+import { createSqliteSqlDb } from '../../src/server/db/communicationRepo';
+import { ensureV2SqliteSchema, V2Repository } from '../../src/server/db/v2Repo';
+
+test('Bikram Sambat: known landmarks and round-trip accuracy', () => {
+  const landmark = gregorianToBs(2026, 12, 22);
+  assert.ok(landmark);
+  assert.equal(landmark.year, 2083);
+  assert.equal(landmark.month, 9); // Poush
+  assert.equal(landmark.day, 7);
+
+  const ny2083 = gregorianToBs(2026, 4, 14);
+  assert.ok(ny2083);
+  assert.equal(ny2083.year, 2083);
+  assert.equal(ny2083.month, 1);
+  assert.equal(ny2083.day, 1);
+
+  const back = bsToGregorian(2083, 9, 7);
+  assert.ok(back);
+  assert.equal(back.toISOString().slice(0, 10), '2026-12-22');
+
+  // Out-of-range dates safely return null
+  assert.equal(gregorianToBs(1999, 1, 1), null);
+  assert.equal(bsToGregorian(2150, 1, 1), null);
+});
+
+test('Bikram Sambat: Nepali numerals, formatting, and month grid alignment', () => {
+  assert.equal(toNepaliDigits('2083-09-07'), '२०८३-०९-०७');
+  const bs = gregorianToBs(2026, 12, 22)!;
+  assert.equal(formatBsDate(bs, 'ne', true), '७ पुस २०८३');
+  assert.equal(formatBsDate(bs, 'en', false), '7 Poush 2083 BS');
+
+  const dim = getDaysInBsMonth(2083, 9);
+  assert.equal(dim, 29);
+
+  const grid = buildBsMonthGrid(2083, 9, bs);
+  assert.equal(grid.daysInMonth, 29);
+  assert.equal(grid.cells.length % 7, 0);
+  const todayCells = grid.cells.filter((c) => c.isToday);
+  assert.equal(todayCells.length, 1);
+  assert.equal(todayCells[0].day, 7);
+});
+
+test('Timezone & DST helpers: Kathmandu quarter-hour offset and city inference', () => {
+  const sample = new Date('2026-12-22T03:56:00Z');
+  const ktm = getZonedDateParts(sample, 'Asia/Kathmandu');
+  assert.equal(ktm.year, 2026);
+  assert.equal(ktm.month, 12);
+  assert.equal(ktm.day, 22);
+  assert.equal(ktm.hour, 9);
+  assert.equal(ktm.minute, 41);
+
+  const formatted = formatTimeInTimezone(sample, 'Asia/Kathmandu', { showSeconds: false, hourFormat: '24' });
+  assert.equal(formatted, '09:41');
+  assert.equal(inferCityFromTimezone('Asia/Kathmandu'), 'Kathmandu');
+  assert.equal(inferCityFromTimezone('America/New_York'), 'New York');
+});
+
+test('Bilingual dictionary: EN/NE lookup and admin overrides', () => {
+  assert.equal(translateV2('nav.home', 'en'), 'Home');
+  assert.equal(translateV2('nav.home', 'ne'), 'गृहपृष्ठ');
+  assert.equal(translateV2('nav.home', 'en', { en: { 'nav.home': 'Start' }, ne: {} }), 'Start');
+  assert.equal(translateV2('nonexistent.key', 'en'), 'nonexistent.key');
+});
+
+test('V2Repository: non-destructive version switching, scheduling, rollback & CRUD', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  ensureV2SqliteSchema(sqlite);
+  const repo = new V2Repository(createSqliteSqlDb(sqlite));
+
+  // Default state keeps V1 active and V2 as draft
+  const initial = await repo.getActiveVersionSummary();
+  assert.equal(initial.activeVersion, 'v1');
+  assert.equal(initial.v2Status, 'draft');
+
+  // Save draft config without changing active version
+  await repo.saveV2DraftConfig({ publicContactEmail: 'info@salikramtimalsina.com.np' }, 'admin@test', 'Draft tweak');
+  const afterDraft = await repo.getActiveVersionSummary();
+  assert.equal(afterDraft.activeVersion, 'v1');
+
+  // Schedule V2 launch and cancel
+  await repo.scheduleV2Publish('2099-01-01T00:00:00Z', 'admin@test', 'Future launch');
+  assert.equal((await repo.getActiveVersionSummary()).v2Status, 'scheduled');
+  await repo.cancelV2Schedule('admin@test');
+  assert.equal((await repo.getActiveVersionSummary()).v2Status, 'draft');
+
+  // Activate V2 and verify rollback to V1
+  await repo.activateVersion('v2', 'admin@test', 'Go live V2');
+  assert.equal((await repo.getActiveVersionSummary()).activeVersion, 'v2');
+  await repo.activateVersion('v1', 'admin@test', 'Rollback to V1');
+  assert.equal((await repo.getActiveVersionSummary()).activeVersion, 'v1');
+
+  const revisions = await repo.listVersionRevisions(10);
+  assert.ok(revisions.length >= 4);
+
+  // Literature CRUD + like counter
+  const lit = await repo.upsertLiterature({
+    title: 'Test Poem',
+    titleNe: 'परीक्षण कविता',
+    genre: 'कविता',
+    body: 'First line\nSecond line',
+    status: 'published',
+    isPoetry: true,
+  });
+  const pubLit = await repo.listLiterature(false);
+  assert.equal(pubLit.length, 1);
+  assert.equal(pubLit[0].slug, lit.slug);
+  const likes = await repo.likeLiterature(lit.slug);
+  assert.equal(likes, 1);
+
+  // Travel CRUD
+  await repo.upsertTravel({
+    name: 'Mustang',
+    nameNe: 'मुस्ताङ',
+    latitude: 28.99,
+    longitude: 83.85,
+    status: 'published',
+  });
+  assert.equal((await repo.listTravel(false)).length, 1);
+
+  // Social Post CRUD
+  await repo.upsertSocialPost({
+    platform: 'instagram',
+    handle: '@salikramtimalsina',
+    caption: 'Sunrise over Kathmandu',
+    status: 'published',
+  });
+  assert.equal((await repo.listSocialPosts(false)).length, 1);
+
+  // Guestbook moderation & email privacy
+  const gb = await repo.createGuestbookEntry({
+    name: 'Reader One',
+    email: 'private-reader@example.com',
+    location: 'Pokhara',
+    message: 'Great essays!',
+  });
+  assert.equal((await repo.listGuestbook(true)).length, 0); // pending, not public
+  await repo.updateGuestbookEntry(gb.id, { status: 'approved', adminReply: 'Thank you!' });
+  const publicGb = await repo.listGuestbook(true);
+  assert.equal(publicGb.length, 1);
+  assert.equal(publicGb[0].email, undefined, 'Public guestbook must NEVER leak private reader email');
+  assert.equal(publicGb[0].adminReply, 'Thank you!');
+
+  // Life Lately CRUD + Translations
+  await repo.upsertLifeLately({
+    itemType: 'quote',
+    title: 'Keep walking',
+    status: 'published',
+  });
+  assert.equal((await repo.listLifeLately(false)).length, 1);
+
+  await repo.upsertTranslation('ne', 'nav.home', 'मुख्य पृष्ठ', 'admin@test');
+  const map = await repo.getTranslationsMap();
+  assert.equal(map.ne['nav.home'], 'मुख्य पृष्ठ');
+});

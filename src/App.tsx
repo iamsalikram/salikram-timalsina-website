@@ -31,12 +31,17 @@ import {
 import { RouterProvider, useRouter } from './client/router';
 import { applyRouteSeo } from './client/seo';
 import { ThemeProvider } from './client/theme';
+import { fetchPublicVersion } from './client/v2Api';
 import { evaluateMaintenanceForPath } from './shared/maintenance';
 import { buildRouteSeoData } from './shared/seoServer';
 import type { HomeLayoutDocument } from './shared/types';
+import type { WebsiteVersionKey } from './shared/v2Types';
 
 const AdminContainer = React.lazy(() =>
   import('./client/pages/AdminContainer').then((m) => ({ default: m.AdminContainer }))
+);
+const V2PublicApp = React.lazy(() =>
+  import('./client/v2/V2PublicApp').then((m) => ({ default: m.V2PublicApp }))
 );
 
 interface IframePreviewState {
@@ -49,6 +54,8 @@ interface IframePreviewState {
 function AppRoutes() {
   const { pathname, query, navigate } = useRouter();
   const [publicData, setPublicData] = useState<PublicBootstrapData | null>(null);
+  const [activeVersion, setActiveVersion] = useState<WebsiteVersionKey>('v1');
+  const [devVersionChoice, setDevVersionChoice] = useState<WebsiteVersionKey>('v2');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [devPreviewOriginalSite, setDevPreviewOriginalSite] = useState(false);
   const [restoringFromMaint, setRestoringFromMaint] = useState(false);
@@ -95,9 +102,13 @@ function AppRoutes() {
         })
         .catch((e) => setLoadError((e as Error).message));
     }
-    return fetchPublicBootstrap(previewHomeDraft)
-      .then((d) => {
+    return Promise.all([
+      fetchPublicBootstrap(previewHomeDraft),
+      fetchPublicVersion().catch(() => ({ activeVersion: 'v1' as WebsiteVersionKey, v2Status: 'draft', v2ScheduledAt: null })),
+    ])
+      .then(([d, ver]) => {
         setPublicData(d);
+        setActiveVersion(ver.activeVersion === 'v2' ? 'v2' : 'v1');
         setLoadError(null);
       })
       .catch((e) => setLoadError((e as Error).message));
@@ -434,6 +445,84 @@ function AppRoutes() {
   const segs = clean === '/' ? [] : clean.slice(1).split('/');
   const tplDesign = publicData.settings.templateDesign;
 
+  const isV2PreviewPath =
+    (import.meta.env.DEV && (clean === '/__preview/v2' || clean.startsWith('/__preview/v2/'))) ||
+    clean === '/admin/preview/v2' ||
+    clean.startsWith('/admin/preview/v2/');
+  const versionParam = query.get('version');
+  const effectiveVersion: WebsiteVersionKey = isV2PreviewPath
+    ? 'v2'
+    : import.meta.env.DEV
+    ? versionParam === 'v1' || versionParam === 'v2'
+      ? versionParam
+      : devVersionChoice
+    : activeVersion;
+
+  const devSwitcherBar = import.meta.env.DEV ? (
+    <div className="v2-no-print bg-[#081B32] text-white border-b border-white/15 px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="font-bold text-[#FF9E44]">DEV PREVIEW</span>
+        <span className="text-slate-300">
+          Live Default: <strong className="text-white">{activeVersion === 'v2' ? 'V2.0' : 'V1.0 Classic'}</strong>
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setDevVersionChoice('v2');
+            if (clean.startsWith('/__preview/v2')) navigate('/');
+          }}
+          className={`px-2.5 py-0.5 rounded font-semibold transition-colors ${
+            effectiveVersion === 'v2' ? 'bg-[#FF7000] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+          }`}
+        >
+          Preview V2.0
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setDevVersionChoice('v1');
+            if (clean.startsWith('/__preview/v2')) navigate('/');
+          }}
+          className={`px-2.5 py-0.5 rounded font-semibold transition-colors ${
+            effectiveVersion === 'v1' ? 'bg-[#155EEF] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+          }`}
+        >
+          Preview V1.0
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/__preview/admin')}
+          className="px-2.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white font-semibold"
+        >
+          Admin Console
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  if (effectiveVersion === 'v2') {
+    return (
+      <ThemeProvider siteDefault="light">
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-[#081B32] text-white text-xs font-medium">
+              Loading Himalayan Editorial Edition...
+            </div>
+          }
+        >
+          <V2PublicApp
+            data={publicData}
+            isPreviewMode={isV2PreviewPath}
+            devSwitcher={devSwitcherBar}
+            onExitPreview={() => navigate(import.meta.env.DEV ? '/__preview/admin' : '/admin')}
+          />
+        </Suspense>
+      </ThemeProvider>
+    );
+  }
+
   let pageView: React.ReactNode;
   if (clean === '/') {
     pageView = (
@@ -509,6 +598,7 @@ function AppRoutes() {
             : undefined
         }
       >
+        {devSwitcherBar}
         {publicData.settings.maintenanceMode && devBypassAllowed && (
           <div className="bg-[#01132C] text-white border-b border-[#155EEF]/50 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

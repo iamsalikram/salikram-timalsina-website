@@ -43,6 +43,9 @@ const AdsManagerPage = React.lazy(() =>
 const MaintenanceCenterPage = React.lazy(() =>
   import('./MaintenanceCenterPage').then((m) => ({ default: m.MaintenanceCenterPage }))
 );
+const V2AdminModuleView = React.lazy(() =>
+  import('../v2/admin/V2AdminModules').then((m) => ({ default: m.V2AdminModuleView }))
+);
 
 interface AuthStatusResponse {
   authenticated: boolean;
@@ -840,6 +843,30 @@ export function AdminContainer({
             activeTab={activeTab || 'overview'}
             onTabChange={handleTabChange}
             onSettingsSynced={async () => {
+              await loadOverviewAndHome();
+              onPublicDataChanged();
+            }}
+          />
+        </Suspense>
+      ) : (
+        [
+          'version-manager',
+          'v2-welcome',
+          'literature',
+          'travel',
+          'social-wall',
+          'guestbook',
+          'life-lately',
+          'languages',
+        ].includes(activeModule)
+      ) ? (
+        <Suspense fallback={moduleSuspenseFallback}>
+          <V2AdminModuleView
+            moduleKey={activeModule}
+            previewDemo={previewDemo}
+            token={token}
+            onPreviewV2={() => navigate(previewDemo ? '/__preview/v2' : '/admin/preview/v2')}
+            onDataChanged={async () => {
               await loadOverviewAndHome();
               onPublicDataChanged();
             }}

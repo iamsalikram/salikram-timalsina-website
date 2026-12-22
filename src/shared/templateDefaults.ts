@@ -142,6 +142,7 @@ export function getDefaultAdminUiPreferences(): AdminUiPreferences {
     sidebarCollapsed: false,
     expandedGroups: [
       'core',
+      'v2-editorial',
       'content',
       'design',
       'growth',

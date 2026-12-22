@@ -46,6 +46,8 @@ import {
   handlePublicNewsletterSubscription,
 } from './src/server/communicationService';
 import { CommunicationRepository, createSqliteSqlDb } from './src/server/db/communicationRepo';
+import { V2Repository } from './src/server/db/v2Repo';
+import { handleAdminV2Route, handlePublicV2Route } from './src/server/v2Handlers';
 import { mergeCommunicationSettings, serializePublicSiteSettings } from './src/shared/communication';
 import { getServerConfig } from './src/server/config';
 import { SqliteCmsRepository } from './src/server/db/sqliteRepo';
@@ -103,7 +105,9 @@ const repo = new SqliteCmsRepository(DB_PATH);
 
 // Scheduled publisher loop every 30 seconds + maintenance state sync every 2 seconds
 setInterval(() => {
-  repo.publishDueScheduledItems(new Date().toISOString()).catch(() => {});
+  const nowIso = new Date().toISOString();
+  repo.publishDueScheduledItems(nowIso).catch(() => {});
+  new V2Repository(createSqliteSqlDb(repo.getRawDb())).promoteScheduledVersionIfDue(nowIso).catch(() => {});
 }, 30_000);
 
 setInterval(() => {
@@ -257,6 +261,17 @@ async function startServer() {
     }
   });
 
+  app.get('/api/public/version', async (_req, res) => {
+    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
+    const summary = await v2Repo.getActiveVersionSummary();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      activeVersion: summary.activeVersion,
+      v2Status: summary.v2Status,
+      v2ScheduledAt: summary.v2ScheduledAt,
+    });
+  });
+
   app.get('/api/public/bootstrap', async (req, res) => {
     try {
       const settings = await repo.getSiteSettings();
@@ -335,6 +350,35 @@ async function startServer() {
   };
   app.use('/api/public', enforcePublicMaintenanceApi);
   app.use('/api/documents', enforcePublicMaintenanceApi);
+
+  // Version 2.0 Public Routes (bundle, weather, literature, travel, social wall, guestbook, life lately)
+  app.use('/api/public', async (req, res, next) => {
+    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
+    const fullUrl = new URL(req.originalUrl, `http://${req.headers.host || 'localhost:3000'}`);
+    const v2Res = await handlePublicV2Route({
+      pathname: `/api/public${req.path === '/' ? '' : req.path}`,
+      method: req.method,
+      searchParams: fullUrl.searchParams,
+      v2Repo,
+      readJson: async <T>() => (req.body || {}) as T,
+      verifyTurnstile: async (token?: string) =>
+        verifyTurnstileToken({
+          siteKey: process.env.TURNSTILE_SITE_KEY,
+          secretKey: process.env.TURNSTILE_SECRET_KEY,
+          token: token || '',
+          remoteIp: getClientIp(req),
+          expectedAction: 'guestbook',
+          allowUnconfiguredDevSkip: !IS_PROD && ALLOW_PREVIEW_ADMIN,
+        }),
+    });
+    if (v2Res) {
+      if (v2Res.headers) {
+        for (const [k, v] of Object.entries(v2Res.headers)) res.setHeader(k, v);
+      }
+      return res.status(v2Res.status).json(v2Res.body);
+    }
+    return next();
+  });
 
   app.get('/api/public/articles', async (req, res) => {
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
@@ -987,6 +1031,18 @@ async function startServer() {
         return res.status(phase3.status).send(String(phase3.body || ''));
       }
       return res.status(phase3.status).json(phase3.body);
+    }
+
+    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
+    const v2Admin = await handleAdminV2Route({
+      pathname: fullPath,
+      method: req.method,
+      v2Repo,
+      actorEmail: actorUser.email,
+      readJson: async <T>() => (req.body || {}) as T,
+    });
+    if (v2Admin) {
+      return res.status(v2Admin.status).json(v2Admin.body);
     }
     return next();
   });
@@ -2110,12 +2166,21 @@ async function startServer() {
 
     const staticRoutes = new Set([
       '/',
+      '/welcome',
       '/about',
       '/articles',
+      '/literature',
+      '/travel',
+      '/photos',
       '/videos',
       '/gallery',
+      '/resources',
       '/documents',
+      '/downloads',
+      '/social',
       '/contact',
+      '/guestbook',
+      '/life-lately',
       '/search',
       '/privacy-policy',
       '/terms-of-service',
@@ -2125,8 +2190,12 @@ async function startServer() {
       '/newsletter/unsubscribe',
     ]);
     if (staticRoutes.has(clean)) return { status: 200 };
+    if (clean === '/__preview/v2' || clean.startsWith('/__preview/v2/')) return { status: 200 };
 
     const segs = clean.slice(1).split('/');
+    if (segs.length === 2 && segs[0] === 'literature') {
+      return { status: 200 };
+    }
     if (segs.length === 2 && segs[0] === 'articles') {
       return (await repo.getArticleBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
     }

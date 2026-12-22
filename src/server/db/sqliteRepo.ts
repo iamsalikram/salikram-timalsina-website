@@ -78,6 +78,7 @@ import type {
 import { extractDocumentMeta, normalizeDocumentRecord, serializeDocumentMeta } from '../../shared/documentMeta';
 import { getServerConfig } from '../config';
 import { ensurePhase3SqliteSchema } from './communicationRepo';
+import { ensureV2SqliteSchema } from './v2Repo';
 import type { AnalyticsTrackInput, CmsRepository } from './repository';
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
@@ -97,6 +98,7 @@ export class SqliteCmsRepository implements CmsRepository {
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.initSchemaAndSeed();
     ensurePhase3SqliteSchema(this.db);
+    ensureV2SqliteSchema(this.db);
   }
 
   getRawDb(): DatabaseSync {

@@ -32,6 +32,8 @@ import {
   runContentPublishedAutomation,
 } from './communicationService';
 import { CommunicationRepository, createD1SqlDb } from './db/communicationRepo';
+import { V2Repository } from './db/v2Repo';
+import { handleAdminV2Route, handlePublicV2Route } from './v2Handlers';
 import { mergeCommunicationSettings, serializePublicSiteSettings } from '../shared/communication';
 import type { CloudflareEmailBindingLike } from './emailProviders';
 import type {
@@ -284,12 +286,21 @@ async function checkPublicRouteExists(repo: CmsRepository, pathname: string): Pr
 
   const staticRoutes = new Set([
     '/',
+    '/welcome',
     '/about',
     '/articles',
+    '/literature',
+    '/travel',
+    '/photos',
     '/videos',
     '/gallery',
+    '/resources',
     '/documents',
+    '/downloads',
+    '/social',
     '/contact',
+    '/guestbook',
+    '/life-lately',
     '/search',
     '/privacy-policy',
     '/terms-of-service',
@@ -301,6 +312,9 @@ async function checkPublicRouteExists(repo: CmsRepository, pathname: string): Pr
   if (staticRoutes.has(clean)) return { status: 200 };
 
   const segs = clean.slice(1).split('/');
+  if (segs.length === 2 && segs[0] === 'literature') {
+    return { status: 200 };
+  }
   if (segs.length === 2 && segs[0] === 'articles') {
     return (await repo.getArticleBySlug(segs[1], false)) ? { status: 200 } : { status: 404 };
   }
@@ -572,6 +586,46 @@ export async function handleWorkerRequest(
       200,
       { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
     );
+  }
+
+  if (pathname === '/api/public/version' && request.method === 'GET') {
+    const v2Repo = new V2Repository(createD1SqlDb(env.DB));
+    const summary = await v2Repo.getActiveVersionSummary();
+    return jsonRes(
+      {
+        activeVersion: summary.activeVersion,
+        v2Status: summary.v2Status,
+        v2ScheduledAt: summary.v2ScheduledAt,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  }
+
+  if (pathname === '/api/public/v2/bundle' || pathname === '/api/public/weather' || pathname.startsWith('/api/public/literature') || pathname === '/api/public/travel' || pathname === '/api/public/social-wall' || pathname === '/api/public/life-lately' || pathname === '/api/public/guestbook') {
+    if (isMaint && settings.maintenance?.scope !== 'partial') {
+      return jsonRes({ error: 'Website is temporarily unavailable due to scheduled maintenance.', maintenanceActive: true }, 503, maintHeaders);
+    }
+    const v2Repo = new V2Repository(createD1SqlDb(env.DB));
+    const v2PubRes = await handlePublicV2Route({
+      pathname,
+      method: request.method,
+      searchParams: url.searchParams,
+      v2Repo,
+      readJson: async <T>() => (await request.json().catch(() => ({}))) as T,
+      verifyTurnstile: async (token?: string) =>
+        verifyTurnstileToken({
+          siteKey: env.TURNSTILE_SITE_KEY,
+          secretKey: env.TURNSTILE_SECRET_KEY,
+          token: token || '',
+          remoteIp: request.headers.get('cf-connecting-ip') || 'unknown',
+          expectedAction: 'guestbook',
+          allowUnconfiguredDevSkip: false,
+        }),
+    });
+    if (v2PubRes) {
+      return jsonRes(v2PubRes.body, v2PubRes.status, v2PubRes.headers || {});
+    }
   }
 
   if (pathname === '/api/public/bootstrap') {
@@ -1134,6 +1188,19 @@ async function handleAdminApi(
       });
     }
     return send(phase3Res.body, phase3Res.status);
+  }
+
+  // Dispatch Version 2.0 Admin endpoints (Version Manager, Literature, Travel, Social Wall, Guestbook, Life Lately, Translations)
+  const v2Repo = new V2Repository(createD1SqlDb(env.DB));
+  const v2AdminRes = await handleAdminV2Route({
+    pathname,
+    method,
+    v2Repo,
+    actorEmail: user.email,
+    readJson: async <T>() => (await request.json().catch(() => ({}))) as T,
+  });
+  if (v2AdminRes) {
+    return send(v2AdminRes.body, v2AdminRes.status);
   }
 
   if (pathname === '/api/admin/home' && method === 'GET') {

@@ -26,7 +26,15 @@ export type AdminModuleKey =
   | 'security'
   | 'activity-logs'
   | 'settings'
-  | 'profile';
+  | 'profile'
+  | 'version-manager'
+  | 'v2-welcome'
+  | 'literature'
+  | 'travel'
+  | 'social-wall'
+  | 'guestbook'
+  | 'life-lately'
+  | 'languages';
 
 export interface AdminUiPreferences {
   sidebarCollapsed: boolean;
