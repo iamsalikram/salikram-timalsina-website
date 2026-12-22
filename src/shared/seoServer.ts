@@ -9,6 +9,29 @@ import type {
   VideoRecord,
 } from './types';
 
+export const OFFICIAL_SITE_NAME = 'Salikram Timalsina — Digital Space';
+
+const LEGACY_DEFAULT_TITLES = new Set([
+  'salikram timalsina | official website',
+  'salikram timalsina — official website',
+  'salikram timalsina - official website',
+  'salikram timalsina',
+  'official website',
+]);
+
+/**
+ * Safely upgrades exact legacy default titles to the official Digital Space name
+ * without overwriting custom administrator-entered titles.
+ */
+export function normalizeLegacyTitle(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return OFFICIAL_SITE_NAME;
+  if (LEGACY_DEFAULT_TITLES.has(trimmed.toLowerCase())) {
+    return OFFICIAL_SITE_NAME;
+  }
+  return trimmed;
+}
+
 export interface RouteSeoInput {
   pathname: string;
   settings: SiteSettings;
@@ -117,8 +140,8 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
   const cleanPath = (input.pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
   const domain = (settings.domain || 'salikramtimalsina.com.np').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const baseUrl = `https://${domain}`;
-  const siteName = settings.siteName || 'Salikram Timalsina — Digital Space';
-  const titleSuffix = settings.seoConfig?.defaultTitleSuffix?.trim() || siteName;
+  const siteName = normalizeLegacyTitle(settings.siteName);
+  const titleSuffix = normalizeLegacyTitle(settings.seoConfig?.defaultTitleSuffix?.trim() || siteName);
   const defaultDesc =
     settings.seoConfig?.defaultDescription?.trim() ||
     settings.bio ||
@@ -156,7 +179,7 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
   ];
 
   if (cleanPath === '/') {
-    title = homeLayout?.seo?.title?.trim() || title;
+    title = homeLayout?.seo?.title?.trim() ? normalizeLegacyTitle(homeLayout.seo.title) : OFFICIAL_SITE_NAME;
     description = homeLayout?.seo?.description?.trim() || defaultDesc;
     if (!noindex && homeLayout?.seo?.robots) {
       robots = homeLayout.seo.robots;

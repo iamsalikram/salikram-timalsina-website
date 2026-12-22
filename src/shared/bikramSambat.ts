@@ -244,7 +244,9 @@ export function buildBsMonthGrid(
 export function inferCityFromTimezone(timeZone: string): string {
   if (!timeZone) return 'Local Time';
   const last = timeZone.split('/').pop() || timeZone;
-  return last.replace(/_/g, ' ');
+  const formatted = last.replace(/_/g, ' ');
+  if (formatted.toLowerCase() === 'katmandu') return 'Kathmandu';
+  return formatted;
 }
 
 export function formatTimeInTimezone(

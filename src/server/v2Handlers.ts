@@ -7,7 +7,6 @@ import type {
   SocialPostRecord,
   TravelDestinationRecord,
   V2SiteConfig,
-  WebsiteVersionKey,
 } from '../shared/v2Types';
 import type { V2Repository } from './db/v2Repo';
 
@@ -76,19 +75,6 @@ export async function handlePublicV2Route(params: {
   verifyTurnstile?: (token?: string) => Promise<{ ok: boolean; status?: number; error?: string }>;
 }): Promise<V2RouteResult | null> {
   const { pathname, method, searchParams, v2Repo, readJson, verifyTurnstile } = params;
-
-  if (pathname === '/api/public/version' && method === 'GET') {
-    const summary = await v2Repo.getActiveVersionSummary();
-    return {
-      status: 200,
-      headers: { 'Cache-Control': 'no-store' },
-      body: {
-        activeVersion: summary.activeVersion,
-        v2Status: summary.v2Status,
-        v2ScheduledAt: summary.v2ScheduledAt,
-      },
-    };
-  }
 
   if (pathname === '/api/public/v2/bundle' && method === 'GET') {
     const [summary, literature, travel, socialPosts, guestbook, lifeLately, translations] = await Promise.all([
@@ -214,45 +200,33 @@ export async function handleAdminV2Route(params: {
     return { status: 200, body: { ok: true, ...result } };
   }
 
-  // ===== Legacy Version Endpoints (retained safely as single-site config endpoints) =====
-  if (pathname === '/api/admin/versions' && method === 'GET') {
-    const [versions, draftConfig, revisions] = await Promise.all([
-      v2Repo.getVersions(),
+  if (pathname === '/api/admin/site/preview-bundle' && method === 'GET') {
+    const [draftConfig, literature, travel, socialPosts, guestbookRaw, lifeLately, translations] = await Promise.all([
       v2Repo.getV2DraftConfig(),
-      v2Repo.listVersionRevisions(30),
+      v2Repo.listLiterature(true),
+      v2Repo.listTravel(true),
+      v2Repo.listSocialPosts(true),
+      v2Repo.listGuestbook(false),
+      v2Repo.listLifeLately(true),
+      v2Repo.getTranslationsMap(),
     ]);
-    return { status: 200, body: { versions, draftConfig, revisions } };
-  }
-
-  if (pathname === '/api/admin/versions/draft' && method === 'PUT') {
-    const body = await readJson<{ config?: Partial<V2SiteConfig>; note?: string }>();
-    const saved = await v2Repo.saveV2DraftConfig(body.config || (body as Partial<V2SiteConfig>), actorEmail, body.note);
-    return { status: 200, body: { ok: true, draftConfig: saved } };
-  }
-
-  if (pathname === '/api/admin/versions/publish' && method === 'POST') {
-    const body = await readJson<{ versionKey?: WebsiteVersionKey; note?: string; confirm?: boolean }>();
-    const result = await v2Repo.activateVersion('v2', actorEmail, body.note || 'Published configuration live');
-    return { status: 200, body: { ok: true, ...result } };
-  }
-
-  if (pathname === '/api/admin/versions/rollback' && method === 'POST') {
-    const body = await readJson<{ targetVersion?: WebsiteVersionKey; note?: string }>();
-    const target: WebsiteVersionKey = body.targetVersion === 'v1' ? 'v1' : 'v2';
-    const result = await v2Repo.activateVersion(target, actorEmail, body.note || `Rolled back to ${target.toUpperCase()}`);
-    return { status: 200, body: { ok: true, ...result } };
-  }
-
-  if (pathname === '/api/admin/versions/schedule' && method === 'POST') {
-    const body = await readJson<{ scheduledAt?: string; note?: string }>();
-    if (!body.scheduledAt) return { status: 400, body: { error: 'scheduledAt ISO datetime is required.' } };
-    const versions = await v2Repo.scheduleV2Publish(body.scheduledAt, actorEmail, body.note);
-    return { status: 200, body: { ok: true, versions } };
-  }
-
-  if (pathname === '/api/admin/versions/cancel-schedule' && method === 'POST') {
-    const versions = await v2Repo.cancelV2Schedule(actorEmail);
-    return { status: 200, body: { ok: true, versions } };
+    const guestbook = guestbookRaw.map(({ email: _privateEmail, ...rest }) => rest);
+    return {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+      body: {
+        activeVersion: 'v2',
+        v2Status: 'draft',
+        isPreviewData: true,
+        config: draftConfig,
+        literature,
+        travel,
+        socialPosts,
+        guestbook,
+        lifeLately,
+        translations,
+      },
+    };
   }
 
   // ===== Literature CRUD =====

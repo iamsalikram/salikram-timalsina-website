@@ -6,6 +6,7 @@ import {
   Check,
   Compass,
   Eye,
+  FolderOpen,
   Globe,
   Languages,
   MessageSquare,
@@ -17,8 +18,9 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  X,
 } from 'lucide-react';
-import type { AdminModuleKey } from '../../../shared/types';
+import type { AdminModuleKey, MediaAssetRecord } from '../../../shared/types';
 import { V2_BASE_DICT } from '../../../shared/v2I18nDict';
 import { mergeV2SiteConfig } from '../../../shared/v2Defaults';
 import type {
@@ -84,6 +86,23 @@ function MediaUrlUploadField({
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaItems, setMediaItems] = useState<MediaAssetRecord[]>([]);
+  const [mediaQuery, setMediaQuery] = useState('');
+
+  const openLibrary = async () => {
+    setPickerOpen(true);
+    setMediaLoading(true);
+    try {
+      const items = await api.listMedia();
+      setMediaItems(Array.isArray(items) ? items : []);
+    } catch (err) {
+      flash('err', (err as Error).message || 'Could not load Media Library.');
+    } finally {
+      setMediaLoading(false);
+    }
+  };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -112,11 +131,28 @@ function MediaUrlUploadField({
     }
   };
 
+  const filteredMedia = mediaItems.filter((item) => {
+    const q = mediaQuery.trim().toLowerCase();
+    if (accept === 'application/pdf') {
+      if (!/pdf/i.test(item.mimeType || item.fileName || item.url)) return false;
+    } else if (accept.includes('image')) {
+      if (item.mimeType && !item.mimeType.startsWith('image/') && !/\.(png|jpe?g|webp|gif|svg|ico)(\?|$)/i.test(item.url)) {
+        return false;
+      }
+    }
+    if (!q) return true;
+    return (
+      String(item.fileName || '').toLowerCase().includes(q) ||
+      String(item.altText || '').toLowerCase().includes(q) ||
+      String(item.folder || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-1.5 text-xs">
       <span className="font-semibold text-[#0B1930] dark:text-slate-200">{label}</span>
-      <div className="flex items-center gap-2">
-        {previewImage && value && /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(value) && (
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+        {previewImage && value && /\.(png|jpe?g|webp|gif|svg|ico)(\?|$)/i.test(value) && (
           <img
             src={value}
             alt={label}
@@ -139,6 +175,14 @@ function MediaUrlUploadField({
         />
         <button
           type="button"
+          onClick={openLibrary}
+          className={`${BTN_SECONDARY} shrink-0 whitespace-nowrap`}
+        >
+          <FolderOpen className="w-3.5 h-3.5" />
+          <span>Library</span>
+        </button>
+        <button
+          type="button"
           disabled={uploading}
           onClick={() => inputRef.current?.click()}
           className={`${BTN_SECONDARY} shrink-0 whitespace-nowrap`}
@@ -147,6 +191,89 @@ function MediaUrlUploadField({
           <span>{uploading ? 'Uploading...' : 'Upload'}</span>
         </button>
       </div>
+
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Choose ${label} from Media Library`}
+        >
+          <div className="w-full max-w-2xl max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E5E7EB] dark:border-[#1C3554] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-v2-serif font-bold text-sm text-[#0B1930] dark:text-white">Select from Media Library</h3>
+                <p className="text-[11px] text-[#64748B] dark:text-slate-400">Replacing: {label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0B1930] dark:hover:text-white"
+                aria-label="Close Media Library picker"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 border-b border-[#E5E7EB] dark:border-[#1C3554]">
+              <input
+                type="search"
+                className={INPUT_CLS}
+                placeholder="Search by file name, alt text, or folder..."
+                value={mediaQuery}
+                onChange={(e) => setMediaQuery(e.target.value)}
+              />
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">
+              {mediaLoading ? (
+                <p className="text-xs text-[#64748B] py-8 text-center">Loading Media Library...</p>
+              ) : filteredMedia.length === 0 ? (
+                <p className="text-xs text-[#64748B] py-8 text-center">
+                  No matching assets found. Use Upload to add a new file.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {filteredMedia.map((item) => {
+                    const isImg =
+                      (item.mimeType && item.mimeType.startsWith('image/')) ||
+                      /\.(png|jpe?g|webp|gif|svg|ico)(\?|$)/i.test(item.url);
+                    const selected = value === item.url;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onChange(item.url);
+                          setPickerOpen(false);
+                          flash('ok', `Selected "${item.fileName}" for ${label}.`);
+                        }}
+                        className={`text-left rounded-xl border overflow-hidden transition-colors ${
+                          selected
+                            ? 'border-[#FF7000] ring-2 ring-[#FF7000]/30'
+                            : 'border-[#E5E7EB] dark:border-[#1C3554] hover:border-[#FF7000]'
+                        }`}
+                      >
+                        <div className="aspect-square bg-slate-100 dark:bg-[#081B32] flex items-center justify-center overflow-hidden">
+                          {isImg ? (
+                            <img src={item.url} alt={item.altText || item.fileName} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-[11px] font-bold text-[#64748B] uppercase">
+                              {(item.fileName.split('.').pop() || 'FILE').slice(0, 5)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-2">
+                          <p className="text-[11px] font-semibold text-[#0B1930] dark:text-white truncate">{item.fileName}</p>
+                          <p className="text-[10px] text-[#64748B] truncate">{item.folder || 'library'}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -557,9 +684,13 @@ function SiteIdentityPanel({
   };
 
   const assetFields: Array<[keyof V2SiteConfig['assets'], string]> = [
-    ['homepageHero', 'Homepage Hero Banner'],
+    ['logoLightUrl', 'Header Logo — Light Background (Optional)'],
+    ['logoDarkUrl', 'Header/Footer Logo — Dark Background (Optional)'],
+    ['faviconUrl', 'Browser Favicon (ICO / PNG / SVG)'],
+    ['signatureSvgUrl', 'Brand Signature Graphic (SVG / PNG)'],
     ['authorAvatar', 'Author Avatar'],
-    ['signatureSvgUrl', 'Brand Signature Graphic (SVG/PNG)'],
+    ['welcomeBackdrop', 'Welcome Page Background'],
+    ['homepageHero', 'Homepage Hero Banner'],
     ['valleyFooterStrip', 'Footer Mountain Strip'],
     ['literatureBanner', 'Literature Page Banner'],
     ['travelBanner', 'Travel Diaries Banner'],
@@ -644,12 +775,12 @@ function SiteIdentityPanel({
             <MediaUrlUploadField
               key={key}
               label={label}
-              value={cfg.assets[key]}
+              value={cfg.assets[key] || ''}
               onChange={(url) => setCfg({ ...cfg, assets: { ...cfg.assets, [key]: url } })}
               api={api}
               flash={flash}
-              folder="banners"
-              accept="image/*,.svg"
+              folder={key === 'logoLightUrl' || key === 'logoDarkUrl' || key === 'faviconUrl' || key === 'signatureSvgUrl' ? 'branding' : 'banners'}
+              accept={key === 'faviconUrl' ? 'image/*,.svg,.ico' : 'image/*,.svg'}
             />
           ))}
         </div>

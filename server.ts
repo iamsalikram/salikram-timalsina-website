@@ -107,7 +107,6 @@ const repo = new SqliteCmsRepository(DB_PATH);
 setInterval(() => {
   const nowIso = new Date().toISOString();
   repo.publishDueScheduledItems(nowIso).catch(() => {});
-  new V2Repository(createSqliteSqlDb(repo.getRawDb())).promoteScheduledVersionIfDue(nowIso).catch(() => {});
 }, 30_000);
 
 setInterval(() => {
@@ -259,17 +258,6 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({ error: 'Failed to check maintenance status', detail: String(err) });
     }
-  });
-
-  app.get('/api/public/version', async (_req, res) => {
-    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
-    const summary = await v2Repo.getActiveVersionSummary();
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      activeVersion: summary.activeVersion,
-      v2Status: summary.v2Status,
-      v2ScheduledAt: summary.v2ScheduledAt,
-    });
   });
 
   app.get('/api/public/bootstrap', async (req, res) => {
@@ -1042,6 +1030,9 @@ async function startServer() {
       readJson: async <T>() => (req.body || {}) as T,
     });
     if (v2Admin) {
+      if (v2Admin.headers) {
+        for (const [k, v] of Object.entries(v2Admin.headers)) res.setHeader(k, v);
+      }
       return res.status(v2Admin.status).json(v2Admin.body);
     }
     return next();

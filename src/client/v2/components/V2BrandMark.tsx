@@ -4,29 +4,40 @@ export function V2BrandLogo({
   variant = 'light',
   name = 'Salikram Timalsina',
   tagline,
+  logoUrl,
   compact = false,
   className = '',
 }: {
   variant?: 'light' | 'dark';
   name?: string;
   tagline?: string;
+  logoUrl?: string;
   compact?: boolean;
   className?: string;
 }) {
   const strokeColor = variant === 'dark' ? '#FFFFFF' : '#081B32';
   const textColor = variant === 'dark' ? 'text-white' : 'text-[#081B32] dark:text-white';
+  const safeLogo = String(logoUrl || '').trim();
 
   return (
     <span className={`inline-flex items-center gap-3 shrink-0 select-none ${className}`}>
-      <svg
-        width={compact ? 46 : 58}
-        height={compact ? 30 : 38}
-        viewBox="0 0 116 74"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className="shrink-0"
-      >
+      {safeLogo ? (
+        <img
+          src={safeLogo}
+          alt={name}
+          referrerPolicy="no-referrer"
+          className={`${compact ? 'h-8 max-w-[120px]' : 'h-10 max-w-[148px]'} w-auto object-contain shrink-0`}
+        />
+      ) : (
+        <svg
+          width={compact ? 46 : 58}
+          height={compact ? 30 : 38}
+          viewBox="0 0 116 74"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="shrink-0"
+        >
         {/* Rising sun */}
         <circle cx="72" cy="24" r="10.5" fill="#FF7000" />
         {/* Stylized Himalayan mountain peaks */}
@@ -59,7 +70,8 @@ export function V2BrandLogo({
         >
           ST
         </text>
-      </svg>
+        </svg>
+      )}
       <span className="h-7 w-[2px] bg-[#FF7000] shrink-0" aria-hidden="true" />
       <span className="flex flex-col leading-tight min-w-0">
         <span className={`font-v2-serif font-bold tracking-tight whitespace-nowrap ${compact ? 'text-base' : 'text-[19px]'} ${textColor}`}>

@@ -15,6 +15,8 @@ import {
 import { translateV2 } from '../../src/shared/v2I18nDict';
 import { createSqliteSqlDb } from '../../src/server/db/communicationRepo';
 import { ensureV2SqliteSchema, V2Repository } from '../../src/server/db/v2Repo';
+import { handleAdminV2Route, handlePublicV2Route } from '../../src/server/v2Handlers';
+import { normalizeLegacyTitle, OFFICIAL_SITE_NAME } from '../../src/shared/seoServer';
 
 test('Bikram Sambat: known landmarks and round-trip accuracy', () => {
   const landmark = gregorianToBs(2026, 12, 22);
@@ -67,6 +69,7 @@ test('Timezone & DST helpers: Kathmandu quarter-hour offset and city inference',
   const formatted = formatTimeInTimezone(sample, 'Asia/Kathmandu', { showSeconds: false, hourFormat: '24' });
   assert.equal(formatted, '09:41');
   assert.equal(inferCityFromTimezone('Asia/Kathmandu'), 'Kathmandu');
+  assert.equal(inferCityFromTimezone('Asia/Katmandu'), 'Kathmandu');
   assert.equal(inferCityFromTimezone('America/New_York'), 'New York');
 });
 
@@ -186,4 +189,83 @@ test('V2Repository: single-website draft save, publish live, revision history & 
   await repo.upsertTranslation('ne', 'nav.home', 'मुख्य पृष्ठ', 'admin@test');
   const map = await repo.getTranslationsMap();
   assert.equal(map.ne['nav.home'], 'मुख्य पृष्ठ');
+});
+
+test('Audit cleanup: legacy version endpoints removed, draft preview isolated, legacy default titles normalized', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  ensureV2SqliteSchema(sqlite);
+  const v2Repo = new V2Repository(createSqliteSqlDb(sqlite));
+
+  // 1. Removed legacy version switching endpoints return null
+  const pubVer = await handlePublicV2Route({
+    pathname: '/api/public/version',
+    method: 'GET',
+    searchParams: new URLSearchParams(),
+    v2Repo,
+    readJson: async <T>() => ({} as T),
+  });
+  assert.equal(pubVer, null, '/api/public/version must be removed');
+
+  for (const [method, p] of [
+    ['GET', '/api/admin/versions'],
+    ['PUT', '/api/admin/versions/draft'],
+    ['POST', '/api/admin/versions/publish'],
+    ['POST', '/api/admin/versions/rollback'],
+    ['POST', '/api/admin/versions/schedule'],
+    ['POST', '/api/admin/versions/cancel-schedule'],
+  ] as const) {
+    const res = await handleAdminV2Route({
+      pathname: p,
+      method,
+      v2Repo,
+      actorEmail: 'admin@test',
+      readJson: async <T>() => ({} as T),
+    });
+    assert.equal(res, null, `${method} ${p} must be removed`);
+  }
+
+  // 2. Draft preview bundle serves unpublished draft config & content while public bundle stays published-only
+  await v2Repo.publishSiteConfig({ publicContactEmail: 'live@salikramtimalsina.com.np' }, 'admin@test', 'Live');
+  await v2Repo.saveV2DraftConfig({ publicContactEmail: 'draft@salikramtimalsina.com.np' }, 'admin@test', 'Draft');
+  await v2Repo.upsertLiterature({ title: 'Draft Essay', titleNe: 'ड्राफ्ट निबन्ध', genre: 'निबन्ध', body: 'Secret draft', status: 'draft' });
+  await v2Repo.createGuestbookEntry({ name: 'Visitor', email: 'secret@example.com', message: 'Pending note' });
+
+  const pubBundleRes = await handlePublicV2Route({
+    pathname: '/api/public/v2/bundle',
+    method: 'GET',
+    searchParams: new URLSearchParams(),
+    v2Repo,
+    readJson: async <T>() => ({} as T),
+  });
+  assert.equal(pubBundleRes?.status, 200);
+  const pubBundle = pubBundleRes!.body as { config: { publicContactEmail: string }; literature: Array<{ title: string }> };
+  assert.equal(pubBundle.config.publicContactEmail, 'live@salikramtimalsina.com.np');
+  assert.equal(pubBundle.literature.some((w) => w.title === 'Draft Essay'), false);
+
+  const previewRes = await handleAdminV2Route({
+    pathname: '/api/admin/site/preview-bundle',
+    method: 'GET',
+    v2Repo,
+    actorEmail: 'admin@test',
+    readJson: async <T>() => ({} as T),
+  });
+  assert.equal(previewRes?.status, 200);
+  assert.equal(previewRes?.headers?.['Cache-Control'], 'no-store');
+  const preview = previewRes!.body as {
+    isPreviewData: boolean;
+    config: { publicContactEmail: string };
+    literature: Array<{ title: string }>;
+    guestbook: Array<{ email?: string }>;
+  };
+  assert.equal(preview.isPreviewData, true);
+  assert.equal(preview.config.publicContactEmail, 'draft@salikramtimalsina.com.np');
+  assert.equal(preview.literature.some((w) => w.title === 'Draft Essay'), true);
+  assert.equal(preview.guestbook.every((g) => g.email === undefined), true);
+
+  // 3. Safe legacy default title normalization preserves custom admin-entered titles
+  assert.equal(normalizeLegacyTitle('Salikram Timalsina | Official Website'), OFFICIAL_SITE_NAME);
+  assert.equal(normalizeLegacyTitle('Salikram Timalsina — Official Website'), OFFICIAL_SITE_NAME);
+  assert.equal(normalizeLegacyTitle('Salikram Timalsina'), OFFICIAL_SITE_NAME);
+  assert.equal(normalizeLegacyTitle(''), OFFICIAL_SITE_NAME);
+  assert.equal(normalizeLegacyTitle('My Custom Brand Title'), 'My Custom Brand Title');
 });

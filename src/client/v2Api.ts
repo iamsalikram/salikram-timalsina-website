@@ -1,3 +1,4 @@
+import type { MediaAssetRecord } from '../shared/types';
 import type {
   GuestbookEntryRecord,
   LifeLatelyItemRecord,
@@ -8,24 +9,34 @@ import type {
   TravelDestinationRecord,
   V2PublicBundle,
   V2SiteConfig,
-  WebsiteVersionKey,
-  WebsiteVersionRecord,
   WebsiteVersionRevisionRecord,
 } from '../shared/v2Types';
 
-export async function fetchPublicVersion(): Promise<{
-  activeVersion: WebsiteVersionKey;
-  v2Status: string;
-  v2ScheduledAt: string | null;
-}> {
-  const res = await fetch('/api/public/version', { cache: 'no-store' });
-  if (!res.ok) return { activeVersion: 'v1', v2Status: 'draft', v2ScheduledAt: null };
+export async function fetchV2PublicBundle(): Promise<V2PublicBundle> {
+  const res = await fetch('/api/public/v2/bundle');
+  if (!res.ok) throw new Error('Failed to load site data');
   return res.json();
 }
 
-export async function fetchV2PublicBundle(): Promise<V2PublicBundle> {
-  const res = await fetch('/api/public/v2/bundle');
-  if (!res.ok) throw new Error('Failed to load V2 data');
+export async function fetchSitePreviewBundle(opts?: {
+  previewDemo?: boolean;
+  token?: string | null;
+}): Promise<V2PublicBundle> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (opts?.previewDemo && import.meta.env.DEV) headers['x-preview-demo'] = '1';
+  if (opts?.token) headers['Authorization'] = `Bearer ${opts.token}`;
+  const res = await fetch('/api/admin/site/preview-bundle', {
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers,
+  });
+  if (!res.ok) {
+    const err = new Error(res.status === 401 || res.status === 403 ? 'Authentication required to view draft preview.' : 'Failed to load draft preview.') as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -94,36 +105,12 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
         method: 'POST',
         body: JSON.stringify({ config, note }),
       }),
+    listMedia: () => req<MediaAssetRecord[]>('/api/admin/media'),
     uploadMedia: (payload: { fileName: string; mimeType: string; base64Data: string; folder?: string; altText?: string }) =>
       req<{ id: string; url: string; fileName: string }>('/api/admin/upload', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-
-    getVersions: () =>
-      req<{ versions: WebsiteVersionRecord[]; draftConfig: V2SiteConfig; revisions: WebsiteVersionRevisionRecord[] }>('/api/admin/versions'),
-    saveV2Draft: (config: Partial<V2SiteConfig>, note?: string) =>
-      req<{ ok: boolean; draftConfig: V2SiteConfig }>('/api/admin/versions/draft', {
-        method: 'PUT',
-        body: JSON.stringify({ config, note }),
-      }),
-    publishVersion: (versionKey: WebsiteVersionKey, note?: string) =>
-      req<{ ok: boolean; activeVersion: WebsiteVersionKey; versions: WebsiteVersionRecord[] }>('/api/admin/versions/publish', {
-        method: 'POST',
-        body: JSON.stringify({ versionKey, note, confirm: true }),
-      }),
-    rollbackVersion: (targetVersion: WebsiteVersionKey, note?: string) =>
-      req<{ ok: boolean; activeVersion: WebsiteVersionKey; versions: WebsiteVersionRecord[] }>('/api/admin/versions/rollback', {
-        method: 'POST',
-        body: JSON.stringify({ targetVersion, note }),
-      }),
-    scheduleV2: (scheduledAt: string, note?: string) =>
-      req<{ ok: boolean; versions: WebsiteVersionRecord[] }>('/api/admin/versions/schedule', {
-        method: 'POST',
-        body: JSON.stringify({ scheduledAt, note }),
-      }),
-    cancelV2Schedule: () =>
-      req<{ ok: boolean; versions: WebsiteVersionRecord[] }>('/api/admin/versions/cancel-schedule', { method: 'POST', body: '{}' }),
 
     listLiterature: () => req<LiteratureWorkRecord[]>('/api/admin/literature'),
     saveLiterature: (item: Partial<LiteratureWorkRecord>) =>

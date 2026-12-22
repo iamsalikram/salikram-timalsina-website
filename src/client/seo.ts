@@ -53,7 +53,7 @@ export function applyRouteSeo(cfg: SeoHeadConfig | ResolvedSeoMeta) {
 
   upsertMeta('name', 'description', cfg.description);
   upsertMeta('name', 'robots', cfg.robots || 'index, follow');
-  upsertMeta('property', 'og:site_name', cfg.siteName || 'Salikram Timalsina');
+  upsertMeta('property', 'og:site_name', cfg.siteName || 'Salikram Timalsina — Digital Space');
   upsertMeta('property', 'og:title', cfg.title);
   upsertMeta('property', 'og:description', cfg.description);
   upsertMeta('property', 'og:type', cfg.ogType || 'website');
@@ -96,7 +96,7 @@ export function applyRouteSeo(cfg: SeoHeadConfig | ResolvedSeoMeta) {
       rssLink.type = 'application/rss+xml';
       document.head.appendChild(rssLink);
     }
-    rssLink.title = `${cfg.siteName || 'Salikram Timalsina'} RSS Feed`;
+    rssLink.title = `${cfg.siteName || 'Salikram Timalsina — Digital Space'} RSS Feed`;
     rssLink.href = cfg.rssUrl;
   }
 

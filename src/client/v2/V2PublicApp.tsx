@@ -20,7 +20,7 @@ import {
   V2_PREVIEW_TRAVEL,
 } from '../../shared/v2PreviewSeed';
 import type { V2PublicBundle } from '../../shared/v2Types';
-import { fetchV2PublicBundle } from '../v2Api';
+import { fetchSitePreviewBundle, fetchV2PublicBundle } from '../v2Api';
 import { V2Shell } from './components/V2Shell';
 import { V2WelcomePage } from './pages/V2WelcomePage';
 import { V2HomePage } from './pages/V2HomePage';
@@ -65,6 +65,7 @@ export function DigitalSpaceApp({
 }) {
   const { pathname, navigate } = useRouter();
   const [bundle, setBundle] = useState<V2PublicBundle | null>(null);
+  const [previewAuthError, setPreviewAuthError] = useState<string | null>(null);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [enteredSession, setEnteredSession] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -77,22 +78,55 @@ export function DigitalSpaceApp({
   const [transitioning, setTransitioning] = useState(false);
   const [justEntered, setJustEntered] = useState(false);
 
+  const isDevPreviewRoute = Boolean(
+    import.meta.env.DEV &&
+      (pathname === '/__preview/site' ||
+        pathname.startsWith('/__preview/site/') ||
+        pathname === '/__preview/v2' ||
+        pathname.startsWith('/__preview/v2/'))
+  );
+
   useEffect(() => {
     let active = true;
-    fetchV2PublicBundle()
+    const loader = isPreviewMode
+      ? fetchSitePreviewBundle({ previewDemo: isDevPreviewRoute })
+      : fetchV2PublicBundle();
+
+    loader
       .then((b) => {
-        if (active) setBundle(b);
+        if (!active) return;
+        setBundle(b);
+        setPreviewAuthError(null);
       })
-      .catch(() => {
-        if (active) setBundle(null);
+      .catch((err) => {
+        if (!active) return;
+        setBundle(null);
+        if (isPreviewMode) {
+          setPreviewAuthError((err as Error)?.message || 'Authentication required to view draft preview.');
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPreviewMode, isDevPreviewRoute]);
 
   const v2Config = mergeV2SiteConfig(bundle?.config);
-  const allowSeedFallback = Boolean(isPreviewMode || import.meta.env.DEV);
+
+  // Sync custom CMS favicon when uploaded in Site Identity
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const customFavicon = String(v2Config.assets.faviconUrl || '').trim();
+    if (!customFavicon) return;
+    let iconLink = document.head.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      document.head.appendChild(iconLink);
+    }
+    iconLink.href = customFavicon;
+  }, [v2Config.assets.faviconUrl]);
+
+  const allowSeedFallback = Boolean(!previewAuthError && (isPreviewMode || import.meta.env.DEV));
 
   const literature =
     bundle?.literature && bundle.literature.length > 0
@@ -213,6 +247,30 @@ export function DigitalSpaceApp({
       </div>
     </div>
   ) : null;
+
+  if (isPreviewMode && previewAuthError) {
+    return (
+      <div className="min-h-screen bg-[#081B32] text-white flex flex-col">
+        {previewBanner}
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-2xl bg-[#0D223B] border border-white/15 p-6 text-center space-y-4 shadow-xl">
+            <p className="text-xs font-bold tracking-[0.18em] text-[#FF7000] uppercase">Draft Preview Restricted</p>
+            <h1 className="font-v2-serif font-bold text-xl">Administrator Sign-In Required</h1>
+            <p className="text-xs text-slate-300 leading-relaxed">{previewAuthError}</p>
+            {onExitPreview && (
+              <button
+                type="button"
+                onClick={onExitPreview}
+                className="px-5 py-2.5 rounded-full bg-[#FF7000] hover:bg-[#DE5800] text-white text-xs font-semibold"
+              >
+                Return to Admin Console
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Full-screen Welcome Screen (standalone route OR first eligible visit to /)
   if (isWelcomeEligible && !transitioning) {

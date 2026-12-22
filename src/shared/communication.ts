@@ -327,7 +327,7 @@ export const DEFAULT_AUTO_REPLY_SETTINGS: AutoReplySettings = {
   adminNotificationsEnabled: true,
   brandHeaderEnabled: true,
   brandLogoUrl: 'https://salikramtimalsina.com.np/assets/extracted/logo_mark_white.png',
-  signatureText: 'Warm regards,\n\nSalikram Timalsina\nOfficial Website\nhttps://salikramtimalsina.com.np',
+  signatureText: 'Warm regards,\n\nSalikram Timalsina\nSalikram Timalsina — Digital Space\nhttps://salikramtimalsina.com.np',
   footerText: 'Official correspondence from salikramtimalsina.com.np.',
   includeSocialLinks: true,
 };
@@ -358,7 +358,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     {
       id: 'sig-official',
       name: 'Official Signature',
-      html: '<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Official Website · <a href="https://salikramtimalsina.com.np">salikramtimalsina.com.np</a><br/>info@salikramtimalsina.com.np</p>',
+      html: '<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Digital Space · <a href="https://salikramtimalsina.com.np">salikramtimalsina.com.np</a><br/>info@salikramtimalsina.com.np</p>',
       isDefault: true,
     },
     {
@@ -562,7 +562,7 @@ export const DEFAULT_EMAIL_TEMPLATES: EmailTemplateRecord[] = [
   <tr><td style="padding:10px 14px;font-size:13px;color:#475569;border-top:1px solid #E2E8F0;"><strong>Subject:</strong> {{subject}}</td></tr>
 </table>
 <p>You can also reach me directly at <a href="mailto:{{official_email}}" style="color:#0667FD;">{{official_email}}</a>.</p>
-<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Official Website<br/><a href="{{website_url}}" style="color:#0667FD;">{{website_url}}</a></p>`,
+<p>Warm regards,<br/><strong>Salikram Timalsina</strong><br/>Digital Space<br/><a href="{{website_url}}" style="color:#0667FD;">{{website_url}}</a></p>`,
     textBody: `Dear {{visitor_name}},
 
 Thank you for reaching out through my official website.
@@ -579,7 +579,7 @@ You can also reach me directly at {{official_email}}.
 Warm regards,
 
 Salikram Timalsina
-Official Website
+Digital Space
 {{website_url}}`,
     enabled: true,
     updatedAt: '2026-12-19T00:00:00.000Z',
@@ -869,7 +869,7 @@ export function buildBrandedEmailHtml(params: {
   const rawSiteUrl = (params.websiteUrl || 'https://salikramtimalsina.com.np').trim();
   const safeBaseUrl = /^https?:\/\//i.test(rawSiteUrl) ? rawSiteUrl : 'https://salikramtimalsina.com.np';
   const siteName = escapeHtmlForEmail(params.websiteName || 'Salikram Timalsina');
-  const taglineText = escapeHtmlForEmail(params.tagline || 'Official Website');
+  const taglineText = escapeHtmlForEmail(params.tagline || 'Digital Space');
   const siteUrl = escapeHtmlForEmail(safeBaseUrl);
   const officialEmail = escapeHtmlForEmail(params.officialEmail || OFFICIAL_EMAIL_IDENTITY.email);
   const year = escapeHtmlForEmail(params.year || String(new Date().getUTCFullYear()));
@@ -985,7 +985,7 @@ export function buildEmailBrandingOpts(
     wrapBranded: extra?.wrapBranded,
     footerText: resolvedFooter,
     showHeader: comm.autoReply.brandHeaderEnabled,
-    tagline: identity?.personalQuotation || settings.tagline || identity?.authorRoleTitle || 'Official Website',
+    tagline: identity?.personalQuotation || settings.tagline || identity?.authorRoleTitle || 'Digital Space',
     logoUrl: resolveSafeEmailUrl(logoUrl, websiteUrl),
     initials: identity?.initials,
     socialLinks: visibleSocials,

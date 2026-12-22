@@ -186,6 +186,7 @@ export function V2Shell({
             <V2BrandLogo
               variant="light"
               compact
+              logoUrl={v2Config.assets.logoLightUrl}
               name={t('brand.name')}
             />
           </Link>
@@ -325,6 +326,7 @@ export function V2Shell({
               <Link href="/" className="inline-block">
                 <V2BrandLogo
                   variant="dark"
+                  logoUrl={v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl}
                   name={t('brand.name')}
                   tagline={t('brand.tagline')}
                 />

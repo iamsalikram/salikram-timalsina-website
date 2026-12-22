@@ -98,7 +98,12 @@ export function V2WelcomePage({
           exiting ? 'ds-welcome-content-exit' : ''
         }`}
       >
-        <V2BrandLogo variant="dark" compact name={t('brand.name')} />
+        <V2BrandLogo
+          variant="dark"
+          compact
+          logoUrl={v2Config.assets.logoDarkUrl || v2Config.assets.logoLightUrl}
+          name={t('brand.name')}
+        />
         <div className="flex items-center gap-3 text-sm">
           <div className="inline-flex items-center gap-1.5" role="group" aria-label="Language switch">
             <button

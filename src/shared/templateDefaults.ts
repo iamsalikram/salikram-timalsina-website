@@ -52,7 +52,7 @@ export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): Temp
       infoLinksHeading: 'Information',
       copyrightText: settings?.footerCopyright || '© {year} Salikram Timalsina. All rights reserved.',
       autoCopyrightYear: true,
-      creditText: settings?.footerCredit || 'Official Website · Kathmandu, Nepal',
+      creditText: settings?.footerCredit || 'Salikram Timalsina — Digital Space · Kathmandu, Nepal',
       backgroundColor: '#03152D',
       darkBackgroundColor: '#020B17',
       textColor: '#E2E8F0',

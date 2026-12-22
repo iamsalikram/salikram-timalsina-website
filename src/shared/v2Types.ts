@@ -100,6 +100,9 @@ export interface V2BrandAssetsConfig {
   signatureSvgUrl: string;
   authorAvatar: string;
   valleyFooterStrip: string;
+  logoLightUrl?: string;
+  logoDarkUrl?: string;
+  faviconUrl?: string;
 }
 
 export interface V2SiteConfig {

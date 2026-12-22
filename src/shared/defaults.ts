@@ -23,7 +23,7 @@ import { getDefaultMaintenanceConfig } from './maintenance';
 export const FIXED_DEMO_NOW = '2026-12-16T10:24:00+05:45';
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  siteName: 'Salikram Timalsina',
+  siteName: 'Salikram Timalsina — Digital Space',
   tagline: 'Success is a series of small wins.',
   bio: 'A personal space to share ideas, articles, videos, photography and useful resources on topics that inspire learning, growth and a better everyday life.',
   domain: 'salikramtimalsina.com.np',
@@ -41,7 +41,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   primaryColor: '#0667FD',
   accentColor: '#38BDF8',
   footerCopyright: '© 2026 Salikram Timalsina. All rights reserved.',
-  footerCredit: 'Official Website · Kathmandu, Nepal',
+  footerCredit: 'Salikram Timalsina — Digital Space · Kathmandu, Nepal',
   footerQuickLinks: [
     { id: 'fql-home', label: 'Home', href: '/' },
     { id: 'fql-about', label: 'About', href: '/about' },
@@ -528,7 +528,7 @@ export const DEFAULT_HOME_LAYOUT: HomeLayoutDocument = {
   createdAt: '2026-12-15T10:24:00+05:45',
   blocks: DEFAULT_HOME_BLOCKS,
   seo: {
-    title: 'Salikram Timalsina | Official Website',
+    title: 'Salikram Timalsina — Digital Space',
     description:
       'A personal space to share ideas, articles, videos, photography and useful resources on topics that inspire learning, growth and a better everyday life.',
     canonical: 'https://salikramtimalsina.com.np/',

@@ -588,20 +588,6 @@ export async function handleWorkerRequest(
     );
   }
 
-  if (pathname === '/api/public/version' && request.method === 'GET') {
-    const v2Repo = new V2Repository(createD1SqlDb(env.DB));
-    const summary = await v2Repo.getActiveVersionSummary();
-    return jsonRes(
-      {
-        activeVersion: summary.activeVersion,
-        v2Status: summary.v2Status,
-        v2ScheduledAt: summary.v2ScheduledAt,
-      },
-      200,
-      { 'Cache-Control': 'no-store' }
-    );
-  }
-
   if (pathname === '/api/public/v2/bundle' || pathname === '/api/public/weather' || pathname.startsWith('/api/public/literature') || pathname === '/api/public/travel' || pathname === '/api/public/social-wall' || pathname === '/api/public/life-lately' || pathname === '/api/public/guestbook') {
     if (isMaint && settings.maintenance?.scope !== 'partial') {
       return jsonRes({ error: 'Website is temporarily unavailable due to scheduled maintenance.', maintenanceActive: true }, 503, maintHeaders);
@@ -1200,7 +1186,7 @@ async function handleAdminApi(
     readJson: async <T>() => (await request.json().catch(() => ({}))) as T,
   });
   if (v2AdminRes) {
-    return send(v2AdminRes.body, v2AdminRes.status);
+    return jsonRes(v2AdminRes.body, v2AdminRes.status, { ...noCacheHeaders, ...(v2AdminRes.headers || {}) });
   }
 
   if (pathname === '/api/admin/home' && method === 'GET') {

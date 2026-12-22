@@ -73,10 +73,18 @@ async function run() {
     await checkStatus('/articles/non-existent-article-slug-xyz', 404);
     console.log('✓ Unknown public & article routes returned HTTP 404.');
 
-    // 3. Unauthenticated admin API requests are rejected (401)
+    // 3. Unauthenticated admin API requests are rejected (401) & legacy version endpoint removed (404)
     const unauthRes = await fetch(`${BASE}/api/admin/overview`);
     assert.equal(unauthRes.status, 401, 'Admin API must return 401 without auth');
-    console.log('✓ Admin API rejects unauthenticated requests with HTTP 401.');
+    const unauthPreview = await fetch(`${BASE}/api/admin/site/preview-bundle`);
+    assert.equal(unauthPreview.status, 401, 'Draft preview API must return 401 without auth');
+    const devPreviewRes = await fetch(`${BASE}/api/admin/site/preview-bundle`, { headers: PREVIEW_HEADERS });
+    assert.equal(devPreviewRes.status, 200, 'Dev draft preview API must return 200 with dev preview auth');
+    const devPreviewJson = await devPreviewRes.json();
+    assert.equal(devPreviewJson.isPreviewData, true);
+    const removedVersion = await fetch(`${BASE}/api/public/version`);
+    assert.equal(removedVersion.status, 404, 'Legacy /api/public/version endpoint must return 404');
+    console.log('✓ Admin & draft preview APIs reject unauthenticated requests (401); legacy /api/public/version removed (404).');
 
     // 4. Document download streams actual binary bytes
     const dlRes = await fetch(`${BASE}/api/documents/life-productivity-guide/download`);

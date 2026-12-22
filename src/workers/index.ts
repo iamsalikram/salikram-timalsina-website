@@ -1,6 +1,5 @@
 import { handleInboundEmailWorker, processEmailOutboxQueue } from '../server/communicationService';
 import { CommunicationRepository, createD1SqlDb } from '../server/db/communicationRepo';
-import { V2Repository } from '../server/db/v2Repo';
 import { D1CmsAdapter } from '../server/db/d1Adapter';
 import { handleWorkerRequest, type WorkerEnv } from '../server/workerApp';
 
@@ -13,11 +12,6 @@ export default {
     const adapter = new D1CmsAdapter(env.DB);
     const nowIso = new Date().toISOString();
     await adapter.publishDueScheduledItems(nowIso);
-    try {
-      await new V2Repository(createD1SqlDb(env.DB)).promoteScheduledVersionIfDue(nowIso);
-    } catch {
-      // Safe no-op before migration 0008 is applied remotely
-    }
 
     // Phase 3: bounded email outbox processing (<= 5 items per cron cycle, respects D1 Free Plan limits)
     try {
