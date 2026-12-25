@@ -46,6 +46,14 @@ export const SITE_IDENTITY_ASSET_KEYS = [
   'articlesFallbackUrl',
   'valleyFooterStrip',
   'socialShareImageUrl',
+  'travelPanoramaUrl',
+  'travelCliffPhotoUrl',
+  'travelLakePhotoUrl',
+  'cultureGalleryPhotoUrl',
+  'mountainGalleryPhotoUrl',
+  'personalSpacePhotoUrl',
+  'aboutStepsPhotoUrl',
+  'literaturePortraitUrl',
 ] as const satisfies ReadonlyArray<keyof V2BrandAssetsConfig>;
 
 export type SiteIdentityAssetKey = (typeof SITE_IDENTITY_ASSET_KEYS)[number];
@@ -108,6 +116,14 @@ export interface ResolvedSiteIdentity {
   articlesFallbackUrl: string;
   valleyFooterStripUrl: string;
   socialShareImageUrl: string;
+  travelPanoramaUrl: string;
+  travelCliffPhotoUrl: string;
+  travelLakePhotoUrl: string;
+  cultureGalleryPhotoUrl: string;
+  mountainGalleryPhotoUrl: string;
+  personalSpacePhotoUrl: string;
+  aboutStepsPhotoUrl: string;
+  literaturePortraitUrl: string;
 }
 
 const IDENTITY_ASSET_SET = new Set<string>(SITE_IDENTITY_ASSET_KEYS);
@@ -264,6 +280,14 @@ export function resolveSiteIdentity(
   const articlesFallbackUrl = String(assets.articlesFallbackUrl || '').trim();
   const valleyFooterStripUrl = String(assets.valleyFooterStrip || defaults.assets.valleyFooterStrip || '').trim();
   const socialShareImageUrl = String(assets.socialShareImageUrl || '').trim();
+  const travelPanoramaUrl = String(assets.travelPanoramaUrl || '').trim();
+  const travelCliffPhotoUrl = String(assets.travelCliffPhotoUrl || '').trim();
+  const travelLakePhotoUrl = String(assets.travelLakePhotoUrl || '').trim();
+  const cultureGalleryPhotoUrl = String(assets.cultureGalleryPhotoUrl || '').trim();
+  const mountainGalleryPhotoUrl = String(assets.mountainGalleryPhotoUrl || '').trim();
+  const personalSpacePhotoUrl = String(assets.personalSpacePhotoUrl || '').trim();
+  const aboutStepsPhotoUrl = String(assets.aboutStepsPhotoUrl || '').trim();
+  const literaturePortraitUrl = String(assets.literaturePortraitUrl || '').trim();
 
   return {
     siteDisplayName,
@@ -308,6 +332,14 @@ export function resolveSiteIdentity(
     articlesFallbackUrl,
     valleyFooterStripUrl,
     socialShareImageUrl,
+    travelPanoramaUrl,
+    travelCliffPhotoUrl,
+    travelLakePhotoUrl,
+    cultureGalleryPhotoUrl,
+    mountainGalleryPhotoUrl,
+    personalSpacePhotoUrl,
+    aboutStepsPhotoUrl,
+    literaturePortraitUrl,
   };
 }
 

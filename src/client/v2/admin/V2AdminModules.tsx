@@ -1133,6 +1133,14 @@ function SiteIdentityPanel({
             { key: 'adminAvatar' as const, label: 'Administrator Avatar', whereUsed: 'Shown in the top-right corner of the CMS console.', dim: '256 × 256 px', ratio: '1:1', surface: 'light' as const },
             { key: 'welcomeBackdrop' as const, label: 'Default Welcome Backdrop', whereUsed: 'Fallback background photo for the opening Welcome cover.', dim: '1920 × 1080 px', ratio: '16:9', surface: 'dark' as const },
             { key: 'homepageHero' as const, label: 'Homepage Hero Background', whereUsed: 'Main wide landscape image for Homepage and Articles.', dim: '1920 × 1080 px', ratio: '16:9', surface: 'dark' as const },
+            { key: 'literaturePortraitUrl' as const, label: 'Literature Author Portrait', whereUsed: 'Displayed alongside the Quote Card on the Literature page.', dim: '900 × 1200 px', ratio: '3:4', surface: 'light' as const },
+            { key: 'travelPanoramaUrl' as const, label: 'Travel Ridge Panorama', whereUsed: 'Wide panoramic strip inside Field Frames on the Travel page.', dim: '1269 × 276 px', ratio: '21:5', surface: 'dark' as const },
+            { key: 'travelCliffPhotoUrl' as const, label: 'Travel Card — Kalinchok Ridge', whereUsed: 'Kalinchok highlight card on the Travel page.', dim: '900 × 1200 px', ratio: '4:3', surface: 'dark' as const },
+            { key: 'travelLakePhotoUrl' as const, label: 'Travel Card — Lake', whereUsed: 'Lake highlight card on the Travel page.', dim: '640 × 480 px', ratio: '4:3', surface: 'light' as const },
+            { key: 'cultureGalleryPhotoUrl' as const, label: 'Culture Gallery Highlight', whereUsed: 'Featured Bell highlight card inside the Photography gallery.', dim: '1440 × 810 px', ratio: '16:9', surface: 'dark' as const },
+            { key: 'mountainGalleryPhotoUrl' as const, label: 'Mountain Gallery Highlight', whereUsed: 'Mustang valley highlight card inside the Photography gallery.', dim: '1440 × 960 px', ratio: '3:2', surface: 'dark' as const },
+            { key: 'personalSpacePhotoUrl' as const, label: 'Personal Moments — Photo 1', whereUsed: 'Shown in the Personal Moments strip on Life Lately.', dim: '800 × 1000 px', ratio: '4:5', surface: 'light' as const },
+            { key: 'aboutStepsPhotoUrl' as const, label: 'Personal Moments — Photo 2', whereUsed: 'Shown in the Personal Moments strip on Life Lately.', dim: '900 × 1200 px', ratio: '4:5', surface: 'light' as const },
           ].map((slot) => (
             <VisualImageField
               key={slot.key}

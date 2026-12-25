@@ -160,6 +160,7 @@ test('3. Asset importer validates manifest.json and assigns all required destina
   assert.equal(stage.nextDraft.assets.loginBackgroundMobileUrl, 'https://media.example.com/login-mobile.webp');
   assert.equal(stage.nextDraft.assets.newsletterBanner, 'https://media.example.com/newsletter.webp');
   assert.equal(stage.nextDraft.assets.articlesFallbackUrl, 'https://media.example.com/article-fallback.webp');
+  assert.equal(stage.nextDraft.assets.travelLakePhotoUrl, 'https://media.example.com/lake.webp');
   assert.equal(stage.loginAppearancePatch.logoUrl, 'https://media.example.com/admin.png');
   assert.equal(stage.loginAppearancePatch.desktopBackgroundUrl, 'https://media.example.com/login-desktop.webp');
   assert.equal(stage.loginAppearancePatch.mobileBackgroundUrl, 'https://media.example.com/login-mobile.webp');
@@ -168,11 +169,10 @@ test('3. Asset importer validates manifest.json and assigns all required destina
   assert.equal(stage.nextDraft.imageFraming?.loginBackgroundDesktop?.location, 'On the way to Mustang');
   assert.match(stage.nextDraft.imageFraming?.loginBackgroundDesktop?.caption || '', /Grade 12 tour.*March 2020/);
 
-  // portrait-source and optional editorial media kept strictly unassigned (not counted in appliedSlots)
+  // portrait-source master stays strictly unassigned (not counted in appliedSlots)
   assert.ok(stage.unassignedOptional.some((u) => u.relativePath === 'brand/portrait-source.webp'));
-  assert.ok(stage.unassignedOptional.some((u) => u.relativePath === 'photos/paddle.webp'));
   assert.equal(stage.appliedSlots.some((s) => s.relativePath === 'brand/portrait-source.webp'), false);
-  assert.equal(stage.appliedSlots.some((s) => s.relativePath === 'photos/paddle.webp'), false);
+  assert.equal(stage.appliedSlots.some((s) => s.relativePath === 'photos/paddle.webp'), true);
 });
 
 test('4. Draft video staging and undo protect published videos and remove only newly staged draft videos', () => {
@@ -423,6 +423,83 @@ test('12. Supplied hashed asset matcher, isolated import/stage pipeline, Worker 
 
   // CMS UI exposes exact requested primary button label
   const importerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/admin/SalikramAssetImporter.tsx'), 'utf8');
-  assert.ok(importerSrc.includes('Import My Website Assets'));
+  assert.ok(importerSrc.includes('Apply Complete Personalisation'));
 });
+
+test('13. Complete first-draft personalisation populates all 4 albums (33 photos), 4 films, Kalinchok & Mustang separation, and persists subsequent CMS edits', async () => {
+  const { ensureInitialPersonalisedPreviewOnce } = await import('../../src/server/devSuppliedAssets');
+  const { FIRST_DRAFT_PERSONALISATION_VERSION } = await import('../../src/shared/salikramPersonalisation');
+  const { V2_BASE_DICT } = await import('../../src/shared/v2I18nDict');
+
+  // Nepali name spelling and removal of ST monogram on learning resources & brand mark
+  assert.equal(V2_BASE_DICT.ne['brand.name'], 'सालिकराम तिमल्सिना');
+  const resourcesSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/v2/pages/V2LearningResourcesPage.tsx'), 'utf8');
+  assert.equal(resourcesSrc.includes('>ST<'), false);
+  const maintSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/components/MaintenanceView.tsx'), 'utf8');
+  assert.ok(maintSrc.includes('logoUrl={settings.templateDesign?.identity?.logoUrl}'));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'salikram-first-draft-'));
+  const tmpDb = path.join(tmpDir, 'preview.db');
+  const tmpUploads = path.join(tmpDir, 'uploads');
+  try {
+    const repo = new SqliteCmsRepository(tmpDb);
+    const firstRun = await ensureInitialPersonalisedPreviewOnce({
+      repo,
+      uploadsDir: tmpUploads,
+      dbFilePath: tmpDb,
+    });
+    assert.equal(firstRun.ok, true);
+    assert.equal(firstRun.skipped, false);
+
+    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
+    const bundle = await v2Repo.getSiteConfigBundle();
+    assert.equal(bundle.liveConfig.personalisationVersion, FIRST_DRAFT_PERSONALISATION_VERSION);
+    assert.equal(bundle.liveConfig.welcome.showMainPortrait, true);
+    assert.ok(bundle.liveConfig.assets.travelPanoramaUrl);
+    assert.ok(bundle.liveConfig.assets.travelCliffPhotoUrl);
+    assert.ok(bundle.liveConfig.assets.travelLakePhotoUrl);
+    assert.ok(bundle.liveConfig.assets.cultureGalleryPhotoUrl);
+    assert.ok(bundle.liveConfig.assets.mountainGalleryPhotoUrl);
+    assert.ok(bundle.liveConfig.assets.personalSpacePhotoUrl);
+    assert.ok(bundle.liveConfig.assets.aboutStepsPhotoUrl);
+    assert.ok(bundle.liveConfig.assets.literaturePortraitUrl);
+    assert.equal(bundle.liveConfig.about.profileImage !== '', true);
+
+    const albums = await repo.listGalleryAlbums(true);
+    const photos = await repo.listGalleryPhotos();
+    const videos = await repo.listVideos(true);
+    const travel = await v2Repo.listTravel(true);
+    const lifeLately = await v2Repo.listLifeLately(true);
+    const articles = await repo.listArticles();
+    const literature = await v2Repo.listLiterature(true);
+
+    assert.equal(albums.length, 4);
+    assert.equal(photos.length, 33);
+    assert.equal(videos.length, 4);
+    assert.equal(travel.length, 2);
+    assert.ok(travel.some((t) => t.name === 'Kalinchok' && /17.*18 January 2026/.test(t.summary)));
+    assert.ok(travel.some((t) => /Mustang/.test(t.name) && /March 2020/.test(t.summary)));
+    assert.equal(lifeLately.length, 4);
+    assert.equal(lifeLately.some((l) => l.itemType === 'reading' || l.itemType === 'listening'), false);
+    assert.ok(articles.length >= 1);
+    assert.ok(literature.length >= 1);
+
+    // Simulate owner editing Site Identity tagline in CMS and restarting server -> must NOT overwrite
+    const customTagline = 'My custom CMS tagline edited after draft';
+    await v2Repo.publishSiteConfig({ ...bundle.liveConfig, tagline: customTagline }, 'iamsalikram2057@gmail.com', 'Owner edit');
+    const secondRun = await ensureInitialPersonalisedPreviewOnce({
+      repo,
+      uploadsDir: tmpUploads,
+      dbFilePath: tmpDb,
+    });
+    assert.equal(secondRun.skipped, true);
+    const afterRestart = await v2Repo.getSiteConfigBundle();
+    assert.equal(afterRestart.liveConfig.tagline, customTagline);
+
+    repo.getRawDb().close();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 

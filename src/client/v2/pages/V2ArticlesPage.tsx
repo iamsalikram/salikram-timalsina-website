@@ -55,10 +55,10 @@ export function V2ArticlesPage({
 
   return (
     <div>
-      {/* Featured Article Hero */}
-      {featured && (
+      {/* Featured Article Hero or Configured Articles Fallback Banner */}
+      {featured ? (
         <V2HeroBanner
-          image={featured.coverImage || v2Config.assets.homepageHero}
+          image={featured.coverImage || v2Config.assets.articlesFallbackUrl || v2Config.assets.homepageHero}
           eyebrow={t('articles.featured')}
           title={featured.title}
           subtitle={featured.excerpt}
@@ -66,6 +66,15 @@ export function V2ArticlesPage({
           ctaHref={`/articles/${featured.slug}`}
           lightScrim
           heightClass="min-h-[300px] sm:min-h-[360px]"
+        />
+      ) : (
+        <V2HeroBanner
+          image={v2Config.assets.articlesFallbackUrl || v2Config.assets.homepageHero}
+          eyebrow={t('nav.articles')}
+          title={t('articles.latest')}
+          subtitle="Essays, field notes and educational reflections from Nepal."
+          lightScrim
+          heightClass="min-h-[260px] sm:min-h-[320px]"
         />
       )}
 

@@ -148,6 +148,14 @@ export interface V2BrandAssetsConfig {
   loginBackgroundDesktopUrl?: string;
   loginBackgroundMobileUrl?: string;
   socialShareImageUrl?: string;
+  travelPanoramaUrl?: string;
+  travelCliffPhotoUrl?: string;
+  travelLakePhotoUrl?: string;
+  cultureGalleryPhotoUrl?: string;
+  mountainGalleryPhotoUrl?: string;
+  personalSpacePhotoUrl?: string;
+  aboutStepsPhotoUrl?: string;
+  literaturePortraitUrl?: string;
 }
 
 export interface V2ImageFraming {
@@ -165,6 +173,7 @@ export interface V2ImageFraming {
 }
 
 export interface V2SiteConfig {
+  personalisationVersion?: string;
   welcome: V2WelcomeConfig;
   clockWeather: V2ClockWeatherConfig;
   worldClocks: V2WorldClockItem[];

@@ -328,6 +328,57 @@ export function V2TravelPage({
             </div>
           </section>
         )}
+
+        {(v2Config.assets.travelPanoramaUrl || v2Config.assets.travelCliffPhotoUrl || v2Config.assets.travelLakePhotoUrl) && (
+          <section className="space-y-6 border-t border-[#E5E7EB] dark:border-[#1C3554] pt-12">
+            <V2SectionHeading title={locale === 'ne' ? 'यात्राका विशेष झलकहरू' : 'Field Frames'} />
+            {v2Config.assets.travelPanoramaUrl && (
+              <div className="rounded-2xl overflow-hidden bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] shadow-sm">
+                <V2ResilientImg
+                  src={v2Config.assets.travelPanoramaUrl}
+                  alt={v2Config.imageFraming?.travelPanoramaUrl?.altText || 'Warm light sweeping over a rocky ridge'}
+                  className="w-full h-36 sm:h-48 object-cover"
+                />
+              </div>
+            )}
+            {(v2Config.assets.travelCliffPhotoUrl || v2Config.assets.travelLakePhotoUrl) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {v2Config.assets.travelCliffPhotoUrl && (
+                  <Link href="/gallery/kalinchok-january-2026" className="group rounded-2xl overflow-hidden border border-[#E5E7EB] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] flex flex-col">
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#0D223B]">
+                      <V2ResilientImg
+                        src={v2Config.assets.travelCliffPhotoUrl}
+                        alt={v2Config.imageFraming?.travelCliffPhotoUrl?.altText || 'Late light on a rocky slope'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <div className="p-4">
+                      <p className="text-xs font-semibold text-[#FF7000] uppercase tracking-wider">Kalinchok</p>
+                      <p className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white mt-0.5">
+                        School visit to Kalinchok, 17–18 January 2026
+                      </p>
+                    </div>
+                  </Link>
+                )}
+                {v2Config.assets.travelLakePhotoUrl && (
+                  <Link href="/gallery" className="group rounded-2xl overflow-hidden border border-[#E5E7EB] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] flex flex-col">
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#0D223B]">
+                      <V2ResilientImg
+                        src={v2Config.assets.travelLakePhotoUrl}
+                        alt={v2Config.imageFraming?.travelLakePhotoUrl?.altText || 'Paddling on a lake'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <div className="p-4">
+                      <p className="text-xs font-semibold text-[#FF7000] uppercase tracking-wider">Travel Highlight</p>
+                      <p className="font-v2-serif font-bold text-base text-[#0B1930] dark:text-white mt-0.5">Lake</p>
+                    </div>
+                  </Link>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

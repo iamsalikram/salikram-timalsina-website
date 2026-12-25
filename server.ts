@@ -57,10 +57,16 @@ import {
   validateMediaFileSignature,
   type StagedAssetAssignment,
 } from './src/shared/salikramManifest';
+import {
+  buildPersonalisedAlbumsAndPhotos,
+  buildPersonalisedLifeLately,
+  buildPersonalisedStarterContent,
+  buildPersonalisedTravel,
+} from './src/shared/salikramPersonalisation';
 import type { V2SiteConfig } from './src/shared/v2Types';
 import { getServerConfig } from './src/server/config';
 import { cleanupUntouchedDemoRecords, SqliteCmsRepository } from './src/server/db/sqliteRepo';
-import { importAndStageSuppliedAssets, scanSuppliedAssetsPack } from './src/server/devSuppliedAssets';
+import { ensureInitialPersonalisedPreviewOnce, importAndStageSuppliedAssets, scanSuppliedAssetsPack } from './src/server/devSuppliedAssets';
 import {
   approveScheduledSampleContent,
   cancelHomeTemplateImportStep,
@@ -275,6 +281,17 @@ async function startServer() {
   const uploadsDir = path.resolve(process.cwd(), 'data/preview-uploads');
   if (!IS_PROD) {
     fs.mkdirSync(uploadsDir, { recursive: true });
+    if (ALLOW_PREVIEW_ADMIN && process.env.DISABLE_AUTO_PERSONALISATION !== '1') {
+      try {
+        await ensureInitialPersonalisedPreviewOnce({
+          repo,
+          uploadsDir,
+          dbFilePath: DB_PATH,
+        });
+      } catch (err) {
+        console.warn('[Salikram Preview] Initial auto-personalisation skipped:', (err as Error).message);
+      }
+    }
     app.use('/uploads', express.static(uploadsDir));
   } else {
     app.use('/uploads', (_req, res) => {
@@ -1828,6 +1845,68 @@ async function startServer() {
       createdVideoIds.push(newVideo.id);
     }
 
+    const createdAlbumIds: string[] = [];
+    const createdTravelIds: string[] = [];
+    const createdLifeLatelyIds: string[] = [];
+    const createdArticleIds: string[] = [];
+    const createdLiteratureIds: string[] = [];
+
+    const hasPhotoAssignments = assignments.some((a) =>
+      (normalizeSalikramRelativePath(a.relativePath) || a.relativePath).startsWith('photos/')
+    );
+    if (hasPhotoAssignments) {
+      const urlByRelative = new Map(
+        assignments.map((a) => [(normalizeSalikramRelativePath(a.relativePath) || a.relativePath).toLowerCase(), a.mediaUrl])
+      );
+      const nowIso = new Date().toISOString();
+
+      const { albums: builtAlbums, photos: builtPhotos } = buildPersonalisedAlbumsAndPhotos(urlByRelative, {
+        status: 'draft',
+        nowIso,
+      });
+      const existingAlbums = await repo.listGalleryAlbums(true);
+      for (const al of builtAlbums) {
+        const existingAl = existingAlbums.find((x) => x.id === al.id || x.slug === al.slug);
+        if (existingAl) continue;
+        await repo.upsertGalleryAlbum(al);
+        createdAlbumIds.push(al.id);
+        for (const ph of builtPhotos.filter((p) => p.albumId === al.id)) {
+          await repo.upsertGalleryPhoto(ph);
+        }
+      }
+
+      const existingTravel = await v2Repo.listTravel(true);
+      for (const trv of buildPersonalisedTravel(urlByRelative, { status: 'draft', nowIso })) {
+        if (existingTravel.some((x) => x.id === trv.id || x.slug === trv.slug)) continue;
+        await v2Repo.upsertTravel(trv);
+        createdTravelIds.push(trv.id);
+      }
+
+      const existingLife = await v2Repo.listLifeLately(true);
+      for (const ll of buildPersonalisedLifeLately(urlByRelative, { status: 'draft', nowIso })) {
+        if (existingLife.some((x) => x.id === ll.id)) continue;
+        await v2Repo.upsertLifeLately(ll);
+        createdLifeLatelyIds.push(ll.id);
+      }
+
+      const { articles: starterArticles, literature: starterLit } = buildPersonalisedStarterContent(urlByRelative, {
+        status: 'draft',
+        nowIso,
+      });
+      const existingArticles = await repo.listArticles();
+      for (const art of starterArticles) {
+        if (existingArticles.some((x) => x.id === art.id || x.slug === art.slug)) continue;
+        await repo.upsertArticle(art);
+        createdArticleIds.push(art.id);
+      }
+      const existingLit = await v2Repo.listLiterature(true);
+      for (const lit of starterLit) {
+        if (existingLit.some((x) => x.id === lit.id || x.slug === lit.slug)) continue;
+        await v2Repo.upsertLiterature(lit);
+        createdLiteratureIds.push(lit.id);
+      }
+    }
+
     let previousLoginAppearance: Record<string, unknown> | null = null;
     if (body.applyLoginAppearance === true && Object.keys(staged.loginAppearancePatch).length > 0) {
       const authRepo = new AdminAuthRepository(createSqliteSqlDb(repo.getRawDb()));
@@ -1843,6 +1922,11 @@ async function startServer() {
       unassignedOptional: staged.unassignedOptional,
       filmDrafts: staged.filmDrafts,
       createdVideoIds,
+      createdAlbumIds,
+      createdTravelIds,
+      createdLifeLatelyIds,
+      createdArticleIds,
+      createdLiteratureIds,
       previousVideoSnapshots,
       skippedVideos,
       previousSnapshot: staged.previousSnapshot,
@@ -1857,6 +1941,11 @@ async function startServer() {
     const body = (req.body || {}) as {
       previousSnapshot?: V2SiteConfig;
       createdVideoIds?: string[];
+      createdAlbumIds?: string[];
+      createdTravelIds?: string[];
+      createdLifeLatelyIds?: string[];
+      createdArticleIds?: string[];
+      createdLiteratureIds?: string[];
       previousVideoSnapshots?: Array<Record<string, unknown>>;
       previousLoginAppearance?: Record<string, unknown> | null;
     };
@@ -1892,6 +1981,41 @@ async function startServer() {
           await repo.upsertVideo(snap as unknown as typeof existingVideos[number]);
           restoredVideoIds.push(vidId);
         }
+      }
+    }
+    if (Array.isArray(body.createdAlbumIds) && body.createdAlbumIds.length > 0) {
+      const existingAlbums = await repo.listGalleryAlbums(true);
+      for (const alId of body.createdAlbumIds) {
+        const found = existingAlbums.find((x) => x.id === alId);
+        if (found && found.status === 'draft') await repo.deleteGalleryAlbum(alId);
+      }
+    }
+    if (Array.isArray(body.createdTravelIds) && body.createdTravelIds.length > 0) {
+      const existingTravel = await v2Repo.listTravel(true);
+      for (const trId of body.createdTravelIds) {
+        const found = existingTravel.find((x) => x.id === trId);
+        if (found && found.status === 'draft') await v2Repo.deleteTravel(trId);
+      }
+    }
+    if (Array.isArray(body.createdLifeLatelyIds) && body.createdLifeLatelyIds.length > 0) {
+      const existingLife = await v2Repo.listLifeLately(true);
+      for (const llId of body.createdLifeLatelyIds) {
+        const found = existingLife.find((x) => x.id === llId);
+        if (found && found.status === 'draft') await v2Repo.deleteLifeLately(llId);
+      }
+    }
+    if (Array.isArray(body.createdArticleIds) && body.createdArticleIds.length > 0) {
+      const existingArticles = await repo.listArticles();
+      for (const artId of body.createdArticleIds) {
+        const found = existingArticles.find((x) => x.id === artId);
+        if (found && found.status === 'draft') await repo.deleteArticle(artId);
+      }
+    }
+    if (Array.isArray(body.createdLiteratureIds) && body.createdLiteratureIds.length > 0) {
+      const existingLit = await v2Repo.listLiterature(true);
+      for (const litId of body.createdLiteratureIds) {
+        const found = existingLit.find((x) => x.id === litId);
+        if (found && found.status === 'draft') await v2Repo.deleteLiterature(litId);
       }
     }
     let restoredLoginAppearance = false;

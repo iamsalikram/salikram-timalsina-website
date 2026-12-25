@@ -482,6 +482,33 @@ export function V2LifeLatelyPage({
                 </ul>
               )}
             </div>
+            {(v2Config.assets.personalSpacePhotoUrl || v2Config.assets.aboutStepsPhotoUrl) && (
+              <div className="rounded-2xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] p-5 space-y-3">
+                <h3 className="font-v2-serif font-bold text-lg text-[#0B1930] dark:text-white">
+                  {locale === 'ne' ? 'व्यक्तिगत पलहरू' : 'Personal Moments'}
+                </h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {v2Config.assets.personalSpacePhotoUrl && (
+                    <Link href="/gallery/portraits-and-everyday-moments" className="group block rounded-xl overflow-hidden bg-[#0D223B] aspect-[4/5]">
+                      <V2ResilientImg
+                        src={v2Config.assets.personalSpacePhotoUrl}
+                        alt={v2Config.imageFraming?.personalSpacePhotoUrl?.altText || 'A puppy held against the blue sky'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </Link>
+                  )}
+                  {v2Config.assets.aboutStepsPhotoUrl && (
+                    <Link href="/gallery/hills-temples-quiet-moments" className="group block rounded-xl overflow-hidden bg-[#0D223B] aspect-[4/5]">
+                      <V2ResilientImg
+                        src={v2Config.assets.aboutStepsPhotoUrl}
+                        alt={v2Config.imageFraming?.aboutStepsPhotoUrl?.altText || 'Steps up a grassy slope beneath scattered clouds'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>

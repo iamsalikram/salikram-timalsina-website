@@ -142,6 +142,41 @@ export function V2PhotographyPage({
           </div>
         )}
 
+        {(v2Config.assets.cultureGalleryPhotoUrl || v2Config.assets.mountainGalleryPhotoUrl) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-white/10 sm:border-[#E5E7EB] sm:dark:border-[#1C3554]">
+            {v2Config.assets.cultureGalleryPhotoUrl && (
+              <Link href="/gallery/kalinchok-january-2026" className="group rounded-2xl overflow-hidden bg-[#0D223B] sm:bg-white sm:dark:bg-[#0D223B] border border-white/10 sm:border-[#E5E7EB] sm:dark:border-[#1C3554]">
+                <div className="aspect-[16/10] w-full overflow-hidden">
+                  <V2ResilientImg
+                    src={v2Config.assets.cultureGalleryPhotoUrl}
+                    alt={v2Config.imageFraming?.cultureGalleryPhotoUrl?.altText || 'A bell suspended against distant hills'}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="p-4">
+                  <p className="text-xs font-semibold text-[#FF7000] uppercase tracking-wider">Culture Highlight · Kalinchok</p>
+                  <p className="font-v2-serif font-semibold text-base mt-0.5">School visit to Kalinchok, 17–18 January 2026</p>
+                </div>
+              </Link>
+            )}
+            {v2Config.assets.mountainGalleryPhotoUrl && (
+              <Link href="/gallery/on-the-way-to-mustang-2020" className="group rounded-2xl overflow-hidden bg-[#0D223B] sm:bg-white sm:dark:bg-[#0D223B] border border-white/10 sm:border-[#E5E7EB] sm:dark:border-[#1C3554]">
+                <div className="aspect-[16/10] w-full overflow-hidden">
+                  <V2ResilientImg
+                    src={v2Config.assets.mountainGalleryPhotoUrl}
+                    alt={v2Config.imageFraming?.mountainGalleryPhotoUrl?.altText || 'Snow and clouds above a wooded valley'}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="p-4">
+                  <p className="text-xs font-semibold text-[#FF7000] uppercase tracking-wider">Mountain Highlight · On the way to Mustang</p>
+                  <p className="font-v2-serif font-semibold text-base mt-0.5">Grade 12 tour, on the way to Mustang, March 2020</p>
+                </div>
+              </Link>
+            )}
+          </div>
+        )}
+
         {/* Photo Albums Strip */}
         {data.albums.length > 0 && (
           <div className="space-y-6 pt-8 border-t border-white/10 sm:border-[#E5E7EB] sm:dark:border-[#1C3554]">

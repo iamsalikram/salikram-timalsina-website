@@ -17,6 +17,14 @@ import {
   validateMediaFileSignature,
   type StagedAssetAssignment,
 } from '../shared/salikramManifest';
+import {
+  FIRST_DRAFT_PERSONALISATION_VERSION,
+  buildPersonalisedAlbumsAndPhotos,
+  buildPersonalisedLifeLately,
+  buildPersonalisedStarterContent,
+  buildPersonalisedTravel,
+  buildPersonalisedVideos,
+} from '../shared/salikramPersonalisation';
 import { AdminAuthRepository } from './db/adminAuthRepo';
 import { createSqliteSqlDb } from './db/communicationRepo';
 import type { SqliteCmsRepository } from './db/sqliteRepo';
@@ -342,9 +350,11 @@ export async function importAndStageSuppliedAssets(params: {
   const sqlDb = createSqliteSqlDb(params.repo.getRawDb());
   const v2Repo = new V2Repository(sqlDb);
   const currentDraft = await v2Repo.getV2DraftConfig();
+  const isLivePreview = Boolean(params.applyToLiveDevPreview);
+  const targetStatus: 'published' | 'draft' = isLivePreview ? 'published' : 'draft';
 
   const staged = buildDraftPatchFromManifestAssignments(currentDraft, assignments, {
-    allowOverwriteExisting: params.allowOverwriteExisting !== false,
+    allowOverwriteExisting: isLivePreview || params.allowOverwriteExisting === true,
   });
 
   // Ensure About valley strip matches the supplied Kalinchok ridge path footer strip
@@ -352,8 +362,8 @@ export async function importAndStageSuppliedAssets(params: {
     staged.nextDraft.about.valleyStripImage = staged.nextDraft.assets.valleyFooterStrip;
   }
 
-  // Keep welcome portrait hidden by default so circular portrait logo is not duplicated
-  staged.nextDraft.welcome.showMainPortrait = false;
+  // Enable natural welcome portrait when explicitly overwriting or building live personalised preview
+  staged.nextDraft.welcome.showMainPortrait = Boolean(isLivePreview || params.allowOverwriteExisting === true);
   // Preserve 3-second cinematic welcome animation, device-local clock, language switch, and skip option
   staged.nextDraft.welcome.enabled = true;
   staged.nextDraft.welcome.autoEntryEnabled = true;
@@ -364,6 +374,10 @@ export async function importAndStageSuppliedAssets(params: {
   staged.nextDraft.welcome.showProgressBar = true;
   staged.nextDraft.welcome.showPauseResume = true;
   staged.nextDraft.clockWeather.mode = 'device';
+
+  if (isLivePreview) {
+    staged.nextDraft.personalisationVersion = FIRST_DRAFT_PERSONALISATION_VERSION;
+  }
 
   // Apply editable Site Identity values requested by owner
   if (params.applyIdentityPreset !== false) {
@@ -376,57 +390,130 @@ export async function importAndStageSuppliedAssets(params: {
     `Imported & staged ${staged.appliedSlots.length} supplied Salikram asset slot(s) as draft`
   );
 
-  // Stage all 4 supplied films with their posters as draft videos (never overwriting published videos)
+  const urlByRelative = new Map(assignments.map((a) => [a.relativePath.toLowerCase(), a.mediaUrl]));
+  const nowIso = new Date().toISOString();
+
+  // Stage all 4 supplied films with their posters
   const existingVideos = await params.repo.listVideos(true);
   const createdVideoIds: string[] = [];
   const previousVideoSnapshots: Array<typeof existingVideos[number]> = [];
   const skippedVideos: Array<{ slug: string; title: string; reason: string }> = [];
 
-  for (const film of staged.filmDrafts) {
-    const slug = `salikram-${film.id}`;
-    const match = existingVideos.find((v) => v.slug === slug || v.sourceUrl === film.sourceUrl);
+  for (const vid of buildPersonalisedVideos(urlByRelative, { status: targetStatus, nowIso })) {
+    const match = existingVideos.find((v) => v.slug === vid.slug || v.sourceUrl === vid.sourceUrl || v.id === vid.id);
     if (match) {
-      if (match.status === 'published') {
-        skippedVideos.push({ slug, title: match.title, reason: 'Existing published video preserved' });
+      if (match.status === 'published' && !isLivePreview) {
+        skippedVideos.push({ slug: vid.slug, title: match.title, reason: 'Existing published video preserved' });
         continue;
       }
-      const nextThumb = film.thumbnailUrl || match.thumbnailUrl;
-      if (nextThumb !== match.thumbnailUrl || film.duration !== match.duration || film.sourceUrl !== match.sourceUrl) {
+      const nextThumb = vid.thumbnailUrl || match.thumbnailUrl;
+      const needsUpdate =
+        nextThumb !== match.thumbnailUrl ||
+        vid.duration !== match.duration ||
+        vid.sourceUrl !== match.sourceUrl ||
+        (isLivePreview && match.status !== 'published');
+      if (needsUpdate) {
         previousVideoSnapshots.push(match);
         await params.repo.upsertVideo({
           ...match,
-          sourceUrl: film.sourceUrl,
+          title: isLivePreview ? vid.title : match.title,
+          sourceUrl: vid.sourceUrl,
           thumbnailUrl: nextThumb,
-          duration: film.duration,
+          duration: vid.duration,
+          status: isLivePreview ? 'published' : match.status,
+          publishedAt: isLivePreview ? match.publishedAt || nowIso.slice(0, 10) : match.publishedAt,
         });
       } else {
-        skippedVideos.push({ slug, title: match.title, reason: 'Existing draft video preserved' });
+        skippedVideos.push({ slug: vid.slug, title: match.title, reason: 'Existing draft video preserved' });
       }
       continue;
     }
 
-    const newVideo = {
-      id: `vid-sk-${film.id}`,
-      slug,
-      title: film.title,
-      description: `${film.title} (${film.orientation})`,
-      category: 'Field Films',
-      duration: film.duration,
-      thumbnailUrl: film.thumbnailUrl || '',
-      sourceType: 'mp4' as const,
-      sourceUrl: film.sourceUrl,
-      views: 0,
-      status: 'draft' as const,
-      sortOrder: film.id,
-      publishedAt: '',
-      createdAt: new Date().toISOString(),
-    };
-    await params.repo.upsertVideo(newVideo);
-    createdVideoIds.push(newVideo.id);
+    await params.repo.upsertVideo(vid);
+    createdVideoIds.push(vid.id);
+  }
+
+  // Stage all 4 curated Gallery Albums containing all 33 supplied photos
+  const { albums: builtAlbums, photos: builtPhotos } = buildPersonalisedAlbumsAndPhotos(urlByRelative, {
+    status: targetStatus,
+    nowIso,
+  });
+  const existingAlbums = await params.repo.listGalleryAlbums(true);
+  const createdAlbumIds: string[] = [];
+
+  for (const al of builtAlbums) {
+    const existingAl = existingAlbums.find((x) => x.id === al.id || x.slug === al.slug);
+    if (existingAl && existingAl.status === 'published' && !isLivePreview) {
+      continue;
+    }
+    if (!existingAl) {
+      createdAlbumIds.push(al.id);
+    }
+    await params.repo.upsertGalleryAlbum({
+      ...al,
+      createdAt: existingAl?.createdAt || al.createdAt,
+      publishedAt: isLivePreview ? existingAl?.publishedAt || al.publishedAt : existingAl?.publishedAt || '',
+    });
+    for (const ph of builtPhotos.filter((p) => p.albumId === al.id)) {
+      await params.repo.upsertGalleryPhoto(ph);
+    }
+  }
+
+  // Stage 2 separate Travel Destinations (Kalinchok 2026 & Mustang 2020)
+  const existingTravel = await v2Repo.listTravel(true);
+  const createdTravelIds: string[] = [];
+  for (const trv of buildPersonalisedTravel(urlByRelative, { status: targetStatus, nowIso })) {
+    const existingT = existingTravel.find((x) => x.id === trv.id || x.slug === trv.slug);
+    if (existingT && existingT.status === 'published' && !isLivePreview) {
+      continue;
+    }
+    if (!existingT) createdTravelIds.push(trv.id);
+    await v2Repo.upsertTravel({
+      ...trv,
+      createdAt: existingT?.createdAt || trv.createdAt,
+    });
+  }
+
+  // Stage genuine Life Lately items (quote, Kalinchok memory, Kalinchok/Mustang places — no fake reading/listening)
+  const existingLife = await v2Repo.listLifeLately(true);
+  const createdLifeLatelyIds: string[] = [];
+  for (const ll of buildPersonalisedLifeLately(urlByRelative, { status: targetStatus, nowIso })) {
+    const existingL = existingLife.find((x) => x.id === ll.id);
+    if (existingL && existingL.status === 'published' && !isLivePreview) {
+      continue;
+    }
+    if (!existingL) createdLifeLatelyIds.push(ll.id);
+    await v2Repo.upsertLifeLately({
+      ...ll,
+      createdAt: existingL?.createdAt || ll.createdAt,
+    });
+  }
+
+  // Stage concise editable starter Welcome Article & Literature reflection note (zero fabricated bio/CV facts)
+  const { articles: starterArticles, literature: starterLit } = buildPersonalisedStarterContent(urlByRelative, {
+    status: targetStatus,
+    nowIso,
+  });
+  const existingArticles = await params.repo.listArticles();
+  const createdArticleIds: string[] = [];
+  for (const art of starterArticles) {
+    const existingA = existingArticles.find((x) => x.id === art.id || x.slug === art.slug);
+    if (existingA) continue;
+    createdArticleIds.push(art.id);
+    await params.repo.upsertArticle(art);
+  }
+
+  const existingLit = await v2Repo.listLiterature(true);
+  const createdLiteratureIds: string[] = [];
+  for (const lit of starterLit) {
+    const existingL = existingLit.find((x) => x.id === lit.id || x.slug === lit.slug);
+    if (existingL) continue;
+    createdLiteratureIds.push(lit.id);
+    await v2Repo.upsertLiterature(lit);
   }
 
   let previousLoginAppearance: Record<string, unknown> | null = null;
-  if (params.applyToLiveDevPreview) {
+  if (isLivePreview) {
     // Only for the local SQLite preview file so visiting "/" directly displays the owner's actual photos & portrait.
     // Never runs against production Cloudflare D1.
     await v2Repo.publishSiteConfig(
@@ -436,6 +523,7 @@ export async function importAndStageSuppliedAssets(params: {
     );
 
     const currentSettings = await params.repo.getSiteSettings();
+    const logoUrl = staged.nextDraft.assets.primaryLogoUrl || currentSettings.templateDesign?.identity?.logoUrl || '';
     await params.repo.updateSiteSettings({
       ...currentSettings,
       siteName: PERSONAL_SITE_IDENTITY_PRESET.siteDisplayName,
@@ -443,6 +531,19 @@ export async function importAndStageSuppliedAssets(params: {
       bio: PERSONAL_SITE_IDENTITY_PRESET.introduction,
       location: PERSONAL_SITE_IDENTITY_PRESET.publicLocation,
       contactEmail: PERSONAL_SITE_IDENTITY_PRESET.publicContactEmail,
+      ...(currentSettings.templateDesign
+        ? {
+            templateDesign: {
+              ...currentSettings.templateDesign,
+              identity: {
+                ...currentSettings.templateDesign.identity,
+                personalName: PERSONAL_SITE_IDENTITY_PRESET.personalName,
+                shortIntro: PERSONAL_SITE_IDENTITY_PRESET.introduction,
+                logoUrl,
+              },
+            },
+          }
+        : {}),
     });
 
     if (Object.keys(staged.loginAppearancePatch).length > 0) {
@@ -477,6 +578,11 @@ export async function importAndStageSuppliedAssets(params: {
     unassignedOptional: staged.unassignedOptional,
     filmDrafts: staged.filmDrafts,
     createdVideoIds,
+    createdAlbumIds,
+    createdTravelIds,
+    createdLifeLatelyIds,
+    createdArticleIds,
+    createdLiteratureIds,
     previousVideoSnapshots,
     skippedVideos,
     previousSnapshot: staged.previousSnapshot,
@@ -485,4 +591,33 @@ export async function importAndStageSuppliedAssets(params: {
     missingOptional: scan.missingOptional,
     draftConfig: savedDraft,
   };
+}
+
+/**
+ * Runs the initial first-draft personalisation ONCE on development preview startup
+ * so owner changes made afterwards via CMS persist across server restarts.
+ */
+export async function ensureInitialPersonalisedPreviewOnce(params: {
+  repo: SqliteCmsRepository;
+  uploadsDir: string;
+  dbFilePath: string;
+}) {
+  const v2Repo = new V2Repository(createSqliteSqlDb(params.repo.getRawDb()));
+  const bundle = await v2Repo.getSiteConfigBundle();
+  if (bundle.liveConfig.personalisationVersion === FIRST_DRAFT_PERSONALISATION_VERSION) {
+    return { ok: true, skipped: true, reason: 'Already personalised.' };
+  }
+  const scan = await scanSuppliedAssetsPack(params.repo);
+  if (!scan.available) {
+    return { ok: false, skipped: true, reason: 'Supplied assets folder not available.' };
+  }
+  const result = await importAndStageSuppliedAssets({
+    repo: params.repo,
+    uploadsDir: params.uploadsDir,
+    dbFilePath: params.dbFilePath,
+    allowOverwriteExisting: true,
+    applyIdentityPreset: true,
+    applyToLiveDevPreview: true,
+  });
+  return { ok: true, skipped: false, result };
 }

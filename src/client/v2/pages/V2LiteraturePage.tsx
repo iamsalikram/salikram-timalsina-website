@@ -94,7 +94,7 @@ export function V2LiteraturePage({
   activeSlug?: string;
   previewBlocked?: boolean;
 }) {
-  const { t } = useV2I18n();
+  const { t, locale } = useV2I18n();
   const [genre, setGenre] = useState('सबै');
   const [fontScale, setFontScale] = useState(1);
   const [likedSlugs, setLikedSlugs] = useState<string[]>([]);
@@ -341,6 +341,23 @@ export function V2LiteraturePage({
                   <Share2 className="w-4 h-4" />
                   <span>{t('lit.shareQuote')}</span>
                 </button>
+              </div>
+            )}
+            {v2Config.assets.literaturePortraitUrl && (
+              <div className="rounded-2xl overflow-hidden border border-[#E5E7EB] dark:border-[#1C3554] bg-white dark:bg-[#0D223B] shadow-sm">
+                <div className="aspect-[4/5] w-full overflow-hidden bg-[#0D223B]">
+                  <V2ResilientImg
+                    src={v2Config.assets.literaturePortraitUrl}
+                    alt={v2Config.imageFraming?.literaturePortraitUrl?.altText || 'A seated portrait in a patterned sweater'}
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <div className="p-4 flex items-center justify-between gap-2 text-xs text-[#64748B] dark:text-slate-400">
+                  <span className="font-v2-serif font-semibold text-sm text-[#0B1930] dark:text-white">
+                    {locale === 'ne' ? 'सालिकराम तिमल्सिना' : 'Salikram Timalsina'}
+                  </span>
+                  <span>{locale === 'ne' ? 'साहित्य कुना' : 'Literary Notes'}</span>
+                </div>
               </div>
             )}
           </div>

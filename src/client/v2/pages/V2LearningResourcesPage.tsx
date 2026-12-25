@@ -16,10 +16,12 @@ import {
   FileCheck,
 } from 'lucide-react';
 import type { DocumentRecord } from '../../../shared/types';
+import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { trackPublicPageView } from '../../api';
 import { Link } from '../../router';
+import { V2BrandLogo } from '../components/V2BrandMark';
 import { V2HeroBanner, V2ResilientImg, V2SectionHeading } from '../components/V2EditorialUI';
 
 function fileBadgeMeta(type: string) {
@@ -39,6 +41,7 @@ export function V2LearningResourcesPage({
   v2Config: V2SiteConfig;
 }) {
   const { locale, t } = useV2I18n();
+  const identity = resolveSiteIdentity(v2Config, undefined, locale);
   const [gradeTab, setGradeTab] = useState<'XI' | 'XII'>('XI');
   const [subject, setSubject] = useState<string>('all');
   const [chapter, setChapter] = useState<string>('all');
@@ -282,7 +285,15 @@ export function V2LearningResourcesPage({
                     {selectedDoc?.title || 'Curriculum Notes & Guides'}
                   </p>
                 </div>
-                <span className="font-v2-serif italic font-bold text-lg text-[#0B1930] dark:text-white shrink-0">ST</span>
+                <V2BrandLogo
+                  variant="light"
+                  sizePx={28}
+                  mobileSizePx={24}
+                  showName={false}
+                  logoUrl={identity.headerLogoLightUrl}
+                  mobileLogoUrl={identity.mobileLogoUrl}
+                  name={identity.displayPersonalName}
+                />
               </div>
             </div>
 
@@ -310,7 +321,15 @@ export function V2LearningResourcesPage({
                     {selectedDoc?.chapter || selectedDoc?.title || 'इकाईगत नोट्स र अभ्यास'}
                   </p>
                 </div>
-                <span className="font-v2-serif italic font-bold text-lg text-[#0B1930] dark:text-white shrink-0">ST</span>
+                <V2BrandLogo
+                  variant="light"
+                  sizePx={28}
+                  mobileSizePx={24}
+                  showName={false}
+                  logoUrl={identity.headerLogoLightUrl}
+                  mobileLogoUrl={identity.mobileLogoUrl}
+                  name={identity.displayPersonalName}
+                />
               </div>
             </div>
           </div>

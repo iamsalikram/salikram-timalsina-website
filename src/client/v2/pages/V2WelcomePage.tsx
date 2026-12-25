@@ -185,7 +185,7 @@ export function V2WelcomePage({
           }`}
           aria-hidden="true"
         >
-          <div className="relative w-full aspect-[4/5] rounded-t-[160px] rounded-b-2xl overflow-hidden border border-white/25 shadow-2xl bg-[#0D223B]">
+          <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-[#0D223B]">
             <img
               src={identity.welcomePortraitUrl}
               alt=""

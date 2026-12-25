@@ -118,7 +118,7 @@ export const V2_BASE_DICT: Record<V2Locale, Record<string, string>> = {
     'common.switchLang': 'नेपाली',
   },
   ne: {
-    'brand.name': 'सलिकराम तिमल्सिना',
+    'brand.name': 'सालिकराम तिमल्सिना',
     'brand.tagline': 'शिक्षा, साहित्य, यात्रा र फोटोग्राफीको व्यक्तिगत डिजिटल पत्रिका।',
     'nav.home': 'गृहपृष्ठ',
     'nav.about': 'परिचय',
@@ -207,7 +207,7 @@ export const V2_BASE_DICT: Record<V2Locale, Record<string, string>> = {
     'downloads.preview': 'कागजात पूर्वावलोकन',
     'downloads.popular': 'लोकप्रिय डाउनलोडहरू',
     'social.eyebrow': 'सामाजिक सञ्जाल',
-    'social.title': 'सलिकराम तिमल्सिना अनलाइन',
+    'social.title': 'सालिकराम तिमल्सिना अनलाइन',
     'contact.eyebrow': 'सम्पर्क र अतिथि पुस्तिका',
     'contact.title': 'सम्पर्कमा रहनुहोस्',
     'contact.sendMessage': 'मलाई सन्देश पठाउनुहोस्',

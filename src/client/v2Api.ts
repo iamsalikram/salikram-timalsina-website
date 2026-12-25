@@ -153,6 +153,11 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
         unassignedOptional: Array<{ slot: string; relativePath: string; reason: string }>;
         filmDrafts: Array<{ id: number; title: string; sourceUrl: string; thumbnailUrl: string; duration: string; orientation: 'landscape' | 'vertical' }>;
         createdVideoIds: string[];
+        createdAlbumIds?: string[];
+        createdTravelIds?: string[];
+        createdLifeLatelyIds?: string[];
+        createdArticleIds?: string[];
+        createdLiteratureIds?: string[];
         previousVideoSnapshots: Array<Record<string, unknown>>;
         skippedVideos: Array<{ slug: string; title: string; reason: string }>;
         previousSnapshot: V2SiteConfig;
@@ -165,6 +170,11 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
     undoSalikramManifestStage: (payload: {
       previousSnapshot: V2SiteConfig;
       createdVideoIds?: string[];
+      createdAlbumIds?: string[];
+      createdTravelIds?: string[];
+      createdLifeLatelyIds?: string[];
+      createdArticleIds?: string[];
+      createdLiteratureIds?: string[];
       previousVideoSnapshots?: Array<Record<string, unknown>>;
       previousLoginAppearance?: Record<string, unknown> | null;
     }) =>
@@ -220,6 +230,11 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
         skippedSlots: Array<{ slot: string; relativePath: string; reason: string }>;
         unassignedOptional: Array<{ slot: string; relativePath: string; reason: string }>;
         createdVideoIds: string[];
+        createdAlbumIds?: string[];
+        createdTravelIds?: string[];
+        createdLifeLatelyIds?: string[];
+        createdArticleIds?: string[];
+        createdLiteratureIds?: string[];
         previousVideoSnapshots: Array<Record<string, unknown>>;
         previousSnapshot: V2SiteConfig;
         previousLoginAppearance: Record<string, unknown> | null;

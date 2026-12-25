@@ -115,16 +115,21 @@ export function MaintenanceView({
       </svg>
 
       <div className="relative z-10 w-full max-w-2xl space-y-6 text-center">
-        {/* ST Branding Header */}
+        {/* Branding Header */}
         <div className="flex flex-col items-center gap-2.5">
           {maint.customLogoUrl ? (
             <img
               src={maint.customLogoUrl}
               alt={settings.siteName}
-              className="h-16 w-auto max-w-[180px] object-contain rounded-lg shadow-md"
+              className="h-16 w-16 object-cover object-top rounded-full ring-1 ring-[#FF7000]/50 shadow-md"
             />
           ) : (
-            <STLogoMark variant="white" size={64} />
+            <STLogoMark
+              variant="white"
+              size={64}
+              logoUrl={settings.templateDesign?.identity?.logoUrl}
+              name={settings.siteName}
+            />
           )}
           <div className="font-display font-bold text-lg tracking-tight text-white">
             {settings.siteName}

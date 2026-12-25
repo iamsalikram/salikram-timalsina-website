@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Monitor, Smartphone, Tablet, X } from 'lucide-react';
+import { Monitor, RotateCcw, Smartphone, Tablet, X } from 'lucide-react';
 import type { PublicBootstrapData } from '../api';
 import {
   LegalPage,
@@ -15,6 +15,7 @@ import { mergeV2SiteConfig } from '../../shared/v2Defaults';
 import { resolveSiteIdentity } from '../../shared/v2Identity';
 import type { V2PublicBundle } from '../../shared/v2Types';
 import { fetchSitePreviewBundle, fetchV2PublicBundle } from '../v2Api';
+import { V2BrandLogo } from './components/V2BrandMark';
 import { V2Shell } from './components/V2Shell';
 import { V2WelcomePage } from './pages/V2WelcomePage';
 import { V2HomePage } from './pages/V2HomePage';
@@ -210,6 +211,7 @@ export function DigitalSpaceApp({
         const heading = document.querySelector<HTMLElement>('main h1');
         if (heading) {
           if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+          heading.classList.add('outline-none', 'focus:outline-none');
           heading.focus({ preventScroll: true });
         }
       });
@@ -259,6 +261,14 @@ export function DigitalSpaceApp({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => navigate('/welcome')}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-semibold"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Replay Welcome</span>
+        </button>
         {onExitPreview && (
           <button
             type="button"
@@ -390,6 +400,17 @@ export function DigitalSpaceApp({
   } else {
     content = (
       <div className="max-w-xl mx-auto px-6 py-24 text-center space-y-4">
+        <div className="flex justify-center">
+          <V2BrandLogo
+            variant="light"
+            sizePx={56}
+            mobileSizePx={48}
+            showName={false}
+            logoUrl={identity.headerLogoLightUrl}
+            mobileLogoUrl={identity.mobileLogoUrl}
+            name={identity.displayPersonalName}
+          />
+        </div>
         <p className="text-xs font-bold tracking-[0.18em] text-[#FF7000] uppercase">404</p>
         <h1 className="font-v2-serif font-bold text-3xl text-[#0B1930] dark:text-white">Page Not Found</h1>
         <p className="text-sm text-[#64748B] dark:text-slate-400">

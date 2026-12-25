@@ -153,6 +153,11 @@ export function SalikramAssetImporter({
   const [lastUndoState, setLastUndoState] = useState<{
     previousSnapshot: V2SiteConfig;
     createdVideoIds: string[];
+    createdAlbumIds?: string[];
+    createdTravelIds?: string[];
+    createdLifeLatelyIds?: string[];
+    createdArticleIds?: string[];
+    createdLiteratureIds?: string[];
     previousVideoSnapshots: Array<Record<string, unknown>>;
     previousLoginAppearance: Record<string, unknown> | null;
   } | null>(null);
@@ -436,6 +441,11 @@ export function SalikramAssetImporter({
       setLastUndoState({
         previousSnapshot: stageRes.previousSnapshot,
         createdVideoIds: stageRes.createdVideoIds || [],
+        createdAlbumIds: stageRes.createdAlbumIds || [],
+        createdTravelIds: stageRes.createdTravelIds || [],
+        createdLifeLatelyIds: stageRes.createdLifeLatelyIds || [],
+        createdArticleIds: stageRes.createdArticleIds || [],
+        createdLiteratureIds: stageRes.createdLiteratureIds || [],
         previousVideoSnapshots: stageRes.previousVideoSnapshots || [],
         previousLoginAppearance: stageRes.previousLoginAppearance || null,
       });
@@ -493,6 +503,11 @@ export function SalikramAssetImporter({
         setLastUndoState({
           previousSnapshot: res.previousSnapshot,
           createdVideoIds: res.createdVideoIds || [],
+          createdAlbumIds: res.createdAlbumIds || [],
+          createdTravelIds: res.createdTravelIds || [],
+          createdLifeLatelyIds: res.createdLifeLatelyIds || [],
+          createdArticleIds: res.createdArticleIds || [],
+          createdLiteratureIds: res.createdLiteratureIds || [],
           previousVideoSnapshots: res.previousVideoSnapshots || [],
           previousLoginAppearance: res.previousLoginAppearance || null,
         });
@@ -600,7 +615,7 @@ export function SalikramAssetImporter({
               className="h-11 px-5 rounded-xl bg-[#FF7000] hover:bg-[#E06200] text-white text-[15px] font-semibold inline-flex items-center gap-2 disabled:opacity-50 shadow-sm"
             >
               {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              {busy ? 'Importing...' : 'Import My Website Assets'}
+              {busy ? 'Importing...' : 'Apply Complete Personalisation'}
             </button>
 
             <button
@@ -719,7 +734,7 @@ export function SalikramAssetImporter({
               onChange={(e) => setAllowOverwriteExisting(e.target.checked)}
               className="w-4 h-4 accent-[#FF7000] rounded"
             />
-            Allow replacing custom (non-placeholder) draft slots with selected files
+            Replace all existing website visual assignments with my supplied assets.
           </label>
 
           {manifestReport && (
