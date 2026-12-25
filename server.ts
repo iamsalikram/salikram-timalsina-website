@@ -60,6 +60,7 @@ import {
 import type { V2SiteConfig } from './src/shared/v2Types';
 import { getServerConfig } from './src/server/config';
 import { cleanupUntouchedDemoRecords, SqliteCmsRepository } from './src/server/db/sqliteRepo';
+import { importAndStageSuppliedAssets, scanSuppliedAssetsPack } from './src/server/devSuppliedAssets';
 import {
   approveScheduledSampleContent,
   cancelHomeTemplateImportStep,
@@ -1984,6 +1985,48 @@ async function startServer() {
       });
     } catch (err) {
       return res.status(500).json({ error: 'Failed to clean preview sample data.', detail: String(err) });
+    }
+  });
+
+  // Development-only supplied hashed asset scanner & one-click draft importer (never in production/Workers)
+  app.get('/api/admin/dev/supplied-assets-status', async (req: AuthedRequest, res) => {
+    if (IS_PROD || !ALLOW_PREVIEW_ADMIN) {
+      return res.status(404).json({ error: 'Not found.' });
+    }
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only the website owner can inspect supplied assets.' });
+    }
+    try {
+      return res.json(await scanSuppliedAssetsPack(repo));
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to scan supplied assets.', detail: String(err) });
+    }
+  });
+
+  app.post('/api/admin/dev/import-supplied-assets', async (req: AuthedRequest, res) => {
+    if (IS_PROD || !ALLOW_PREVIEW_ADMIN) {
+      return res.status(404).json({ error: 'Not found.' });
+    }
+    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
+      return res.status(403).json({ error: 'Only the website owner can import supplied assets.' });
+    }
+    try {
+      const body = (req.body || {}) as {
+        allowOverwriteExisting?: boolean;
+        applyIdentityPreset?: boolean;
+      };
+      const result = await importAndStageSuppliedAssets({
+        repo,
+        uploadsDir,
+        dbFilePath: DB_PATH,
+        actorEmail: req.adminSession?.email || 'iamsalikram2057@gmail.com',
+        allowOverwriteExisting: body.allowOverwriteExisting === true,
+        applyIdentityPreset: body.applyIdentityPreset !== false,
+        applyToLiveDevPreview: false, // Strictly draft-only from CMS button; owner reviews & publishes explicitly
+      });
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: (err as Error).message || 'Failed to import supplied assets.' });
     }
   });
 

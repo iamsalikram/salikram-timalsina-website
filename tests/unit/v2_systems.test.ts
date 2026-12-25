@@ -269,3 +269,29 @@ test('Audit cleanup: legacy version endpoints removed, draft preview isolated, l
   assert.equal(normalizeLegacyTitle(''), OFFICIAL_SITE_NAME);
   assert.equal(normalizeLegacyTitle('My Custom Brand Title'), 'My Custom Brand Title');
 });
+
+test('V2Repository: revision history ordering is deterministic when timestamps are identical', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  ensureV2SqliteSchema(sqlite);
+  const repo = new V2Repository(createSqliteSqlDb(sqlite));
+
+  // Insert three revisions with the exact same created_at timestamp
+  const sharedTimestamp = '2026-12-25T12:00:00.000Z';
+  const insertStmt = sqlite.prepare(
+    `INSERT INTO website_version_revisions (id, version_key, revision_number, action, snapshot_json, actor_email, note, created_at)
+     VALUES (?, 'v2', ?, ?, '{}', 'owner@test', ?, ?)`
+  );
+  insertStmt.run('rev-a', 101, 'save_draft', 'First in same ms', sharedTimestamp);
+  insertStmt.run('rev-c', 103, 'publish', 'Third in same ms', sharedTimestamp);
+  insertStmt.run('rev-b', 102, 'save_draft', 'Second in same ms', sharedTimestamp);
+
+  const revisions = await repo.listVersionRevisions(10);
+  const tied = revisions.filter((r) => r.createdAt === sharedTimestamp);
+  assert.equal(tied.length, 3);
+  assert.deepEqual(
+    tied.map((r) => r.revisionNumber),
+    [103, 102, 101]
+  );
+  assert.equal(tied[0].action, 'publish');
+});
+

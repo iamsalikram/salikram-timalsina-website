@@ -164,7 +164,7 @@ export function resolveSiteIdentity(
   const tagline =
     String(v2Config.tagline || '').trim() ||
     String(settings?.tagline || '').trim() ||
-    String(defaults.tagline || 'Success is a series of small wins.');
+    String(defaults.tagline || 'Words I write. Places I explore. Moments I capture.');
 
   const introduction =
     String(v2Config.introduction || '').trim() ||

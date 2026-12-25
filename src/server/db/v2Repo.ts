@@ -316,7 +316,7 @@ export class V2Repository {
   async listVersionRevisions(limit = 30): Promise<WebsiteVersionRevisionRecord[]> {
     try {
       const rows = await this.db.all<Record<string, unknown>>(
-        'SELECT * FROM website_version_revisions ORDER BY created_at DESC LIMIT ?',
+        'SELECT * FROM website_version_revisions ORDER BY created_at DESC, revision_number DESC, id DESC LIMIT ?',
         [limit]
       );
       return rows.map((r) => ({

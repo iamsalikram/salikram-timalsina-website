@@ -5,10 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { SqliteCmsRepository, cleanupUntouchedDemoRecords } from '../../src/server/db/sqliteRepo';
 import {
+  PERSONAL_SITE_IDENTITY_PRESET,
   buildDraftPatchFromManifestAssignments,
+  matchSuppliedHashedFilenameToManifestPath,
   parseAndValidateManifestJson,
   resolveManifestTarget,
 } from '../../src/shared/salikramManifest';
+import { importAndStageSuppliedAssets, scanSuppliedAssetsPack } from '../../src/server/devSuppliedAssets';
+import { createSqliteSqlDb } from '../../src/server/db/communicationRepo';
+import { V2Repository } from '../../src/server/db/v2Repo';
 import { DEFAULT_V2_SITE_CONFIG } from '../../src/shared/v2Defaults';
 import { DEFAULT_ADMIN_LOGIN_APPEARANCE } from '../../src/shared/adminAuth';
 import { SEED_ARTICLES, SEED_DOCUMENTS, SEED_PHOTOS, SEED_VIDEOS } from '../../src/shared/defaults';
@@ -333,5 +338,91 @@ test('11. Imported newsletter banner, login assets, Apply/Undo action, and metad
   assert.ok(importerSrc.includes('savedFraming?.caption'));
   assert.ok(importerSrc.includes('savedFraming?.location'));
   assert.ok(importerSrc.includes('missingOptionalFiles'));
+});
+
+test('12. Supplied hashed asset matcher, isolated import/stage pipeline, Worker guard, and one-click CMS button', async () => {
+  // Matcher maps real hashed assets accurately and rejects reference screenshots & traversal attempts
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('portrait_b0832c2c.png'), 'brand/portrait.png');
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('welcome-ridges_a1700641.webp'), 'photos/welcome-ridges.webp');
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('valley-mist_c21bbea3.mp4'), 'films/valley-mist.mp4');
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('portrait-source_1234abcd.webp'), 'brand/portrait-source.webp');
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('01-Welcome_245ca659.png'), null);
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('sample_admin_dashboard_ea140310.png'), null);
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('manifest_88132570.json'), null);
+  assert.equal(matchSuppliedHashedFilenameToManifestPath('../portrait_b0832c2c.png'), null);
+
+  // Scan verifies all 51 supplied manifest binaries are detected cleanly
+  const scan = await scanSuppliedAssetsPack();
+  assert.equal(scan.available, true);
+  assert.equal(scan.manifestValid, true);
+  assert.equal(scan.totalMatched, 51);
+  assert.equal(scan.missingRequired.length, 0);
+  assert.equal(scan.photoCount, 33);
+  assert.equal(scan.filmCount, 4);
+  assert.equal(scan.posterCount, 4);
+  assert.equal(scan.masterCount, 1);
+
+  // Run import/stage against isolated temp SQLite DB + temp uploads folder (draft-only mode)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'salikram-supplied-import-'));
+  const tmpDb = path.join(tmpDir, 'preview.db');
+  const tmpUploads = path.join(tmpDir, 'uploads');
+  try {
+    const repo = new SqliteCmsRepository(tmpDb);
+    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
+    const initialLive = (await v2Repo.getSiteConfigBundle()).liveConfig;
+
+    const first = await importAndStageSuppliedAssets({
+      repo,
+      uploadsDir: tmpUploads,
+      dbFilePath: tmpDb,
+      applyIdentityPreset: true,
+      applyToLiveDevPreview: false,
+    });
+    assert.equal(first.ok, true);
+    assert.ok(first.backupPath && fs.existsSync(path.resolve(process.cwd(), first.backupPath)));
+    assert.equal(first.importedCount, 51);
+    assert.equal(first.failedCount, 0);
+    assert.equal(first.createdVideoIds.length, 4);
+    assert.ok(first.unassignedOptional.some((u) => u.relativePath === 'brand/portrait-source.webp'));
+    assert.equal(first.appliedSlots.some((s) => s.relativePath === 'brand/portrait-source.webp'), false);
+
+    // Draft-only staging must apply Site Identity preset to draft without mutating live config
+    const bundle = await v2Repo.getSiteConfigBundle();
+    assert.equal(bundle.draftConfig.siteDisplayName, PERSONAL_SITE_IDENTITY_PRESET.siteDisplayName);
+    assert.equal(bundle.draftConfig.tagline, PERSONAL_SITE_IDENTITY_PRESET.tagline);
+    assert.equal(bundle.draftConfig.publicContactEmail, 'info@salikramtimalsina.com.np');
+    assert.equal(bundle.draftConfig.welcome.autoEntrySeconds, 3);
+    assert.equal(bundle.draftConfig.welcome.showMainPortrait, false);
+    assert.equal(bundle.liveConfig.assets.primaryLogoUrl, initialLive.assets.primaryLogoUrl);
+
+    // All 4 created videos are drafts
+    const videos = await repo.listVideos(true);
+    assert.equal(videos.length, 4);
+    assert.ok(videos.every((v) => v.status === 'draft'));
+
+    // Second run must deduplicate cleanly without re-importing or duplicating videos
+    const second = await importAndStageSuppliedAssets({
+      repo,
+      uploadsDir: tmpUploads,
+      dbFilePath: tmpDb,
+      applyIdentityPreset: true,
+      applyToLiveDevPreview: false,
+    });
+    assert.equal(second.importedCount, 0);
+    assert.equal(second.alreadyExistingCount, 51);
+    assert.equal(second.createdVideoIds.length, 0);
+    repo.getRawDb().close();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Worker must never expose dev-only supplied-assets endpoints
+  const workerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/workerApp.ts'), 'utf8');
+  assert.equal(workerSrc.includes('supplied-assets-status'), false);
+  assert.equal(workerSrc.includes('import-supplied-assets'), false);
+
+  // CMS UI exposes exact requested primary button label
+  const importerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/admin/SalikramAssetImporter.tsx'), 'utf8');
+  assert.ok(importerSrc.includes('Import My Website Assets'));
 });
 

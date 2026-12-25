@@ -1097,14 +1097,14 @@ function SiteIdentityPanel({
       {tab === 'logos' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {[
-            { key: 'primaryLogoUrl' as const, label: 'Primary Logo', whereUsed: 'Main brand logo used across the website where no specific variant is set.', surface: 'checker' as const, dim: '520 × 140 px' },
+            { key: 'primaryLogoUrl' as const, label: 'Primary Logo (Circular Portrait)', whereUsed: 'Main circular portrait logo inherited across header, footer, welcome, and mobile.', surface: 'checker' as const, dim: '512 × 512 px' },
             { key: 'logoLightUrl' as const, label: 'Light Header Logo', whereUsed: 'Displayed on light backgrounds such as the main white header.', surface: 'light' as const, dim: '520 × 140 px' },
             { key: 'logoDarkUrl' as const, label: 'Dark Header Logo', whereUsed: 'Displayed on dark navy surfaces and dark mode headers.', surface: 'dark' as const, dim: '520 × 140 px' },
             { key: 'welcomeLogoUrl' as const, label: 'Welcome Page Logo', whereUsed: 'Optional custom emblem shown on the opening Welcome cover.', surface: 'dark' as const, dim: '480 × 160 px' },
             { key: 'mobileLogoUrl' as const, label: 'Mobile Logo', whereUsed: 'Compact mark displayed on narrow phone screens.', surface: 'light' as const, dim: '160 × 160 px' },
             { key: 'footerLogoUrl' as const, label: 'Footer Logo', whereUsed: 'Displayed inside the website footer.', surface: 'dark' as const, dim: '440 × 120 px' },
             { key: 'adminLogoUrl' as const, label: 'Administration Console Logo', whereUsed: 'Optional custom emblem inside the CMS sidebar.', surface: 'dark' as const, dim: '240 × 80 px' },
-            { key: 'emailLogoUrl' as const, label: 'Email Header Logo', whereUsed: 'Used in outgoing newsletters and automated reply emails.', surface: 'light' as const, dim: '360 × 90 px' },
+            { key: 'emailLogoUrl' as const, label: 'Email Header Portrait', whereUsed: 'Used as a circular 44×44 portrait in outgoing newsletters and transactional emails.', surface: 'light' as const, dim: '132 × 132 px' },
           ].map((slot) => (
             <VisualImageField
               key={slot.key}

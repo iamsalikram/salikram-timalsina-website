@@ -792,3 +792,52 @@ export function buildDraftPatchFromManifestAssignments(
     filmDrafts,
   };
 }
+
+export const PERSONAL_SITE_IDENTITY_PRESET = {
+  personalName: 'Salikram Timalsina',
+  personalNameNe: 'सालिकराम तिमल्सिना',
+  siteDisplayName: 'Salikram Timalsina — Digital Space',
+  tagline: 'Words I write. Places I explore. Moments I capture.',
+  introduction: 'Educator, writer, photographer and lifelong learner from Nepal.',
+  professionalTitle: 'Educator, Writer & Photographer',
+  publicContactEmail: 'info@salikramtimalsina.com.np',
+  publicLocation: 'Kathmandu, Nepal',
+  defaultLocale: 'en' as const,
+  enableNepaliNumerals: true,
+};
+
+/**
+ * Deterministically maps a hashed development attachment filename inside
+ * `public/assets/aistudio/` (e.g. `portrait_b0832c2c.png`,
+ * `welcome-ridges_a1700641.webp`, `valley-mist_c21bbea3.mp4`) back to its
+ * canonical manifest relative path (`brand/portrait.png`,
+ * `photos/welcome-ridges.webp`, `films/valley-mist.mp4`).
+ * Design reference screenshots and unrecognized files strictly return null.
+ */
+export function matchSuppliedHashedFilenameToManifestPath(fileName: string): string | null {
+  if (typeof fileName !== 'string') return null;
+  const trimmed = fileName.trim();
+  if (!trimmed || trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..') || trimmed.includes('\0')) {
+    return null;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('sample_') || /^\d{2}-/.test(lower) || lower.startsWith('manifest')) {
+    return null;
+  }
+
+  const m = trimmed.match(/^([a-z0-9._-]+)_[0-9a-f]{8}(\.(?:png|webp|jpg|jpeg|ico|mp4))$/i);
+  const baseName = (m ? `${m[1]}${m[2]}` : trimmed).toLowerCase();
+
+  for (const rel of getExpectedManifestPaths()) {
+    if ((rel.split('/').pop() || '').toLowerCase() === baseName) {
+      return rel.toLowerCase();
+    }
+  }
+  for (const opt of SALIKRAM_OPTIONAL_BRAND_ENTRIES) {
+    if ((opt.relativePath.split('/').pop() || '').toLowerCase() === baseName) {
+      return opt.relativePath.toLowerCase();
+    }
+  }
+  return null;
+}
+
