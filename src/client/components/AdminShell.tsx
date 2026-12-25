@@ -64,22 +64,16 @@ function GroupIcon({ name, className = 'w-5 h-5' }: { name: CmsNavGroup['iconNam
   switch (name) {
     case 'dashboard':
       return <LayoutDashboard className={className} />;
-    case 'designer':
+    case 'website':
       return <Palette className={className} />;
-    case 'publications':
+    case 'content':
       return <BookOpen className={className} />;
     case 'media':
       return <ImageIcon className={className} />;
-    case 'education':
-      return <GraduationCap className={className} />;
-    case 'personal':
-      return <User className={className} />;
-    case 'communication':
+    case 'messages':
       return <MessageSquare className={className} />;
     case 'analytics':
       return <BarChart3 className={className} />;
-    case 'monetisation':
-      return <Coins className={className} />;
     case 'settings':
       return <Settings className={className} />;
   }
@@ -122,8 +116,6 @@ export function AdminShell({
   onToggleKeepMultipleGroups,
   onToggleCollapse,
   onToggleGroup,
-  adminMode = 'simple',
-  onChangeAdminMode,
   adminLocale = 'en',
   onChangeAdminLocale,
   onOpenTour,
@@ -153,8 +145,6 @@ export function AdminShell({
   onToggleKeepMultipleGroups?: () => void;
   onToggleCollapse: () => void;
   onToggleGroup: (groupId: string) => void;
-  adminMode?: 'simple' | 'advanced';
-  onChangeAdminMode?: (mode: 'simple' | 'advanced') => void;
   adminLocale?: 'en' | 'ne';
   onChangeAdminLocale?: (locale: 'en' | 'ne') => void;
   onOpenTour?: () => void;
@@ -328,16 +318,12 @@ export function AdminShell({
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
           title={`${brandTitle} — Digital Space CMS`}
         >
-          {adminLogoUrl ? (
-            <img
-              src={adminLogoUrl}
-              alt={brandTitle}
-              referrerPolicy="no-referrer"
-              className="h-7 max-w-[36px] w-auto object-contain shrink-0"
-            />
-          ) : (
-            <STLogoMark variant="white" size={28} />
-          )}
+          <STLogoMark
+            variant="white"
+            size={32}
+            logoUrl={adminLogoUrl}
+            name={brandTitle}
+          />
           {!compact && (
             <div className="min-w-0 leading-tight">
               <div className="text-[14px] font-semibold text-white truncate">{brandTitle}</div>
@@ -359,37 +345,7 @@ export function AdminShell({
         )}
       </div>
 
-      {/* Mode Indicator in Expanded Sidebar */}
-      {!compact && onChangeAdminMode && (
-        <div className="px-3 py-2 border-b border-white/10">
-          <div className="grid grid-cols-2 rounded-lg bg-white/8 p-0.5 gap-0.5" role="group" aria-label="Administration mode">
-            <button
-              type="button"
-              onClick={() => onChangeAdminMode('simple')}
-              className={`min-h-[28px] rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                adminMode === 'simple'
-                  ? 'bg-[#FF7000] text-white'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {isNe ? 'सरल' : 'Simple'}
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeAdminMode('advanced')}
-              className={`min-h-[28px] rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
-                adminMode === 'advanced'
-                  ? 'bg-[#FF7000] text-white'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {isNe ? 'उन्नत' : 'Advanced'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 10 Collapsible Navigation Groups */}
+      {/* 7 Collapsible Navigation Groups */}
       <nav
         aria-label="Administration Console navigation"
         className="cms-sidebar-scroll flex-1 overflow-y-auto px-2 py-2.5 space-y-0.5"
@@ -397,10 +353,7 @@ export function AdminShell({
         {CMS_NAV_GROUPS.map((grp) => {
           const isGroupActive = grp.id === activeGroupId;
           const isOpen = !compact && expandedGroups.includes(grp.id);
-          const visibleItems =
-            adminMode === 'advanced'
-              ? grp.items
-              : grp.items.filter((i) => !i.advancedOnly);
+          const visibleItems = grp.items;
           const groupBadge = grp.items.reduce((sum, item) => sum + getBadgeValue(item.badgeKey), 0);
 
           if (compact) {
@@ -840,11 +793,11 @@ export function AdminShell({
               }}
               className="flex items-center gap-1.5 min-h-[34px] rounded-lg pl-1 pr-1.5 hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] cursor-pointer"
             >
-              <img
-                src={adminAvatarUrl || '/assets/extracted/admin_avatar.png'}
-                alt={userName}
-                referrerPolicy="no-referrer"
-                className="w-7 h-7 rounded-full object-cover border border-[#D0D5DD]"
+              <STLogoMark
+                variant="navy"
+                size={28}
+                logoUrl={adminAvatarUrl || adminLogoUrl}
+                name={userName}
               />
               <ChevronDown className="w-3.5 h-3.5 text-[#59636E] dark:text-slate-300 hidden sm:block" />
             </button>
@@ -953,21 +906,8 @@ export function AdminShell({
               <div className="absolute right-0 top-11 w-60 rounded-xl bg-white dark:bg-[#0A203B] border border-[#D1D9E0] dark:border-[#1B3657] shadow-lg py-1.5 z-50 text-[14px]">
                 <div className="px-3 py-2 border-b border-[#E5E9EE] dark:border-[#1B3657]">
                   <div className="font-semibold text-[#1F2328] dark:text-white truncate">{userName}</div>
-                  <div className="text-[12px] text-[#59636E] dark:text-slate-400 capitalize">{userRole} · {adminMode === 'simple' ? 'Simple Mode' : 'Advanced Mode'}</div>
+                  <div className="text-[12px] text-[#59636E] dark:text-slate-400 capitalize">{userRole}</div>
                 </div>
-                {onChangeAdminMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChangeAdminMode(adminMode === 'simple' ? 'advanced' : 'simple');
-                      setProfileOpen(false);
-                    }}
-                    className="w-full min-h-[34px] px-3 text-left hover:bg-[#F6F8FA] dark:hover:bg-[#122D4F] flex items-center gap-2 cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-4 h-4 text-[#FF7000]" />
-                    <span>Switch to {adminMode === 'simple' ? 'Advanced' : 'Simple'} Mode</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => { onSelectModule('account'); setProfileOpen(false); }}

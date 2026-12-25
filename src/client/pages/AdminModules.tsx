@@ -50,6 +50,8 @@ import {
 } from 'lucide-react';
 import { MEDIA_COLLECTIONS } from '../../shared/cmsNav';
 import { getPublicSiteUrl } from '../api';
+import { SalikramAssetImporter } from '../admin/SalikramAssetImporter';
+import type { createV2AdminClient } from '../v2Api';
 import type {
   AdSlotRecord,
   AdminOverviewData,
@@ -1012,8 +1014,9 @@ function PagesModule({
                   <div>
                     <label className="block text-[11px] font-semibold mb-1">Portrait Image URL</label>
                     <input
-                      value={String(parsedEditingContent.portraitImage || '/assets/extracted/about_portrait.png')}
+                      value={String(parsedEditingContent.portraitImage || '')}
                       onChange={(e) => updateContentObj((p) => ({ ...p, portraitImage: e.target.value }))}
+                      placeholder="Select or paste portrait image URL"
                       className={INPUT_CLS}
                     />
                   </div>
@@ -2788,7 +2791,17 @@ function DocumentsModule({ client, activeTab, onChanged }: { client: AdminApiCli
 }
 
 /* ================= 6. MEDIA LIBRARY MODULE (CMS v1.1.0) ================= */
-function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?: () => Promise<void> | void }) {
+function MediaModule({
+  client,
+  v2Client,
+  activeTab,
+  onChanged,
+}: {
+  client: AdminApiClient;
+  v2Client?: ReturnType<typeof createV2AdminClient>;
+  activeTab?: string;
+  onChanged?: () => Promise<void> | void;
+}) {
   const [media, setMedia] = useState<MediaAssetRecord[]>([]);
   const [search, setSearch] = useState('');
   const [collection, setCollection] = useState<string>('all');
@@ -2915,6 +2928,15 @@ function MediaModule({ client, onChanged }: { client: AdminApiClient; onChanged?
           </div>
         </div>
       )}
+
+      <SalikramAssetImporter
+        v2Client={v2Client}
+        defaultExpanded={activeTab === 'import'}
+        onCompleted={async () => {
+          await load();
+          await onChanged?.();
+        }}
+      />
 
       {/* Drag-and-Drop Upload Zone */}
       <div
@@ -5161,6 +5183,8 @@ export function AdminModuleContent({
   onOpenHomeManager,
   fromHomeManager,
   onDataChanged,
+  v2Client,
+  previewDemo,
 }: {
   moduleKey: AdminModuleKey;
   activeTab?: string;
@@ -5172,6 +5196,8 @@ export function AdminModuleContent({
   onOpenHomeManager: () => void;
   fromHomeManager?: boolean;
   onDataChanged?: () => Promise<void> | void;
+  v2Client?: ReturnType<typeof createV2AdminClient>;
+  previewDemo?: boolean;
 }) {
   const modStr = moduleKey as string;
   const phase3Fallback = (
@@ -5192,7 +5218,9 @@ export function AdminModuleContent({
     if (modStr === 'videos') return <VideosModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
     if (modStr === 'gallery') return <GalleryModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
     if (modStr === 'documents') return <DocumentsModule client={client} activeTab={activeTab} onChanged={onDataChanged} />;
-    if (modStr === 'media') return <MediaModule client={client} onChanged={onDataChanged} />;
+    if (modStr === 'media') {
+      return <MediaModule client={client} v2Client={v2Client} activeTab={activeTab} onChanged={onDataChanged} />;
+    }
     if (modStr === 'comments') return <CommentsModule client={client} activeTab={activeTab} />;
     if (modStr === 'layout') return <LayoutManagerModule client={client} onOpenHomeManager={onOpenHomeManager} onChanged={onDataChanged} />;
     if (modStr === 'announcements') {
@@ -5896,10 +5924,123 @@ export function AdminModuleContent({
               client={client}
               onChanged={onDataChanged}
             />
+
+            {import.meta.env.DEV && (
+              <DevPreviewCleanupCard
+                previewDemo={Boolean(previewDemo)}
+                onChanged={onDataChanged}
+              />
+            )}
           </div>
         );
       }}
     />
+  );
+}
+
+function DevPreviewCleanupCard({
+  previewDemo,
+  onChanged,
+}: {
+  previewDemo: boolean;
+  onChanged?: () => Promise<void> | void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    backupPath: string | null;
+    removedByTable: Record<string, number>;
+    totalRemoved: number;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCleanup = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/dev/cleanup-sample-data', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(previewDemo ? { 'x-preview-demo': '1' } : {}),
+        },
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        backupPath?: string | null;
+        removedByTable?: Record<string, number>;
+        totalRemoved?: number;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || 'Cleanup failed.');
+      }
+      setResult({
+        backupPath: json.backupPath ?? null,
+        removedByTable: json.removedByTable || {},
+        totalRemoved: json.totalRemoved || 0,
+      });
+      await onChanged?.();
+    } catch (err) {
+      setError((err as Error).message || 'Could not run preview cleanup.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const entries = result ? Object.entries(result.removedByTable).filter(([, n]) => n > 0) : [];
+
+  return (
+    <Card
+      title="Clean Preview Sample Data (Development Only)"
+      subtitle="Creates a consistent local SQLite backup, then removes only verified untouched sample seed records. Modified items, owner settings, authentication, media, and personal customisations are never deleted."
+      actions={
+        <button
+          type="button"
+          onClick={handleCleanup}
+          disabled={busy}
+          className={BTN_SECONDARY}
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          {busy ? 'Cleaning...' : 'Clean Preview Sample Data'}
+        </button>
+      }
+    >
+      <div className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+          Available only in local development preview. Disabled automatically in production builds and never runs against Cloudflare D1.
+        </p>
+        {error && (
+          <div className="p-2.5 rounded-lg border border-red-200 bg-red-50 text-red-800 dark:bg-red-950/30 dark:border-red-800 dark:text-red-200">
+            {error}
+          </div>
+        )}
+        {result && (
+          <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-200 space-y-1.5">
+            <div className="font-semibold">
+              {result.totalRemoved === 0
+                ? 'No untouched sample records found. Preview database is already clean.'
+                : `Removed ${result.totalRemoved} untouched sample record${result.totalRemoved === 1 ? '' : 's'}.`}
+            </div>
+            {result.backupPath && (
+              <div className="text-[11px] opacity-90 break-all">
+                Backup saved: <code>{result.backupPath}</code>
+              </div>
+            )}
+            {entries.length > 0 && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[11px]">
+                {entries.map(([table, count]) => (
+                  <span key={table}>
+                    {table}: <strong>{count}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 

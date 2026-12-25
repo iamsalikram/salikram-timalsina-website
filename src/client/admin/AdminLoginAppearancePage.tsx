@@ -5,6 +5,7 @@ import {
   type AdminLoginAppearance,
 } from '../../shared/adminAuth';
 import { createAdminClient } from '../api';
+import { createV2AdminClient } from '../v2Api';
 import { VisualImageField } from './VisualImageField';
 import {
   CMS_BTN_PRIMARY,
@@ -32,7 +33,14 @@ export function AdminLoginAppearancePage({ previewDemo }: { previewDemo?: boolea
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [previewLocale, setPreviewLocale] = useState<'en' | 'ne'>('en');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [stagedLoginAssets, setStagedLoginAssets] = useState<{
+    logoUrl?: string;
+    desktopBackgroundUrl?: string;
+    mobileBackgroundUrl?: string;
+  }>({});
+  const [undoSnapshot, setUndoSnapshot] = useState<AdminLoginAppearance | null>(null);
   const imageApi = useMemo(() => createAdminClient({ previewDemo: Boolean(previewDemo), token: null }), [previewDemo]);
+  const v2Api = useMemo(() => createV2AdminClient({ previewDemo: Boolean(previewDemo), token: null }), [previewDemo]);
   const flashImageMsg = useCallback((kind: 'err' | 'ok', text: string) => setNotice({ kind, text }), []);
 
   const reqHeaders = useCallback((): Record<string, string> => {
@@ -57,7 +65,67 @@ export function AdminLoginAppearancePage({ previewDemo }: { previewDemo?: boolea
       })
       .catch((e) => setNotice({ kind: 'err', text: (e as Error).message }))
       .finally(() => setLoading(false));
-  }, [reqHeaders]);
+    v2Api
+      .getSiteConfig()
+      .then((res) => {
+        const assets = res.draftConfig?.assets;
+        if (!assets) return;
+        setStagedLoginAssets({
+          logoUrl: String(assets.loginLogoUrl || '').trim() || undefined,
+          desktopBackgroundUrl: String(assets.loginBackgroundDesktopUrl || '').trim() || undefined,
+          mobileBackgroundUrl: String(assets.loginBackgroundMobileUrl || '').trim() || undefined,
+        });
+      })
+      .catch(() => {});
+  }, [reqHeaders, v2Api]);
+
+  const hasStagedLoginDiff = Boolean(
+    (stagedLoginAssets.logoUrl && stagedLoginAssets.logoUrl !== cfg.logoUrl) ||
+      (stagedLoginAssets.desktopBackgroundUrl && stagedLoginAssets.desktopBackgroundUrl !== cfg.desktopBackgroundUrl) ||
+      (stagedLoginAssets.mobileBackgroundUrl && stagedLoginAssets.mobileBackgroundUrl !== cfg.mobileBackgroundUrl)
+  );
+
+  const persistAppearance = async (next: AdminLoginAppearance, successText: string) => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/admin/login-appearance', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: reqHeaders(),
+        body: JSON.stringify({ appearance: next }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((json as { error?: string }).error || 'Failed to save changes.');
+      const saved = (json as { appearance?: AdminLoginAppearance }).appearance || next;
+      setCfg(saved);
+      setNotice({ kind: 'ok', text: successText });
+      return true;
+    } catch (e) {
+      setNotice({ kind: 'err', text: (e as Error).message });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleApplyStaged = async () => {
+    const previous = { ...cfg };
+    const next: AdminLoginAppearance = {
+      ...cfg,
+      ...(stagedLoginAssets.logoUrl ? { logoUrl: stagedLoginAssets.logoUrl } : {}),
+      ...(stagedLoginAssets.desktopBackgroundUrl ? { desktopBackgroundUrl: stagedLoginAssets.desktopBackgroundUrl } : {}),
+      ...(stagedLoginAssets.mobileBackgroundUrl ? { mobileBackgroundUrl: stagedLoginAssets.mobileBackgroundUrl } : {}),
+    };
+    const ok = await persistAppearance(next, 'Staged login portrait and backgrounds applied to the Administration Console sign-in page.');
+    if (ok) setUndoSnapshot(previous);
+  };
+
+  const handleUndoApplied = async () => {
+    if (!undoSnapshot) return;
+    const ok = await persistAppearance(undoSnapshot, 'Reverted login appearance to the previous version.');
+    if (ok) setUndoSnapshot(null);
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -144,6 +212,59 @@ export function AdminLoginAppearancePage({ previewDemo }: { previewDemo?: boolea
         </div>
       )}
 
+      {(hasStagedLoginDiff || undoSnapshot) && (
+        <CmsCard>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <h2 className="text-[15px] font-semibold text-[#101828] dark:text-white">
+                {hasStagedLoginDiff ? 'Staged Login Assets Ready' : 'Login Appearance Updated'}
+              </h2>
+              <p className="text-[13px] text-[#475467] dark:text-slate-300">
+                {hasStagedLoginDiff
+                  ? 'Imported portrait and desktop/mobile login backgrounds are staged safely in your draft. Review below and click Apply when ready.'
+                  : 'You can undo the last applied login appearance to restore the previous portrait and backgrounds.'}
+              </p>
+              {hasStagedLoginDiff && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {stagedLoginAssets.logoUrl && (
+                    <div className="flex items-center gap-1.5 text-[12px] text-[#475467] dark:text-slate-300">
+                      <img src={stagedLoginAssets.logoUrl} alt="Staged login portrait" className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50" />
+                      <span>Portrait</span>
+                    </div>
+                  )}
+                  {stagedLoginAssets.desktopBackgroundUrl && (
+                    <div className="flex items-center gap-1.5 text-[12px] text-[#475467] dark:text-slate-300">
+                      <img src={stagedLoginAssets.desktopBackgroundUrl} alt="Staged desktop login background" className="w-14 h-8 rounded object-cover border border-[#D0D5DD]" />
+                      <span>Desktop</span>
+                    </div>
+                  )}
+                  {stagedLoginAssets.mobileBackgroundUrl && (
+                    <div className="flex items-center gap-1.5 text-[12px] text-[#475467] dark:text-slate-300">
+                      <img src={stagedLoginAssets.mobileBackgroundUrl} alt="Staged mobile login background" className="w-6 h-8 rounded object-cover border border-[#D0D5DD]" />
+                      <span>Mobile</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {undoSnapshot && (
+                <button type="button" onClick={handleUndoApplied} disabled={saving} className={CMS_BTN_SECONDARY}>
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Undo</span>
+                </button>
+              )}
+              {hasStagedLoginDiff && (
+                <button type="button" onClick={handleApplyStaged} disabled={saving} className={CMS_BTN_PRIMARY}>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Apply Staged Login Appearance</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </CmsCard>
+      )}
+
       <div className="grid lg:grid-cols-12 gap-5 items-start">
         {/* Live Preview Column */}
         <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-3">
@@ -202,7 +323,7 @@ export function AdminLoginAppearancePage({ previewDemo }: { previewDemo?: boolea
                   />
                   <div className="relative z-10 flex items-center gap-2">
                     {cfg.logoUrl && (
-                      <img src={cfg.logoUrl} alt="ST" className="w-6 h-6 rounded object-cover border border-white/25" />
+                      <img src={cfg.logoUrl} alt={displayName} className="w-6 h-6 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50" />
                     )}
                     <span className="text-[11px] font-semibold truncate" style={{ fontFamily: 'Georgia, serif' }}>
                       {displayName}
@@ -263,7 +384,7 @@ export function AdminLoginAppearancePage({ previewDemo }: { previewDemo?: boolea
                   <div className="absolute inset-0" style={{ background: overlayRgba }} />
                   <div className="relative z-10 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      {cfg.logoUrl && <img src={cfg.logoUrl} alt="ST" className="w-6 h-6 rounded object-cover" />}
+                      {cfg.logoUrl && <img src={cfg.logoUrl} alt={displayName} className="w-6 h-6 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50" />}
                       <span className="text-[11px] font-semibold truncate">{displayName}</span>
                     </div>
                     {cfg.showLanguageSelector && <span className="text-[9px] border border-white/30 px-1 rounded">नेपाली</span>}

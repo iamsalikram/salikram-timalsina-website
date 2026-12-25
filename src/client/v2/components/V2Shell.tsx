@@ -189,7 +189,8 @@ export function V2Shell({
           <Link href="/" className="shrink-0 focus-visible:outline-2 focus-visible:outline-[#FF7000] rounded">
             <V2BrandLogo
               variant="light"
-              compact
+              sizePx={42}
+              mobileSizePx={36}
               logoUrl={headerLogoUrl}
               mobileLogoUrl={identity.mobileLogoUrl}
               name={identity.displayPersonalName}
@@ -331,6 +332,8 @@ export function V2Shell({
               <Link href="/" className="inline-block">
                 <V2BrandLogo
                   variant="dark"
+                  sizePx={42}
+                  mobileSizePx={36}
                   logoUrl={identity.footerLogoUrl}
                   name={identity.displayPersonalName}
                   tagline={identity.tagline}

@@ -297,7 +297,11 @@ export function V2LiteraturePage({
           <div className="lg:col-span-7 space-y-5">
             <V2SectionHeading title={t('lit.listTitle')} />
             {filtered.length === 0 ? (
-              <p className="text-sm text-[#64748B] py-8">{t('common.empty')}</p>
+              <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#1C3554] bg-white/60 dark:bg-[#0D223B]/60 px-6 py-12 text-center">
+                <p className="text-sm text-[#64748B] dark:text-slate-400">
+                  {v2Config.emptyStates?.literature || 'No literary works published yet.'}
+                </p>
+              </div>
             ) : (
               <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554]">
                 {filtered.map((item) => (

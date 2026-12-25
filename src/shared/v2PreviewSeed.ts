@@ -1,4 +1,5 @@
 import { V2_ASSETS } from './v2Defaults';
+// Test-only fixture data (NOT imported or used by the public website or preview runtime).
 import type {
   GuestbookEntryRecord,
   LifeLatelyItemRecord,

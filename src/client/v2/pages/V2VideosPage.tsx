@@ -83,7 +83,11 @@ export function V2VideosPage({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-14">
         {!current ? (
-          <p className="text-sm text-slate-400 text-center py-12">{t('common.empty')}</p>
+          <div className="rounded-2xl border border-white/10 bg-white/5 px-6 py-14 text-center">
+            <p className="text-sm text-slate-300">
+              {v2Config.emptyStates?.videos || 'No videos published yet.'}
+            </p>
+          </div>
         ) : (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Featured 16:9 Lazy Player */}
@@ -97,8 +101,15 @@ export function V2VideosPage({
                     allowFullScreen
                     className="w-full h-full border-0"
                   />
-                ) : playing && current.sourceType === 'mp4' ? (
-                  <video src={current.sourceUrl} controls autoPlay className="w-full h-full object-contain" />
+                ) : current.sourceType === 'mp4' ? (
+                  <video
+                    src={current.sourceUrl}
+                    poster={current.thumbnailUrl || undefined}
+                    controls
+                    playsInline
+                    preload="none"
+                    className="w-full h-full object-contain bg-black"
+                  />
                 ) : (
                   <button
                     type="button"
@@ -197,7 +208,7 @@ export function V2VideosPage({
                   type="button"
                   onClick={() => {
                     setActiveVideo(v);
-                    setPlaying(true);
+                    setPlaying(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className="text-left group space-y-2.5"

@@ -692,9 +692,11 @@ export function WebsiteDesignerPage({
                     onKeyDown={(e) => e.key === 'Enter' && selectSection('info', 'visibility')}
                     className={`inline-flex flex-wrap items-center gap-3 text-[14px] bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl px-4 py-2 ${activeRing('info')}`}
                   >
-                    {draft.welcome.showClock && <span>Kathmandu Time</span>}
+                    {draft.welcome.showClock && (
+                      <span>{draft.clockWeather.mode === 'fixed' ? (draft.clockWeather.fixedLocationLabel || 'Fixed Time') : 'Local Device Time'}</span>
+                    )}
                     {draft.welcome.showBsDate && <span>· BS Calendar</span>}
-                    {draft.welcome.showWeather && <span>· {draft.clockWeather.weatherCity || 'Kathmandu'} Weather</span>}
+                    {draft.welcome.showWeather && <span>· {draft.clockWeather.weatherCity || 'Local'} Weather</span>}
                   </div>
                 )}
               </div>

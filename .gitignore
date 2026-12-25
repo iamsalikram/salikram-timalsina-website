@@ -12,9 +12,13 @@ data/
 .dev.vars
 .dev.vars.*
 *.db
+*.db-wal
+*.db-shm
+*.backup-*.db
 *.sqlite
 *.sqlite3
 *.secrets.json
-public/uploads/*verify-pixel.png
-
-
+public/uploads/
+preview-uploads/
+public/salikram/
+salikram/

@@ -67,7 +67,6 @@ export function MediaPickerModal({
     { id: 'builtin-2', url: '/assets/extracted/article_thumb_1.png', fileName: 'Desk Balance Cover', folder: 'built-in', altText: 'Calm workspace and journal' },
     { id: 'builtin-3', url: '/assets/extracted/article_thumb_2.png', fileName: 'Time Management Cover', folder: 'built-in', altText: 'Focused study setup' },
     { id: 'builtin-4', url: '/assets/extracted/article_thumb_3.png', fileName: 'Mountain Lake Cover', folder: 'built-in', altText: 'Clear Himalayan lake view' },
-    { id: 'builtin-5', url: '/assets/extracted/about_portrait.png', fileName: 'Author Portrait', folder: 'built-in', altText: 'Salikram Timalsina portrait' },
   ];
 
   const folders = ['all', 'built-in', ...Array.from(new Set(assets.map((a) => a.folder || 'general')))];

@@ -522,7 +522,7 @@ export function AdminContainer({
     return (
       <div className="min-h-screen bg-[#081B32] flex items-center justify-center p-4 text-white">
         <div className="flex flex-col items-center gap-3">
-          <STLogoMark size={38} />
+          <STLogoMark size={38} logoUrl={adminIdentity?.adminLogoUrl} name={adminIdentity?.personalName || 'Salikram Timalsina'} />
           <div className="w-5 h-5 border-2 border-[#FF7000] border-t-transparent rounded-full animate-spin" />
         </div>
       </div>
@@ -537,7 +537,7 @@ export function AdminContainer({
           <div className="w-full max-w-md bg-white text-[#101828] rounded-lg border border-[#E4E7EC] shadow-lg p-6 space-y-4">
             <div className="text-center space-y-2">
               <div className="flex justify-center">
-                <STLogoMark size={40} />
+                <STLogoMark size={40} logoUrl={adminIdentity?.adminLogoUrl} name={adminIdentity?.personalName || 'Salikram Timalsina'} />
               </div>
               <h1 className="text-[22px] font-semibold text-[#081B32]" style={{ fontFamily: 'Georgia, serif' }}>
                 Cloudflare Access Session Required
@@ -672,8 +672,6 @@ export function AdminContainer({
             : [groupId];
         savePreferences({ ...preferences, expandedGroups });
       }}
-      adminMode={preferences.adminMode || 'simple'}
-      onChangeAdminMode={(adminMode) => savePreferences({ ...preferences, adminMode })}
       adminLocale={preferences.adminLocale || 'en'}
       onChangeAdminLocale={(adminLocale) => savePreferences({ ...preferences, adminLocale })}
       onOpenTour={() => setTourOpen(true)}
@@ -962,6 +960,7 @@ export function AdminContainer({
           activeTab={activeTab}
           onTabChange={handleTabChange}
           client={client}
+          v2Client={v2Client}
           overview={overview}
           startCreatingArticle={startCreatingArticle}
           onClearCreatingArticle={() => setStartCreatingArticle(false)}
@@ -972,6 +971,7 @@ export function AdminContainer({
             await loadPersistedNotifications();
             onPublicDataChanged();
           }}
+          previewDemo={previewDemo && import.meta.env.DEV}
         />
       )}
 

@@ -1,73 +1,57 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 export function STLogoMark({
   variant = 'navy',
   size = 36,
   className = '',
-  initials = 'ST',
+  logoUrl,
+  name = 'Salikram Timalsina',
 }: {
   variant?: 'navy' | 'white' | 'circle';
   size?: number;
   className?: string;
   initials?: string;
+  logoUrl?: string;
+  name?: string;
 }) {
-  const monogram = (initials || 'ST').trim().slice(0, 4).toUpperCase();
-  const textFill = variant === 'navy' ? '#071A3A' : '#FFFFFF';
-  const strokeMain = variant === 'navy' ? '#0667FD' : '#38BDF8';
-  const strokeSecond = variant === 'navy' ? '#38BDF8' : '#0EA5E9';
-  const fontSize = monogram.length > 2 ? 22 : 29;
+  const [imgError, setImgError] = useState(false);
+  const safeUrl = String(logoUrl || '').trim();
 
-  if (variant === 'circle') {
+  useEffect(() => {
+    setImgError(false);
+  }, [safeUrl]);
+
+  if (safeUrl && !imgError) {
     return (
-      <span
-        className={`inline-flex items-center justify-center rounded-full bg-[#06244C]/90 border border-white/40 shadow-sm shrink-0 ${className}`}
+      <img
+        src={safeUrl}
+        alt={name}
+        width={size}
+        height={size}
+        onError={() => setImgError(true)}
+        referrerPolicy="no-referrer"
+        className={`rounded-full aspect-square object-cover object-top ring-1 ring-[#FF7000]/50 shadow-sm shrink-0 bg-[#0D223B] ${className}`}
         style={{ width: size, height: size }}
-      >
-        <svg viewBox="0 0 64 48" className="w-[74%] h-[74%]" aria-hidden="true">
-          <path d="M8 35 C18 42, 48 25, 57 11" fill="none" stroke="#38BDF8" strokeWidth="3.2" strokeLinecap="round" />
-          <path d="M5 31 C16 45, 50 32, 59 14" fill="none" stroke="#0667FD" strokeWidth="2.2" strokeLinecap="round" />
-          <text
-            x="31"
-            y="34"
-            textAnchor="middle"
-            fontFamily="'Plus Jakarta Sans', sans-serif"
-            fontWeight="800"
-            fontStyle="italic"
-            fontSize={monogram.length > 2 ? 21 : 27}
-            fill="#FFFFFF"
-            letterSpacing="-1.5"
-          >
-            {monogram}
-          </text>
-        </svg>
-      </span>
+      />
     );
   }
 
+  const labelChar = (name.trim()[0] || 'S').toUpperCase();
+  const isLight = variant === 'white' || variant === 'circle';
+
   return (
-    <svg
-      viewBox="0 0 68 48"
-      width={size}
-      height={Math.round(size * 0.7)}
-      className={`shrink-0 ${className}`}
-      aria-label={`${monogram} monogram`}
+    <span
+      role="img"
+      aria-label={name}
+      className={`inline-flex items-center justify-center rounded-full shrink-0 font-v2-serif font-bold ring-1 ring-[#FF7000]/55 select-none ${
+        isLight
+          ? 'bg-[#0D223B] text-white'
+          : 'bg-[#081B32] text-white dark:bg-[#0D223B]'
+      } ${className}`}
+      style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.44)) }}
     >
-      <path d="M7 36 C19 44, 50 26, 61 10" fill="none" stroke={strokeMain} strokeWidth="3.4" strokeLinecap="round" />
-      <path d="M4 31 C16 47, 52 33, 63 14" fill="none" stroke={strokeSecond} strokeWidth="2.2" strokeLinecap="round" />
-      <text
-        x="33"
-        y="35"
-        textAnchor="middle"
-        fontFamily="'Plus Jakarta Sans', sans-serif"
-        fontWeight="800"
-        fontStyle="italic"
-        fontSize={fontSize}
-        fill={textFill}
-        letterSpacing="-1.8"
-      >
-        {monogram}
-      </text>
-    </svg>
+      {labelChar}
+    </span>
   );
 }
 

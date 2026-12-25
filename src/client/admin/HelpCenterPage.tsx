@@ -122,17 +122,6 @@ const HELP_ARTICLES: Array<{
     targetModule: 'backup',
     targetLabel: 'Open Backup & Restore',
   },
-  {
-    id: 'simple-advanced',
-    category: 'Getting Started',
-    title: 'Simple Mode vs Advanced Mode',
-    summary: 'Simple Mode hides technical settings for everyday publishing. Advanced Mode reveals security, integrations, and logs.',
-    steps: [
-      'Use the Simple / Advanced toggle at the top of the left sidebar (or inside your profile menu).',
-      'Switching modes never deletes or resets any setting.',
-      'Your role permissions always stay enforced by the server.',
-    ],
-  },
 ];
 
 export function HelpCenterPage({
@@ -229,7 +218,7 @@ const TOUR_STEPS = [
   },
   {
     title: 'Find anything instantly with Ctrl+K / Cmd+K',
-    body: 'Use the top search bar to jump straight to any article, photo, setting, or tool. Switch between Simple Mode and Advanced Mode anytime.',
+    body: 'Use the top search bar to jump straight to any article, photo, setting, or tool across all 7 workspace groups.',
     icon: BookOpen,
   },
 ];

@@ -111,6 +111,73 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    bulkImportSalikramFile: (payload: {
+      relativePath: string;
+      fileName: string;
+      mimeType: string;
+      base64Data: string;
+      altText?: string;
+      caption?: string;
+      location?: string;
+    }) =>
+      req<{
+        asset: MediaAssetRecord;
+        deduplicated: boolean;
+        sha256: string;
+        relativePath: string;
+      }>('/api/admin/media/bulk-import', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    stageSalikramManifestDraft: (payload: {
+      assignments: Array<{
+        relativePath: string;
+        mediaUrl: string;
+        mediaId?: string;
+        forceOverwrite?: boolean;
+        metadata?: {
+          alt?: string;
+          caption?: string;
+          location?: string;
+          focalX?: number;
+          focalY?: number;
+        };
+      }>;
+      allowOverwriteExisting?: boolean;
+      applyLoginAppearance?: boolean;
+    }) =>
+      req<{
+        ok: boolean;
+        appliedSlots: Array<{ slot: string; relativePath: string; previousUrl: string; nextUrl: string }>;
+        skippedSlots: Array<{ slot: string; relativePath: string; reason: string }>;
+        unassignedOptional: Array<{ slot: string; relativePath: string; reason: string }>;
+        filmDrafts: Array<{ id: number; title: string; sourceUrl: string; thumbnailUrl: string; duration: string; orientation: 'landscape' | 'vertical' }>;
+        createdVideoIds: string[];
+        previousVideoSnapshots: Array<Record<string, unknown>>;
+        skippedVideos: Array<{ slug: string; title: string; reason: string }>;
+        previousSnapshot: V2SiteConfig;
+        previousLoginAppearance: Record<string, unknown> | null;
+        draftConfig: V2SiteConfig;
+      }>('/api/admin/media/manifest-stage', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    undoSalikramManifestStage: (payload: {
+      previousSnapshot: V2SiteConfig;
+      createdVideoIds?: string[];
+      previousVideoSnapshots?: Array<Record<string, unknown>>;
+      previousLoginAppearance?: Record<string, unknown> | null;
+    }) =>
+      req<{
+        ok: boolean;
+        draftConfig: V2SiteConfig;
+        deletedDraftVideoIds?: string[];
+        restoredVideoIds?: string[];
+        restoredLoginAppearance?: boolean;
+      }>('/api/admin/media/manifest-undo', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
 
     listLiterature: () => req<LiteratureWorkRecord[]>('/api/admin/literature'),
     saveLiterature: (item: Partial<LiteratureWorkRecord>) =>

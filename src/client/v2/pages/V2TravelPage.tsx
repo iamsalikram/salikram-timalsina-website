@@ -58,7 +58,11 @@ export function V2TravelPage({
           />
 
           {destinations.length === 0 ? (
-            <p className="text-sm text-[#64748B] py-8">{t('common.empty')}</p>
+            <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#1C3554] bg-white/60 dark:bg-[#0D223B]/60 px-6 py-12 text-center">
+              <p className="text-sm text-[#64748B] dark:text-slate-400">
+                {v2Config.emptyStates?.travel || 'No travel stories published yet.'}
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Interactive Topographic Nepal Map */}

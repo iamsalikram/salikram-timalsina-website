@@ -645,7 +645,8 @@ function WelcomeClockPanel({
               <div className="flex flex-wrap gap-5 pt-2">
                 {(
                   [
-                    ['showSignature', 'Show Signature'],
+                    ['showMainPortrait', 'Show Main Portrait (off by default)'],
+                    ['showSignature', 'Show Uploaded Signature'],
                     ['showSocials', 'Show Social Links'],
                     ['showLanguageSelector', 'Show Language Selector'],
                   ] as const
@@ -653,7 +654,13 @@ function WelcomeClockPanel({
                   <label key={k} className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={k === 'showLanguageSelector' ? cfg.welcome.showLanguageSelector !== false : Boolean(cfg.welcome[k])}
+                      checked={
+                        k === 'showLanguageSelector'
+                          ? cfg.welcome.showLanguageSelector !== false
+                          : k === 'showMainPortrait'
+                            ? cfg.welcome.showMainPortrait === true
+                            : Boolean(cfg.welcome[k])
+                      }
                       onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })}
                       className="w-4 h-4 accent-[#FF7000]"
                     />
@@ -724,34 +731,66 @@ function WelcomeClockPanel({
               <h2 className="text-[18px] font-semibold text-[#1F2328] dark:text-white">Entrance Animation</h2>
               <p className={CMS_HELPER_CLS}>Control how the Welcome Page smoothly transitions into the Homepage.</p>
               <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
-                <span className="text-[14px] font-medium">Enable Entrance Animation</span>
-                <input type="checkbox" checked={cfg.welcome.animationEnabled !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationEnabled: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
+                <span className="text-[14px] font-medium">Enable Entrance Depth Motion</span>
+                <input
+                  type="checkbox"
+                  checked={cfg.welcome.motionEnabled !== false && cfg.welcome.animationEnabled !== false}
+                  onChange={(e) =>
+                    setCfg({
+                      ...cfg,
+                      welcome: {
+                        ...cfg.welcome,
+                        motionEnabled: e.target.checked,
+                        animationEnabled: e.target.checked,
+                      },
+                    })
+                  }
+                  className="w-4 h-4 accent-[#FF7000]"
+                />
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <label className="block">
-                  <span className={CMS_LABEL_CLS}>Animation Style</span>
-                  <select className={INPUT_CLS} value={cfg.welcome.animationStyle || 'cinematic'} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, animationStyle: e.target.value as 'cinematic' | 'fade' | 'slide' | 'instant' } })}>
-                    <option value="cinematic">Cinematic Zoom &amp; Fade</option>
-                    <option value="fade">Gentle Fade</option>
-                    <option value="slide">Editorial Slide</option>
-                    <option value="instant">Instant Switch</option>
-                  </select>
+                <label className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1E3552] cursor-pointer">
+                  <span className="text-[14px] font-medium">Auto-Enter Website</span>
+                  <input
+                    type="checkbox"
+                    checked={cfg.welcome.autoEntryEnabled !== false}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, welcome: { ...cfg.welcome, autoEntryEnabled: e.target.checked } })
+                    }
+                    className="w-4 h-4 accent-[#FF7000]"
+                  />
                 </label>
                 <label className="block">
-                  <span className={CMS_LABEL_CLS}>Transition Speed ({cfg.welcome.transitionDurationMs ?? 900} ms)</span>
-                  <input type="range" min={200} max={2000} step={50} value={cfg.welcome.transitionDurationMs ?? 900} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, transitionDurationMs: Number(e.target.value) } })} className="w-full accent-[#FF7000] mt-2" />
+                  <span className={CMS_LABEL_CLS}>Auto-Entry Delay ({cfg.welcome.autoEntrySeconds ?? 3} s)</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    step={0.5}
+                    value={cfg.welcome.autoEntrySeconds ?? 3}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, welcome: { ...cfg.welcome, autoEntrySeconds: Number(e.target.value) } })
+                    }
+                    className="w-full accent-[#FF7000] mt-2"
+                  />
                 </label>
               </div>
               <div className="flex flex-wrap gap-4 pt-1">
                 {(
                   [
+                    ['showPauseResume', 'Show Pause / Resume'],
+                    ['showProgressBar', 'Show Progress Line'],
                     ['backgroundZoom', 'Subtle Background Zoom'],
-                    ['textFade', 'Text Fade In'],
                     ['homeReveal', 'Smooth Homepage Reveal'],
                   ] as const
                 ).map(([k, lbl]) => (
                   <label key={k} className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
-                    <input type="checkbox" checked={cfg.welcome[k] !== false} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
+                    <input
+                      type="checkbox"
+                      checked={cfg.welcome[k] !== false}
+                      onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, [k]: e.target.checked } })}
+                      className="w-4 h-4 accent-[#FF7000]"
+                    />
                     <span>{lbl}</span>
                   </label>
                 ))}
@@ -777,8 +816,25 @@ function WelcomeClockPanel({
                 </label>
                 <label className="inline-flex items-center gap-2 text-[14px] font-normal cursor-pointer">
                   <input type="checkbox" checked={cfg.welcome.showSkipOption} onChange={(e) => setCfg({ ...cfg, welcome: { ...cfg.welcome, showSkipOption: e.target.checked } })} className="w-4 h-4 accent-[#FF7000]" />
-                  <span>Show &ldquo;Skip welcome&rdquo; option</span>
+                  <span>Show &ldquo;Skip next time&rdquo; option</span>
                 </label>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        window.sessionStorage.removeItem('st_entered_space');
+                        window.localStorage.removeItem('st_skip_welcome');
+                      } catch {
+                        // ignore storage errors
+                      }
+                      flash('ok', 'Welcome screen reset for this browser. Open /welcome or Home to replay.');
+                    }}
+                    className="h-10 px-4 rounded-xl border border-[#D0D5DD] dark:border-[#1E3552] text-[14px] font-semibold text-[#1F2328] dark:text-white hover:border-[#FF7000]"
+                  >
+                    Replay Welcome Screen
+                  </button>
+                </div>
               </div>
 
               <div className={`${CARD_CLS} space-y-2.5`}>

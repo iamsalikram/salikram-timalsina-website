@@ -55,7 +55,7 @@ export interface AdminLoginAppearance {
 }
 
 export const DEFAULT_ADMIN_LOGIN_APPEARANCE: AdminLoginAppearance = {
-  logoUrl: '/assets/extracted/st_badge_navy.png',
+  logoUrl: '',
   desktopBackgroundUrl: '/assets/v2/himalayan_sunset.jpg',
   mobileBackgroundUrl: '/assets/v2/himalayan_sunset.jpg',
   backgroundFocalPoint: '50% 42%',

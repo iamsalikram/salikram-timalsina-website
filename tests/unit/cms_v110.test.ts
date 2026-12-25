@@ -15,23 +15,23 @@ import {
 import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../src/shared/v2Defaults';
 import { getDefaultAdminUiPreferences } from '../../src/shared/templateDefaults';
 
-test('CMS v1.1.0 defines exactly 10 primary navigation groups', () => {
-  assert.equal(CMS_NAV_GROUPS.length, 10);
+test('CMS defines exactly 7 primary navigation groups with Site Identity first under Website', () => {
+  assert.equal(CMS_NAV_GROUPS.length, 7);
   assert.deepEqual(
     CMS_NAV_GROUPS.map((g) => g.title),
     [
       'Dashboard',
-      'Website Designer',
-      'Publications',
+      'Website',
+      'Content',
       'Media',
-      'Education',
-      'Personal Space',
-      'Communication',
+      'Messages',
       'Analytics',
-      'Monetisation',
       'Settings',
     ]
   );
+  const websiteGroup = CMS_NAV_GROUPS.find((g) => g.id === 'website');
+  assert.ok(websiteGroup, 'Website group should exist');
+  assert.equal(websiteGroup.items[0].key, 'site-identity');
   for (const grp of CMS_NAV_GROUPS) {
     assert.ok(grp.items.length > 0, `Group ${grp.title} should contain items`);
     assert.ok(grp.titleNe.length > 0, `Group ${grp.title} should have Nepali label`);
@@ -52,18 +52,20 @@ test('CMS v1.1.0 resolves existing and new route aliases cleanly', () => {
   assert.ok(ALL_VALID_ADMIN_MODULES.has('help'));
 });
 
-test('findGroupForModule maps modules to one of the 10 groups', () => {
-  assert.equal(findGroupForModule('website-designer'), 'website-designer');
-  assert.equal(findGroupForModule('site-identity'), 'website-designer');
-  assert.equal(findGroupForModule('articles'), 'publications');
-  assert.equal(findGroupForModule('literature'), 'publications');
+test('findGroupForModule maps modules to one of the 7 groups', () => {
+  assert.equal(findGroupForModule('site-identity'), 'website');
+  assert.equal(findGroupForModule('welcome-page'), 'website');
+  assert.equal(findGroupForModule('website-designer'), 'website');
+  assert.equal(findGroupForModule('articles'), 'content');
+  assert.equal(findGroupForModule('literature'), 'content');
+  assert.equal(findGroupForModule('documents'), 'content');
+  assert.equal(findGroupForModule('about-manager'), 'content');
   assert.equal(findGroupForModule('media'), 'media');
-  assert.equal(findGroupForModule('documents'), 'education');
-  assert.equal(findGroupForModule('about-manager'), 'personal-space');
-  assert.equal(findGroupForModule('messages'), 'communication');
+  assert.equal(findGroupForModule('messages'), 'messages');
   assert.equal(findGroupForModule('analytics'), 'analytics');
-  assert.equal(findGroupForModule('ads'), 'monetisation');
+  assert.equal(findGroupForModule('ads'), 'analytics');
   assert.equal(findGroupForModule('backup'), 'settings');
+  assert.equal(findGroupForModule('help'), 'settings');
 });
 
 test('Website Designer includes all 14 public pages', () => {
@@ -122,9 +124,9 @@ test('mergeV2SiteConfig preserves additive v1.1.0 fields safely', () => {
   assert.ok(merged.homeSections.length >= 6);
 });
 
-test('Default Admin UI preferences start in Simple Mode with Dashboard expanded', () => {
+test('Default Admin UI preferences start unified in English with Dashboard expanded', () => {
   const prefs = getDefaultAdminUiPreferences();
-  assert.equal(prefs.adminMode, 'simple');
+  assert.equal('adminMode' in prefs, false);
   assert.equal(prefs.adminLocale, 'en');
   assert.equal(prefs.keepMultipleGroupsOpen, false);
   assert.deepEqual(prefs.expandedGroups, ['dashboard']);

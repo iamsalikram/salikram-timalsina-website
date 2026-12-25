@@ -1,0 +1,317 @@
+{
+  "brand": {
+    "primaryLogoUrl": "/salikram/brand/portrait.png",
+    "logoLightUrl": "/salikram/brand/portrait.png",
+    "logoDarkUrl": "/salikram/brand/portrait.png",
+    "welcomeLogoUrl": "/salikram/brand/portrait.png",
+    "footerLogoUrl": "/salikram/brand/portrait.png",
+    "mobileLogoUrl": "/salikram/brand/mobile.png",
+    "adminLogoUrl": "/salikram/brand/admin.png",
+    "adminAvatar": "/salikram/brand/admin.png",
+    "loginLogo": "/salikram/brand/admin.png",
+    "authorAvatar": "/salikram/brand/author.png",
+    "emailLogoUrl": "/salikram/brand/email.png",
+    "faviconUrl": "/salikram/brand/favicon.png",
+    "browserIconUrl": "/salikram/brand/browser.png",
+    "appleTouchIconUrl": "/salikram/brand/apple.png",
+    "appIcon": "/salikram/brand/app.png"
+  },
+  "photos": [
+    {
+      "id": 33,
+      "slot": "Welcome desktop",
+      "url": "/salikram/photos/welcome-ridges.webp",
+      "alt": "Layered blue ridges and a glowing horizon during the school visit to Kalinchok",
+      "size": "1600x900",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 31,
+      "slot": "Welcome mobile",
+      "url": "/salikram/photos/welcome-overlook.webp",
+      "alt": "A figure looks across a sunlit ridge",
+      "size": "900x1600",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 54,
+      "slot": "Welcome optional portrait",
+      "url": "/salikram/photos/grey-coat.webp",
+      "alt": "Salikram Timalsina wearing a grey coat against misty hills",
+      "size": "960x1200"
+    },
+    {
+      "id": 82,
+      "slot": "Home hero",
+      "url": "/salikram/photos/snowy-valley.webp",
+      "alt": "Sunlight over a snow-covered valley",
+      "size": "1920x1080",
+      "location": "On the way to Mustang",
+      "caption": "Grade 12 tour, on the way to Mustang, March 2020"
+    },
+    {
+      "id": 45,
+      "slot": "About main",
+      "url": "/salikram/photos/garden-bench.webp",
+      "alt": "Seated on an orange bench among trees",
+      "size": "1440x1080"
+    },
+    {
+      "id": 127,
+      "slot": "Home portrait",
+      "url": "/salikram/photos/navy-portrait.webp",
+      "alt": "A thoughtful portrait in navy",
+      "size": "900x1100"
+    },
+    {
+      "id": 49,
+      "slot": "Contact portrait",
+      "url": "/salikram/photos/garden-smile.webp",
+      "alt": "Smiling beneath leafy branches",
+      "size": "800x1000"
+    },
+    {
+      "id": 76,
+      "slot": "About journey",
+      "url": "/salikram/photos/nepal-flag.webp",
+      "alt": "Holding Nepal’s flag against snowy peaks",
+      "size": "1440x810",
+      "location": "On the way to Mustang",
+      "caption": "Grade 12 tour, on the way to Mustang, March 2020"
+    },
+    {
+      "id": 14,
+      "slot": "About interests",
+      "url": "/salikram/photos/football.webp",
+      "alt": "Balancing a football on the court",
+      "size": "750x1000"
+    },
+    {
+      "id": 32,
+      "slot": "Literature",
+      "url": "/salikram/photos/last-light.webp",
+      "alt": "A thin line of gold over the valley",
+      "size": "1600x534",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 119,
+      "slot": "Travel",
+      "url": "/salikram/photos/mountain-trail.webp",
+      "alt": "A ridge beneath a distant mountain range",
+      "size": "1920x640",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 11,
+      "slot": "Photography",
+      "url": "/salikram/photos/blue-peaks.webp",
+      "alt": "Clouds drifting past a snow-covered peak",
+      "size": "1920x640"
+    },
+    {
+      "id": 136,
+      "slot": "Videos",
+      "url": "/salikram/photos/cloud-sea.webp",
+      "alt": "A blanket of clouds between hills",
+      "size": "1920x640"
+    },
+    {
+      "id": 129,
+      "slot": "Learning resources",
+      "url": "/salikram/photos/hillside.webp",
+      "alt": "Hillside houses below rising clouds",
+      "size": "1920x640"
+    },
+    {
+      "id": 101,
+      "slot": "Downloads",
+      "url": "/salikram/photos/quiet-valley.webp",
+      "alt": "Treetops above a pale mist",
+      "size": "1920x640",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 24,
+      "slot": "Social wall",
+      "url": "/salikram/photos/city-sky.webp",
+      "alt": "A city under a wide patterned sky",
+      "size": "1920x640"
+    },
+    {
+      "id": 134,
+      "slot": "Life lately",
+      "url": "/salikram/photos/green-ridges.webp",
+      "alt": "Sunshine across green ridges",
+      "size": "1920x640"
+    },
+    {
+      "id": 116,
+      "slot": "Contact banner",
+      "url": "/salikram/photos/bell.webp",
+      "alt": "A hanging bell with mountains beyond",
+      "size": "1920x640",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 89,
+      "slot": "About banner",
+      "url": "/salikram/photos/low-clouds.webp",
+      "alt": "Clouds floating over a green valley",
+      "size": "1920x640"
+    },
+    {
+      "id": 96,
+      "slot": "Articles fallback",
+      "url": "/salikram/photos/temple.webp",
+      "alt": "A temple against a blue sky",
+      "size": "1600x900",
+      "caption": "Temple"
+    },
+    {
+      "id": 120,
+      "slot": "Footer",
+      "url": "/salikram/photos/ridge-path.webp",
+      "alt": "A path along the crest of a ridge",
+      "size": "1920x420",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 73,
+      "slot": "Admin background",
+      "url": "/salikram/photos/snow-shadow.webp",
+      "alt": "A mountain valley in shadow",
+      "size": "1920x1080",
+      "location": "On the way to Mustang",
+      "caption": "Grade 12 tour, on the way to Mustang, March 2020"
+    },
+    {
+      "id": 167,
+      "slot": "Admin mobile",
+      "url": "/salikram/photos/tree-sky.webp",
+      "alt": "Dark trees framing snowy peaks",
+      "size": "900x1600"
+    },
+    {
+      "id": 135,
+      "slot": "Newsletter",
+      "url": "/salikram/photos/misty-village.webp",
+      "alt": "Mist rolling across a hillside settlement",
+      "size": "1920x640"
+    },
+    {
+      "id": 158,
+      "slot": "Travel feature",
+      "url": "/salikram/photos/paddle.webp",
+      "alt": "Paddling on a lake",
+      "size": "640x480",
+      "caption": "Lake"
+    },
+    {
+      "id": 30,
+      "slot": "Travel gallery",
+      "url": "/salikram/photos/cliff-walk.webp",
+      "alt": "Late light on a rocky slope",
+      "size": "900x1200",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 118,
+      "slot": "Culture gallery",
+      "url": "/salikram/photos/bronze-bell.webp",
+      "alt": "A bell suspended against distant hills",
+      "size": "1440x810",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    },
+    {
+      "id": 72,
+      "slot": "Landscape gallery",
+      "url": "/salikram/photos/snow-line.webp",
+      "alt": "Snow and clouds above a wooded valley",
+      "size": "1440x960",
+      "location": "On the way to Mustang",
+      "caption": "Grade 12 tour, on the way to Mustang, March 2020"
+    },
+    {
+      "id": 86,
+      "slot": "Personal space",
+      "url": "/salikram/photos/puppy.webp",
+      "alt": "A puppy held against the blue sky",
+      "size": "800x1000"
+    },
+    {
+      "id": 23,
+      "slot": "Personal gallery",
+      "url": "/salikram/photos/steps.webp",
+      "alt": "Steps up a grassy slope beneath scattered clouds",
+      "size": "900x1200"
+    },
+    {
+      "id": 144,
+      "slot": "Literature portrait",
+      "url": "/salikram/photos/winter-chair.webp",
+      "alt": "A seated portrait in a patterned sweater",
+      "size": "900x1200"
+    },
+    {
+      "id": 171,
+      "slot": "Travel strip",
+      "url": "/salikram/photos/panorama.webp",
+      "alt": "Warm light sweeping over a rocky ridge",
+      "size": "1269x276"
+    },
+    {
+      "id": 33,
+      "slot": "Social sharing",
+      "url": "/salikram/photos/share.webp",
+      "alt": "Layered blue ridges and a glowing horizon during the school visit to Kalinchok",
+      "size": "1200x630",
+      "location": "Kalinchok",
+      "caption": "School visit to Kalinchok, 17–18 January 2026"
+    }
+  ],
+  "films": [
+    {
+      "id": 163,
+      "title": "Mist between ridges",
+      "url": "/salikram/films/valley-mist.mp4",
+      "poster": "/salikram/films/valley-mist.webp",
+      "seconds": 12,
+      "muted": true
+    },
+    {
+      "id": 164,
+      "title": "A trail into the clouds",
+      "url": "/salikram/films/cloud-trail.mp4",
+      "poster": "/salikram/films/cloud-trail.webp",
+      "seconds": 12,
+      "muted": true
+    },
+    {
+      "id": 165,
+      "title": "Houses on a green hillside",
+      "url": "/salikram/films/hillside-homes.mp4",
+      "poster": "/salikram/films/hillside-homes.webp",
+      "seconds": 12,
+      "muted": true
+    },
+    {
+      "id": 166,
+      "title": "Above the clouds",
+      "url": "/salikram/films/above-the-clouds.mp4",
+      "poster": "/salikram/films/above-the-clouds.webp",
+      "seconds": 12,
+      "muted": true
+    }
+  ],
+  "portraitSource": "/salikram/brand/portrait-source.webp"
+}

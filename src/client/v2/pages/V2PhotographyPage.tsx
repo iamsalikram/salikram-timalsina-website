@@ -104,7 +104,11 @@ export function V2PhotographyPage({
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
         {/* Asymmetric Mosaic (2-col mobile matching 16-Mobile-Views, rich editorial grid desktop) */}
         {visiblePhotos.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-12">{t('common.empty')}</p>
+          <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#1C3554] bg-white/60 dark:bg-[#0D223B]/60 px-6 py-14 text-center">
+            <p className="text-sm text-[#64748B] dark:text-slate-400">
+              {v2Config.emptyStates?.photography || 'New photographs will appear here soon.'}
+            </p>
+          </div>
         ) : (
           <div className="columns-2 md:columns-3 gap-4 space-y-4">
             {visiblePhotos.map((ph, idx) => (

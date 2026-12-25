@@ -242,12 +242,27 @@ export class SqliteCmsRepository implements CmsRepository {
       now
     );
 
-    // Users
+    const seedDemo = process.env.SEED_DEMO_DATA === '1';
+
+    // Users (minimal owner placeholder if absent; never overwrites credentials/MFA)
     const insUser = this.db.prepare(
       'INSERT INTO users (id, email, name, role, permissions_json, password_hash, mfa_enabled, status, last_login_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     for (const u of SEED_USERS) {
       insUser.run(u.id, u.email, u.name, u.role, JSON.stringify(u.permissions), null, u.mfaEnabled ? 1 : 0, u.status, u.lastLoginAt, u.createdAt);
+    }
+
+    // Essential structural pages (About, Contact, Privacy Policy, Terms of Service)
+    const insPage = this.db.prepare(
+      'INSERT INTO pages (id, slug, title, template, status, content_json, seo_title, seo_description, show_in_sitemap, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for (const p of SEED_PAGES) {
+      insPage.run(p.id, p.slug, p.title, p.template, p.status, JSON.stringify(p.content), p.seoTitle ?? null, p.seoDescription ?? null, p.showInSitemap ? 1 : 0, p.updatedAt, p.createdAt);
+    }
+
+    // Sample/demo content is STRICTLY opt-in for isolated automated tests only.
+    if (!seedDemo) {
+      return;
     }
 
     // Articles
@@ -280,14 +295,6 @@ export class SqliteCmsRepository implements CmsRepository {
         a.createdAt,
         a.updatedAt
       );
-    }
-
-    // Pages
-    const insPage = this.db.prepare(
-      'INSERT INTO pages (id, slug, title, template, status, content_json, seo_title, seo_description, show_in_sitemap, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    );
-    for (const p of SEED_PAGES) {
-      insPage.run(p.id, p.slug, p.title, p.template, p.status, JSON.stringify(p.content), p.seoTitle ?? null, p.seoDescription ?? null, p.showInSitemap ? 1 : 0, p.updatedAt, p.createdAt);
     }
 
     // Videos
@@ -3023,3 +3030,386 @@ export class SqliteCmsRepository implements CmsRepository {
     return prefs;
   }
 }
+
+export interface LocalDemoCleanupResult {
+  dbPath: string;
+  backupPath: string | null;
+  removedByTable: Record<string, number>;
+  totalRemoved: number;
+}
+
+/**
+ * Safely removes ONLY untouched sample/demo seed records from a LOCAL SQLite preview database.
+ * - Creates a consistent timestamped backup before deleting anything.
+ * - Never deletes modified or user-created records.
+ * - Never touches users, auth/owner/MFA/recovery tables, site_settings, website_versions,
+ *   admin_login_appearance, pages, or genuine media.
+ * - Strictly for local Node.js SQLite files — never runs against Cloudflare D1.
+ */
+export function cleanupUntouchedDemoRecords(
+  dbFilePath = path.resolve(process.cwd(), 'data/salikram-dev-preview.db')
+): LocalDemoCleanupResult {
+  const resolved = path.resolve(dbFilePath);
+  if (!fs.existsSync(resolved)) {
+    return { dbPath: resolved, backupPath: null, removedByTable: {}, totalRemoved: 0 };
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const parsed = path.parse(resolved);
+  const backupPath = path.join(parsed.dir, `${parsed.name}.backup-${stamp}${parsed.ext || '.db'}`);
+
+  const db = new DatabaseSync(resolved);
+  const removedByTable: Record<string, number> = {};
+  const countTable = (name: string, n: number) => {
+    if (n > 0) removedByTable[name] = (removedByTable[name] || 0) + n;
+  };
+
+  try {
+    db.exec('PRAGMA busy_timeout = 5000;');
+    // Consistent backup including any WAL frames
+    try {
+      const escapedBackup = backupPath.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedBackup}';`);
+    } catch {
+      fs.copyFileSync(resolved, backupPath);
+    }
+
+    const delArticle = db.prepare(
+      `DELETE FROM articles
+       WHERE id = ? AND slug = ? AND title = ? AND excerpt = ? AND body_html = ?
+         AND quote_text IS ? AND quote_author IS ? AND category = ? AND tags_json = ?
+         AND cover_image = ? AND cover_crop IS ? AND author_name = ? AND status = ?
+         AND featured = ? AND reading_time = ? AND comments_enabled = ?
+         AND seo_title IS ? AND seo_description IS ? AND published_at IS ?
+         AND scheduled_at IS ? AND created_at = ? AND updated_at = ?`
+    );
+    for (const a of SEED_ARTICLES) {
+      countTable(
+        'articles',
+        Number(
+          delArticle.run(
+            a.id,
+            a.slug,
+            a.title,
+            a.excerpt,
+            a.bodyHtml,
+            a.quoteText ?? null,
+            a.quoteAuthor ?? null,
+            a.category,
+            JSON.stringify(a.tags),
+            a.coverImage,
+            a.coverCrop ?? 'center',
+            a.authorName,
+            a.status,
+            a.featured ? 1 : 0,
+            a.readingTime,
+            a.commentsEnabled ? 1 : 0,
+            a.seoTitle ?? null,
+            a.seoDescription ?? null,
+            a.publishedAt ?? null,
+            a.scheduledAt ?? null,
+            a.createdAt,
+            a.updatedAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delVideo = db.prepare(
+      `DELETE FROM videos
+       WHERE id = ? AND slug = ? AND title = ? AND description = ? AND category = ?
+         AND duration = ? AND thumbnail_url = ? AND source_type = ? AND source_url = ?
+         AND status = ? AND sort_order = ? AND published_at = ? AND created_at = ?`
+    );
+    for (const v of SEED_VIDEOS) {
+      countTable(
+        'videos',
+        Number(
+          delVideo.run(
+            v.id,
+            v.slug,
+            v.title,
+            v.description,
+            v.category,
+            v.duration,
+            v.thumbnailUrl,
+            v.sourceType,
+            v.sourceUrl,
+            v.status,
+            v.sortOrder,
+            v.publishedAt,
+            v.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delPhoto = db.prepare(
+      `DELETE FROM gallery_photos
+       WHERE id = ? AND album_id = ? AND title = ? AND caption IS ? AND alt_text = ?
+         AND image_url = ? AND crop_mode IS ? AND sort_order = ? AND created_at = ?`
+    );
+    for (const ph of SEED_PHOTOS) {
+      countTable(
+        'gallery_photos',
+        Number(
+          delPhoto.run(
+            ph.id,
+            ph.albumId,
+            ph.title,
+            ph.caption ?? null,
+            ph.altText,
+            ph.imageUrl,
+            ph.cropMode ?? 'cover',
+            ph.sortOrder,
+            ph.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    // Only delete a seed album if it is untouched AND still has zero remaining photos
+    const delAlbum = db.prepare(
+      `DELETE FROM gallery_albums
+       WHERE id = ? AND slug = ? AND title = ? AND description = ? AND category = ?
+         AND cover_image = ? AND status = ? AND published_at = ? AND created_at = ?
+         AND NOT EXISTS (SELECT 1 FROM gallery_photos WHERE album_id = ?)`
+    );
+    for (const al of SEED_ALBUMS) {
+      countTable(
+        'gallery_albums',
+        Number(
+          delAlbum.run(
+            al.id,
+            al.slug,
+            al.title,
+            al.description,
+            al.category,
+            al.coverImage,
+            al.status,
+            al.publishedAt,
+            al.createdAt,
+            al.id
+          ).changes || 0
+        )
+      );
+    }
+
+    const delDoc = db.prepare(
+      `DELETE FROM documents
+       WHERE id = ? AND slug = ? AND title = ? AND file_name = ? AND file_type = ?
+         AND file_size = ? AND file_url = ? AND description = ? AND category = ?
+         AND allow_preview = ? AND allow_download = ? AND version = ? AND status = ?
+         AND published_at = ? AND created_at = ?`
+    );
+    for (const d of SEED_DOCUMENTS) {
+      countTable(
+        'documents',
+        Number(
+          delDoc.run(
+            d.id,
+            d.slug,
+            d.title,
+            d.fileName,
+            d.fileType,
+            d.fileSize,
+            d.fileUrl,
+            d.description,
+            d.category,
+            d.allowPreview ? 1 : 0,
+            d.allowDownload ? 1 : 0,
+            d.version,
+            d.status,
+            d.publishedAt,
+            d.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delMedia = db.prepare(
+      `DELETE FROM media_assets
+       WHERE id = ? AND folder = ? AND file_name = ? AND mime_type = ? AND size_bytes = ?
+         AND url = ? AND alt_text IS ? AND caption IS ? AND width IS ? AND height IS ?
+         AND created_at = ?`
+    );
+    for (const m of SEED_MEDIA) {
+      countTable(
+        'media_assets',
+        Number(
+          delMedia.run(
+            m.id,
+            m.folder,
+            m.fileName,
+            m.mimeType,
+            m.sizeBytes,
+            m.url,
+            m.altText ?? null,
+            m.caption ?? null,
+            m.width ?? null,
+            m.height ?? null,
+            m.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delComment = db.prepare(
+      `DELETE FROM comments
+       WHERE id = ? AND target_type = ? AND target_slug = ? AND target_title = ?
+         AND author_name = ? AND author_email IS ? AND content = ? AND reply_text IS ?
+         AND status = ? AND created_at = ?`
+    );
+    for (const c of SEED_COMMENTS) {
+      countTable(
+        'comments',
+        Number(
+          delComment.run(
+            c.id,
+            c.targetType,
+            c.targetSlug,
+            c.targetTitle,
+            c.authorName,
+            c.authorEmail ?? null,
+            c.content,
+            c.replyText ?? null,
+            c.status,
+            c.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delMessage = db.prepare(
+      `DELETE FROM messages
+       WHERE id = ? AND sender_name = ? AND sender_email = ? AND subject = ?
+         AND category = ? AND body = ? AND status = ? AND delivery_status = ?
+         AND reply_body IS ? AND created_at = ?`
+    );
+    for (const m of SEED_MESSAGES) {
+      countTable(
+        'messages',
+        Number(
+          delMessage.run(
+            m.id,
+            m.senderName,
+            m.senderEmail,
+            m.subject,
+            m.category,
+            m.body,
+            m.status,
+            m.deliveryStatus,
+            m.replyBody ?? null,
+            m.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delSub = db.prepare(
+      `DELETE FROM newsletter_subscribers
+       WHERE id = ? AND LOWER(email) = LOWER(?) AND name IS ? AND group_name = ?
+         AND status = ? AND consent_at = ? AND created_at = ?`
+    );
+    for (const s of SEED_SUBSCRIBERS) {
+      countTable(
+        'newsletter_subscribers',
+        Number(
+          delSub.run(
+            s.id,
+            s.email,
+            s.name ?? null,
+            s.groupName,
+            s.status,
+            s.consentAt,
+            s.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delAnn = db.prepare(
+      `DELETE FROM announcements
+       WHERE id = ? AND text = ? AND label = ? AND href = ? AND pinned = ?
+         AND priority = ? AND active = ? AND created_at = ?`
+    );
+    for (const a of SEED_ANNOUNCEMENTS) {
+      countTable(
+        'announcements',
+        Number(
+          delAnn.run(
+            a.id,
+            a.text,
+            a.label,
+            a.href,
+            a.pinned ? 1 : 0,
+            a.priority,
+            a.active ? 1 : 0,
+            a.createdAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delAd = db.prepare(
+      `DELETE FROM ad_slots
+       WHERE id = ? AND slot_key = ? AND name = ? AND recommended_size = ?
+         AND enabled = ? AND mode = ? AND custom_image_url IS ? AND custom_link_url IS ?
+         AND custom_label IS ? AND impressions = ? AND clicks = ?
+         AND devices_json = ? AND updated_at = ?`
+    );
+    for (const ad of SEED_AD_SLOTS) {
+      countTable(
+        'ad_slots',
+        Number(
+          delAd.run(
+            ad.id,
+            ad.slotKey,
+            ad.name,
+            ad.recommendedSize,
+            ad.enabled ? 1 : 0,
+            ad.mode,
+            ad.customImageUrl ?? null,
+            ad.customLinkUrl ?? null,
+            ad.customLabel ?? null,
+            ad.impressions,
+            ad.clicks,
+            JSON.stringify(ad.devices),
+            ad.updatedAt
+          ).changes || 0
+        )
+      );
+    }
+
+    const delAudit = db.prepare(
+      `DELETE FROM audit_logs
+       WHERE id = ? AND actor_email = ? AND actor_name = ? AND action = ?
+         AND entity_type = ? AND entity_id IS ? AND summary = ? AND icon_type = ?
+         AND created_at = ?`
+    );
+    for (const l of SEED_AUDIT_LOGS) {
+      countTable(
+        'audit_logs',
+        Number(
+          delAudit.run(
+            l.id,
+            l.actorEmail,
+            l.actorName,
+            l.action,
+            l.entityType,
+            l.entityId ?? null,
+            l.summary,
+            l.iconType,
+            l.createdAt
+          ).changes || 0
+        )
+      );
+    }
+  } finally {
+    db.close();
+  }
+
+  const totalRemoved = Object.values(removedByTable).reduce((acc, n) => acc + n, 0);
+  return { dbPath: resolved, backupPath, removedByTable, totalRemoved };
+}
+

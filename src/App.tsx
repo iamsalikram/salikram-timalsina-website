@@ -58,6 +58,14 @@ const EMPTY_BOOTSTRAP_FALLBACK: PublicBootstrapData = {
 
 function canShowInstantWelcome(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (
+    clean.startsWith('/newsletter/') ||
+    clean === '/reset-password' ||
+    clean === '/forgot-password' ||
+    clean.startsWith('/admin')
+  ) {
+    return false;
+  }
   if (clean === '/welcome') return true;
   if (clean !== '/') return false;
   if (typeof window === 'undefined') return true;

@@ -402,8 +402,8 @@ export function V2LearningResourcesPage({
             {unitList.length === 0 ? (
               <div className="p-8 rounded-xl bg-white dark:bg-[#0D223B] border border-[#E5E7EB] dark:border-[#1C3554] text-center text-sm text-[#64748B] dark:text-slate-400">
                 {locale === 'ne'
-                  ? 'अहिले यस फिल्टरमा कुनै शैक्षिक सामग्री प्रकाशित गरिएको छैन।'
-                  : 'No curriculum resources match this filter yet. Add files via Admin → Documents.'}
+                  ? 'अहिले शैक्षिक सामग्रीहरू तयार हुँदैछन्।'
+                  : v2Config.emptyStates?.resources || 'Learning resources are being prepared.'}
               </div>
             ) : (
               <div className="space-y-2">

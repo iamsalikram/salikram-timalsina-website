@@ -98,7 +98,11 @@ export function V2ArticlesPage({
           <div className="lg:col-span-8 space-y-6">
             <V2SectionHeading title={t('articles.latest')} />
             {paged.length === 0 ? (
-              <p className="text-sm text-[#64748B] dark:text-slate-400 py-10">{t('common.empty')}</p>
+              <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#1C3554] bg-white/60 dark:bg-[#0D223B]/60 px-6 py-12 text-center">
+                <p className="text-sm text-[#64748B] dark:text-slate-400">
+                  {v2Config.emptyStates?.articles || 'No articles published yet.'}
+                </p>
+              </div>
             ) : (
               <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554]">
                 {paged.map((art) => (
@@ -108,7 +112,7 @@ export function V2ArticlesPage({
                       className="sm:w-56 aspect-[16/10] rounded-xl overflow-hidden bg-[#0D223B] shrink-0"
                     >
                       <V2ResilientImg
-                        src={art.coverImage}
+                        src={art.coverImage || v2Config.assets.articlesFallbackUrl || ''}
                         alt={art.title}
                         fallbackTitle={art.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

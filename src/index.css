@@ -208,49 +208,77 @@
   background: transparent;
 }
 
-/* Cinematic Welcome -> Digital Space Entry Transition (~950ms) */
+/* Welcome -> Digital Space Depth-Zoom Transition (~900ms) */
+.ds-welcome-stage {
+  perspective: 850px;
+  perspective-origin: 60% 55%;
+  transform-style: preserve-3d;
+}
 .ds-welcome-bg {
-  transform: scale(1);
-  transition: transform 950ms cubic-bezier(0.22, 1, 0.36, 1), opacity 900ms ease;
+  transform: translate3d(0, 0, 0);
+  transform-origin: 60% 55%;
   will-change: transform, opacity;
 }
 .ds-welcome-bg-exit {
-  transform: scale(1.075);
+  animation: ds-ridge-depth-zoom 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes ds-ridge-depth-zoom {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 545px);
+  }
 }
 .ds-welcome-content {
   opacity: 1;
   transform: translate3d(0, 0, 0);
-  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 60% 55%;
   will-change: opacity, transform;
 }
 .ds-welcome-content-exit {
-  opacity: 0;
-  transform: translate3d(0, -18px, 0);
+  animation: ds-foreground-exit 460ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+@keyframes ds-foreground-exit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 180px);
+  }
 }
 .ds-welcome-exit {
-  animation: ds-welcome-fade-out 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: ds-welcome-dissolve 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-@keyframes ds-welcome-fade-out {
-  0% { opacity: 1; }
-  45% { opacity: 0.92; }
-  100% { opacity: 0; }
+@keyframes ds-welcome-dissolve {
+  0% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .ds-home-reveal {
-  animation: ds-home-depth-in 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: ds-home-depth-in 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 @keyframes ds-home-depth-in {
   0% {
-    opacity: 0;
-    transform: scale(0.985) translate3d(0, 14px, 0);
+    opacity: 0.92;
   }
   100% {
     opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ds-welcome-bg,
+  .ds-welcome-bg-exit,
   .ds-welcome-content,
+  .ds-welcome-content-exit,
   .ds-welcome-exit,
   .ds-home-reveal {
     animation: none !important;

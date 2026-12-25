@@ -25,13 +25,18 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          // Exclude design-board reference images from production asset bundle
-          const aistudioRefDir = path.resolve(distDir, 'assets/aistudio');
-          if (fs.existsSync(aistudioRefDir)) {
-            fs.rmSync(aistudioRefDir, {recursive: true, force: true});
+          // Exclude design-board reference images, dev preview uploads, and raw personal asset packs from production bundles
+          for (const excluded of ['assets/aistudio', 'uploads', 'salikram']) {
+            const targetDir = path.resolve(distDir, excluded);
+            if (fs.existsSync(targetDir)) {
+              fs.rmSync(targetDir, {recursive: true, force: true});
+            }
           }
           if (fs.existsSync(distDir)) {
-            fs.writeFileSync(path.join(distDir, '.assetsignore'), 'assets/aistudio/\nassets/aistudio/*\n');
+            fs.writeFileSync(
+              path.join(distDir, '.assetsignore'),
+              ['assets/aistudio/', 'assets/aistudio/*', 'uploads/', 'uploads/*', 'salikram/', 'salikram/*'].join('\n') + '\n'
+            );
           }
         },
       },

@@ -29,10 +29,10 @@ function wrapSecurityEmailHtml(params: {
   footerNote?: string;
 }): string {
   const safeLogo = params.logoUrl ? sanitizeUrl(params.logoUrl) : '';
-  const logoHtml =
-    safeLogo && safeLogo !== '#'
-      ? `<img src="${escapeHtml(safeLogo)}" alt="ST" width="40" height="40" style="display:block;border-radius:8px;border:1px solid rgba(255,255,255,0.18);" />`
-      : `<div style="width:40px;height:40px;border-radius:8px;background:#FF7000;color:#FFFFFF;font-family:Georgia,serif;font-weight:700;font-size:18px;line-height:40px;text-align:center;">ST</div>`;
+  const hasPublicHttpsLogo = Boolean(safeLogo && safeLogo.startsWith('https://'));
+  const logoHtml = hasPublicHttpsLogo
+    ? `<td style="vertical-align:middle;padding-right:14px;"><img src="${escapeHtml(safeLogo)}" alt="Salikram Timalsina" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,112,0,0.55);" /></td>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -50,7 +50,7 @@ function wrapSecurityEmailHtml(params: {
             <td style="background-color:#081B32;padding:24px 28px;border-bottom:3px solid #FF7000;">
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td style="vertical-align:middle;padding-right:14px;">${logoHtml}</td>
+                  ${logoHtml}
                   <td style="vertical-align:middle;">
                     <div style="font-family:Georgia,serif;font-size:18px;font-weight:700;color:#FFFFFF;line-height:1.25;">Salikram Timalsina</div>
                     <div style="font-size:12px;color:#CBD5E1;letter-spacing:0.04em;text-transform:uppercase;margin-top:2px;">Private Administration Console</div>

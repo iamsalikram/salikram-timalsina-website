@@ -39,6 +39,11 @@ export const SITE_IDENTITY_ASSET_KEYS = [
   'faviconUrl',
   'browserIconUrl',
   'appleTouchIconUrl',
+  'appIconUrl',
+  'loginLogoUrl',
+  'loginBackgroundDesktopUrl',
+  'loginBackgroundMobileUrl',
+  'articlesFallbackUrl',
   'valleyFooterStrip',
   'socialShareImageUrl',
 ] as const satisfies ReadonlyArray<keyof V2BrandAssetsConfig>;
@@ -55,6 +60,7 @@ export const SITE_IDENTITY_BANNER_KEYS = [
   'socialBanner',
   'lifeLatelyBanner',
   'contactBanner',
+  'newsletterBanner',
 ] as const satisfies ReadonlyArray<keyof V2BrandAssetsConfig>;
 
 export type SiteIdentityBannerKey = (typeof SITE_IDENTITY_BANNER_KEYS)[number];
@@ -77,6 +83,11 @@ export interface ResolvedSiteIdentity {
   welcomeSubtitle: string;
   welcomeSubtitleNe: string;
   welcomeBackdropUrl: string;
+  welcomeDesktopBackdropUrl: string;
+  welcomeMobileBackdropUrl: string;
+  welcomePortraitUrl: string;
+  welcomeMobilePortraitUrl: string;
+  showMainPortrait: boolean;
   welcomeLogoUrl: string;
   headerLogoLightUrl: string;
   headerLogoDarkUrl: string;
@@ -92,6 +103,9 @@ export interface ResolvedSiteIdentity {
   faviconUrl: string;
   browserIconUrl: string;
   appleTouchIconUrl: string;
+  appIconUrl: string;
+  newsletterBannerUrl: string;
+  articlesFallbackUrl: string;
   valleyFooterStripUrl: string;
   socialShareImageUrl: string;
 }
@@ -200,6 +214,11 @@ export function resolveSiteIdentity(
     welcome.backgroundImage && welcome.backgroundImage !== defaults.welcome.backgroundImage
       ? welcome.backgroundImage
       : String(assets.welcomeBackdrop || welcome.backgroundImage || defaults.welcome.backgroundImage);
+  const welcomeDesktopBackdropUrl = welcomeBackdropUrl;
+  const welcomeMobileBackdropUrl = String(welcome.mobileBackgroundImage || '').trim() || welcomeDesktopBackdropUrl;
+  const welcomePortraitUrl = String(welcome.portraitImage || '').trim();
+  const welcomeMobilePortraitUrl = String(welcome.mobilePortraitImage || '').trim() || welcomePortraitUrl;
+  const showMainPortrait = welcome.showMainPortrait === true;
 
   const primaryLogo = String(assets.primaryLogoUrl || '').trim();
   const headerLogoLightUrl = String(assets.logoLightUrl || '').trim() || primaryLogo;
@@ -240,6 +259,9 @@ export function resolveSiteIdentity(
   const browserIconUrl = String(assets.browserIconUrl || '').trim();
   const faviconUrl = String(assets.faviconUrl || '').trim() || browserIconUrl;
   const appleTouchIconUrl = String(assets.appleTouchIconUrl || '').trim();
+  const appIconUrl = String(assets.appIconUrl || '').trim() || browserIconUrl;
+  const newsletterBannerUrl = String(assets.newsletterBanner || '').trim();
+  const articlesFallbackUrl = String(assets.articlesFallbackUrl || '').trim();
   const valleyFooterStripUrl = String(assets.valleyFooterStrip || defaults.assets.valleyFooterStrip || '').trim();
   const socialShareImageUrl = String(assets.socialShareImageUrl || '').trim();
 
@@ -261,6 +283,11 @@ export function resolveSiteIdentity(
     welcomeSubtitle,
     welcomeSubtitleNe,
     welcomeBackdropUrl,
+    welcomeDesktopBackdropUrl,
+    welcomeMobileBackdropUrl,
+    welcomePortraitUrl,
+    welcomeMobilePortraitUrl,
+    showMainPortrait,
     welcomeLogoUrl,
     headerLogoLightUrl,
     headerLogoDarkUrl,
@@ -276,6 +303,9 @@ export function resolveSiteIdentity(
     faviconUrl,
     browserIconUrl,
     appleTouchIconUrl,
+    appIconUrl,
+    newsletterBannerUrl,
+    articlesFallbackUrl,
     valleyFooterStripUrl,
     socialShareImageUrl,
   };

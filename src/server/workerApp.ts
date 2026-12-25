@@ -1,7 +1,4 @@
-import {
-  DEFAULT_HOME_LAYOUT,
-  DEMO_ADMIN_OVERVIEW,
-} from '../shared/defaults';
+import { DEFAULT_HOME_LAYOUT } from '../shared/defaults';
 import {
   computeRetryAfterSeconds,
   evaluateMaintenanceForPath,
@@ -37,6 +34,15 @@ import { handleAdminAuthRoute, resolveAuthContext } from './adminAuthHandlers';
 import { V2Repository } from './db/v2Repo';
 import { handleAdminV2Route, handlePublicV2Route } from './v2Handlers';
 import { mergeCommunicationSettings, serializePublicSiteSettings } from '../shared/communication';
+import {
+  ALLOWED_BULK_IMPORT_MIMES,
+  buildDraftPatchFromManifestAssignments,
+  normalizeSalikramRelativePath,
+  resolveManifestTarget,
+  validateMediaFileSignature,
+  type StagedAssetAssignment,
+} from '../shared/salikramManifest';
+import type { V2SiteConfig } from '../shared/v2Types';
 import type { CloudflareEmailBindingLike } from './emailProviders';
 import type {
   AdSlotRecord,
@@ -252,6 +258,9 @@ function checkPermissionForPath(user: UserRecord, method: string, pathname: stri
   if (pathname.startsWith('/api/admin/videos')) return hasPermission(user, 'videos.write');
   if (pathname.startsWith('/api/admin/gallery')) return hasPermission(user, 'gallery.write');
   if (pathname.startsWith('/api/admin/documents')) return hasPermission(user, 'documents.write');
+  if (pathname.startsWith('/api/admin/media/bulk-import') || pathname.startsWith('/api/admin/media/manifest-stage') || pathname.startsWith('/api/admin/media/manifest-undo')) {
+    return false; // Owner already returned true at top of checkPermissionForPath
+  }
   if (pathname.startsWith('/api/admin/upload') || pathname.startsWith('/api/admin/media')) return hasPermission(user, 'media.write');
   if (pathname.startsWith('/api/admin/comments')) return hasPermission(user, 'comments.moderate');
   if (pathname.startsWith('/api/admin/messages') || pathname.startsWith('/api/admin/comm') || pathname.startsWith('/api/admin/email')) return hasPermission(user, 'messages.write');
@@ -1825,6 +1834,231 @@ async function handleAdminApi(
     };
     await repo.upsertMedia(asset);
     return send(asset, 201);
+  }
+  if (pathname === '/api/admin/media/bulk-import' && method === 'POST') {
+    if (user.role !== 'owner') return send({ error: 'Only the website owner can bulk-import assets.' }, 403);
+    const body = (await request.json().catch(() => ({}))) as {
+      relativePath?: string;
+      fileName?: string;
+      mimeType?: string;
+      base64Data?: string;
+      altText?: string;
+      caption?: string;
+      location?: string;
+    };
+    const normPath = normalizeSalikramRelativePath(String(body.relativePath || body.fileName || ''));
+    if (!normPath) {
+      return send({ error: 'Invalid or disallowed manifest path.' }, 400);
+    }
+    const target = resolveManifestTarget(normPath);
+    if (!target) {
+      return send({ error: `Path "${normPath}" is not in the recognized asset manifest.` }, 400);
+    }
+    const claimedMime = String(body.mimeType || '').toLowerCase();
+    const isAllowedMime =
+      !claimedMime || (ALLOWED_BULK_IMPORT_MIMES as readonly string[]).includes(claimedMime);
+    if (!isAllowedMime) {
+      return send({ error: `Unsupported file type: ${claimedMime}` }, 400);
+    }
+    const cleanBase64 = String(body.base64Data || '').replace(/^data:[^;]+;base64,/, '');
+    if (!cleanBase64) return send({ error: 'Missing file data.' }, 400);
+    let bin: string;
+    try {
+      bin = atob(cleanBase64);
+    } catch {
+      return send({ error: 'Invalid base64 file encoding.' }, 400);
+    }
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    const sigCheck = validateMediaFileSignature(bytes, claimedMime, target.fileName);
+    if (!sigCheck.ok || !sigCheck.detectedMime) {
+      return send({ error: sigCheck.error || 'File signature validation failed.' }, 400);
+    }
+    const maxBytes = sigCheck.detectedMime === 'video/mp4' ? 12_000_000 : 4_500_000;
+    if (bytes.byteLength > maxBytes) {
+      return send({ error: `File exceeds ${sigCheck.detectedMime === 'video/mp4' ? '12 MB' : '4.5 MB'} limit.` }, 400);
+    }
+
+    const hashBuf = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    const hashHex = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    const shortHash = hashHex.slice(0, 16);
+    const dedupeId = `sk-${shortHash}`;
+    const safeFileName = `sk-${shortHash}-${target.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const existingAll = await repo.listMedia();
+    const existing = existingAll.find(
+      (m) => m.id === dedupeId || m.fileName === safeFileName || m.fileName.startsWith(`sk-${shortHash}-`)
+    );
+    if (existing) {
+      return send({ asset: existing, deduplicated: true, sha256: hashHex, target, relativePath: normPath }, 200);
+    }
+
+    if (!env.MEDIA_BUCKET) return send({ error: 'R2 MEDIA_BUCKET is not bound.' }, 503);
+    const mediaHost = env.MEDIA_DOMAIN || 'media.salikramtimalsina.com.np';
+    const safeFolder = target.collection.replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+    const objectKey = `${safeFolder}/${safeFileName}`;
+    if (!isSafePublicMediaKey(objectKey)) {
+      return send({ error: 'Invalid destination media key.' }, 400);
+    }
+    await env.MEDIA_BUCKET.put(objectKey, bytes, {
+      httpMetadata: {
+        contentType: sigCheck.detectedMime,
+        cacheControl: 'public, max-age=31536000, immutable',
+      },
+    });
+    const baseCaption = body.caption ?? (target.kind === 'photo' ? target.entry.caption : undefined);
+    const resolvedLocation = body.location ?? (target.kind === 'photo' ? target.entry.location : undefined);
+    const resolvedCaption =
+      baseCaption && resolvedLocation && !baseCaption.toLowerCase().includes(resolvedLocation.toLowerCase())
+        ? `${baseCaption} (${resolvedLocation})`
+        : baseCaption || resolvedLocation;
+    const asset: MediaAssetRecord = {
+      id: dedupeId,
+      folder: safeFolder,
+      fileName: safeFileName,
+      mimeType: sigCheck.detectedMime,
+      sizeBytes: bytes.byteLength,
+      url: `https://${mediaHost}/${objectKey}`,
+      altText: body.altText ?? target.alt,
+      caption: resolvedCaption,
+      createdAt: new Date().toISOString(),
+    };
+    await repo.upsertMedia(asset);
+    return send({ asset, deduplicated: false, sha256: hashHex, target, relativePath: normPath, location: resolvedLocation }, 201);
+  }
+  if (pathname === '/api/admin/media/manifest-stage' && method === 'POST') {
+    if (user.role !== 'owner') return send({ error: 'Only the website owner can stage manifest assignments.' }, 403);
+    const body = (await request.json().catch(() => ({}))) as {
+      assignments?: StagedAssetAssignment[];
+      allowOverwriteExisting?: boolean;
+      applyLoginAppearance?: boolean;
+    };
+    const assignments = Array.isArray(body.assignments) ? body.assignments : [];
+    if (assignments.length === 0) return send({ error: 'No asset assignments provided.' }, 400);
+    const currentDraft = await v2Repo.getV2DraftConfig();
+    const staged = buildDraftPatchFromManifestAssignments(currentDraft, assignments, {
+      allowOverwriteExisting: body.allowOverwriteExisting === true,
+    });
+    const savedDraft = await v2Repo.saveV2DraftConfig(
+      staged.nextDraft,
+      user.email,
+      `Staged ${staged.appliedSlots.length} Salikram manifest asset(s) as draft`
+    );
+    const existingVideos = await repo.listVideos(true);
+    const createdVideoIds: string[] = [];
+    const previousVideoSnapshots: Array<typeof existingVideos[number]> = [];
+    const skippedVideos: Array<{ slug: string; title: string; reason: string }> = [];
+    for (const film of staged.filmDrafts) {
+      const slug = `salikram-${film.id}`;
+      const match = existingVideos.find((v) => v.slug === slug || v.sourceUrl === film.sourceUrl);
+      if (match) {
+        if (match.status === 'published') {
+          // Never silently modify a published video during draft staging
+          skippedVideos.push({ slug, title: match.title, reason: 'Existing published video preserved' });
+          continue;
+        }
+        // Only fill empty poster/duration on an existing draft video unless overwrite is requested
+        const nextThumb = match.thumbnailUrl && !body.allowOverwriteExisting ? match.thumbnailUrl : film.thumbnailUrl || match.thumbnailUrl;
+        const nextDuration = match.duration && !body.allowOverwriteExisting ? match.duration : film.duration;
+        if (nextThumb !== match.thumbnailUrl || nextDuration !== match.duration) {
+          previousVideoSnapshots.push(match);
+          await repo.upsertVideo({ ...match, thumbnailUrl: nextThumb, duration: nextDuration });
+        } else {
+          skippedVideos.push({ slug, title: match.title, reason: 'Existing draft video preserved' });
+        }
+        continue;
+      }
+      const newVideo = {
+        id: `vid-sk-${film.id}`,
+        slug,
+        title: film.title,
+        description: `${film.title} (${film.orientation})`,
+        category: 'Field Films',
+        duration: film.duration,
+        thumbnailUrl: film.thumbnailUrl || '',
+        sourceType: 'mp4' as const,
+        sourceUrl: film.sourceUrl,
+        views: 0,
+        status: 'draft' as const,
+        sortOrder: film.id,
+        publishedAt: '',
+        createdAt: new Date().toISOString(),
+      };
+      await repo.upsertVideo(newVideo);
+      createdVideoIds.push(newVideo.id);
+    }
+
+    let previousLoginAppearance: Record<string, unknown> | null = null;
+    if (body.applyLoginAppearance === true && Object.keys(staged.loginAppearancePatch).length > 0 && env.DB) {
+      const authRepo = new AdminAuthRepository(createD1SqlDb(env.DB));
+      const currentAppearance = (await authRepo.getLoginAppearance()).appearance;
+      previousLoginAppearance = { ...currentAppearance };
+      await authRepo.saveLoginAppearance({ ...currentAppearance, ...staged.loginAppearancePatch }, user.email);
+    }
+
+    return send({
+      ok: true,
+      appliedSlots: staged.appliedSlots,
+      skippedSlots: staged.skippedSlots,
+      unassignedOptional: staged.unassignedOptional,
+      filmDrafts: staged.filmDrafts,
+      createdVideoIds,
+      previousVideoSnapshots,
+      skippedVideos,
+      previousSnapshot: staged.previousSnapshot,
+      previousLoginAppearance,
+      draftConfig: savedDraft,
+    });
+  }
+  if (pathname === '/api/admin/media/manifest-undo' && method === 'POST') {
+    if (user.role !== 'owner') return send({ error: 'Only the website owner can undo staged manifest assignments.' }, 403);
+    const body = (await request.json().catch(() => ({}))) as {
+      previousSnapshot?: V2SiteConfig;
+      createdVideoIds?: string[];
+      previousVideoSnapshots?: Array<Record<string, unknown>>;
+      previousLoginAppearance?: Record<string, unknown> | null;
+    };
+    if (!body.previousSnapshot || typeof body.previousSnapshot !== 'object') {
+      return send({ error: 'Missing previousSnapshot to restore.' }, 400);
+    }
+    const restored = await v2Repo.saveV2DraftConfig(
+      body.previousSnapshot,
+      user.email,
+      'Reverted last staged Salikram manifest assignment'
+    );
+    const deletedDraftVideoIds: string[] = [];
+    const restoredVideoIds: string[] = [];
+    const existingVideos = await repo.listVideos(true);
+    if (Array.isArray(body.createdVideoIds)) {
+      for (const vidId of body.createdVideoIds) {
+        if (typeof vidId !== 'string' || !vidId) continue;
+        const found = existingVideos.find((v) => v.id === vidId);
+        // Only delete videos created by that stage that are STILL drafts
+        if (found && found.status === 'draft') {
+          await repo.deleteVideo(vidId);
+          deletedDraftVideoIds.push(vidId);
+        }
+      }
+    }
+    if (Array.isArray(body.previousVideoSnapshots)) {
+      for (const snap of body.previousVideoSnapshots) {
+        const vidId = typeof snap?.id === 'string' ? snap.id : '';
+        if (!vidId) continue;
+        const found = existingVideos.find((v) => v.id === vidId);
+        if (found && found.status === 'draft') {
+          await repo.upsertVideo(snap as unknown as typeof existingVideos[number]);
+          restoredVideoIds.push(vidId);
+        }
+      }
+    }
+    let restoredLoginAppearance = false;
+    if (body.previousLoginAppearance && typeof body.previousLoginAppearance === 'object' && env.DB) {
+      const authRepo = new AdminAuthRepository(createD1SqlDb(env.DB));
+      await authRepo.saveLoginAppearance(body.previousLoginAppearance, user.email);
+      restoredLoginAppearance = true;
+    }
+    return send({ ok: true, draftConfig: restored, deletedDraftVideoIds, restoredVideoIds, restoredLoginAppearance });
   }
   if (pathname.startsWith('/api/admin/media/') && method === 'DELETE') {
     const id = pathname.slice('/api/admin/media/'.length);

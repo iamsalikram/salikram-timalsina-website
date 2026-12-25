@@ -214,11 +214,11 @@ export function AdminAuthShell({
           {appearance.logoUrl ? (
             <img
               src={appearance.logoUrl}
-              alt="ST"
-              className="w-11 h-11 rounded-md object-cover border border-white/25 bg-[#081B32]"
+              alt={displayName}
+              className="w-11 h-11 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50 bg-[#081B32]"
             />
           ) : (
-            <STLogoMark size={44} />
+            <STLogoMark size={44} name={displayName} />
           )}
           <div>
             <div
@@ -300,11 +300,11 @@ export function AdminAuthShell({
             {appearance.logoUrl ? (
               <img
                 src={appearance.logoUrl}
-                alt="ST"
-                className="w-10 h-10 rounded-md object-cover border border-white/25 bg-[#081B32] shrink-0"
+                alt={displayName}
+                className="w-10 h-10 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50 bg-[#081B32] shrink-0"
               />
             ) : (
-              <STLogoMark size={38} />
+              <STLogoMark size={38} name={displayName} />
             )}
             <div className="min-w-0">
               <div

@@ -286,21 +286,43 @@ export function V2HomePage({
                 )}
               </div>
 
-              <div className="lg:col-span-5 bg-[#FFF1E5]/70 dark:bg-[#0D223B] border border-[#FF7000]/20 dark:border-[#1C3554] rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-block w-6 h-[2px] bg-[#FF7000]" aria-hidden="true" />
-                  <h2 className="font-v2-serif font-bold text-2xl text-[#0B1930] dark:text-white">
-                    {t('home.subscribeTitle')}
-                  </h2>
+              <div className="lg:col-span-5 relative overflow-hidden bg-[#FFF1E5]/70 dark:bg-[#0D223B] border border-[#FF7000]/20 dark:border-[#1C3554] rounded-2xl p-6 sm:p-8 space-y-4">
+                {identity.newsletterBannerUrl && (
+                  <>
+                    <img
+                      src={identity.newsletterBannerUrl}
+                      alt={v2Config.imageFraming?.newsletterBanner?.altText || ''}
+                      aria-hidden={v2Config.imageFraming?.newsletterBanner?.altText ? undefined : true}
+                      className="absolute inset-0 w-full h-full object-cover"
+                      style={{
+                        objectPosition: `${v2Config.imageFraming?.newsletterBanner?.focalX ?? 50}% ${v2Config.imageFraming?.newsletterBanner?.focalY ?? 50}%`,
+                      }}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                    <div
+                      className="absolute inset-0 bg-gradient-to-br from-[#FFF8F2]/92 via-[#FFF1E5]/88 to-[#FFF1E5]/82 dark:from-[#081B32]/92 dark:via-[#0D223B]/88 dark:to-[#081B32]/84"
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
+                <div className="relative z-10 space-y-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-block w-6 h-[2px] bg-[#FF7000]" aria-hidden="true" />
+                    <h2 className="font-v2-serif font-bold text-2xl text-[#0B1930] dark:text-white">
+                      {t('home.subscribeTitle')}
+                    </h2>
+                  </div>
+                  <p className="text-sm text-[#374151] dark:text-slate-300 leading-relaxed">
+                    {t('home.subscribeSubtitle')}
+                  </p>
+                  <V2InlineNewsletter
+                    turnstileSiteKey={data.turnstileSiteKey || undefined}
+                    previewBlocked={previewBlocked}
+                    compact
+                  />
                 </div>
-                <p className="text-sm text-[#374151] dark:text-slate-300 leading-relaxed">
-                  {t('home.subscribeSubtitle')}
-                </p>
-                <V2InlineNewsletter
-                  turnstileSiteKey={data.turnstileSiteKey || undefined}
-                  previewBlocked={previewBlocked}
-                  compact
-                />
               </div>
             </div>
           </section>

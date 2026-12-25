@@ -40,6 +40,12 @@ export interface V2WelcomeConfig {
   textFade?: boolean;
   homeReveal?: boolean;
   displayMode?: 'first_visit' | 'every_session' | 'disabled';
+  showMainPortrait?: boolean;
+  autoEntryEnabled?: boolean;
+  autoEntrySeconds?: number;
+  motionEnabled?: boolean;
+  showPauseResume?: boolean;
+  showProgressBar?: boolean;
 }
 
 export interface V2ClockWeatherConfig {
@@ -123,6 +129,7 @@ export interface V2BrandAssetsConfig {
   logoLightUrl?: string;
   logoDarkUrl?: string;
   faviconUrl?: string;
+  faviconIcoUrl?: string;
   primaryLogoUrl?: string;
   welcomeLogoUrl?: string;
   mobileLogoUrl?: string;
@@ -134,6 +141,12 @@ export interface V2BrandAssetsConfig {
   adminAvatar?: string;
   browserIconUrl?: string;
   appleTouchIconUrl?: string;
+  appIconUrl?: string;
+  newsletterBanner?: string;
+  articlesFallbackUrl?: string;
+  loginLogoUrl?: string;
+  loginBackgroundDesktopUrl?: string;
+  loginBackgroundMobileUrl?: string;
   socialShareImageUrl?: string;
 }
 
@@ -147,6 +160,8 @@ export interface V2ImageFraming {
   brightness?: number;
   mobileUrl?: string;
   altText?: string;
+  caption?: string;
+  location?: string;
 }
 
 export interface V2SiteConfig {
@@ -176,6 +191,21 @@ export interface V2SiteConfig {
   imageFraming?: Record<string, V2ImageFraming>;
   pageVisibility?: Record<string, boolean>;
   pageUpdatedAt?: Record<string, string>;
+  emptyStates?: Partial<
+    Record<
+      | 'articles'
+      | 'literature'
+      | 'travel'
+      | 'photography'
+      | 'videos'
+      | 'resources'
+      | 'downloads'
+      | 'social'
+      | 'guestbook'
+      | 'lifeLately',
+      string
+    >
+  >;
 }
 
 export interface WebsiteVersionRecord {

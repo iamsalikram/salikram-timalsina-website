@@ -151,7 +151,6 @@ export function getDefaultAdminUiPreferences(): AdminUiPreferences {
     ],
     dashboardDensity: 'comfortable',
     editorAutoSaveSeconds: 20,
-    adminMode: 'simple',
     adminLocale: 'en',
     tourCompleted: false,
     keepMultipleGroupsOpen: false,

@@ -13,13 +13,6 @@ import { useRouter } from '../router';
 import { V2I18nProvider } from '../i18n/v2I18n';
 import { mergeV2SiteConfig } from '../../shared/v2Defaults';
 import { resolveSiteIdentity } from '../../shared/v2Identity';
-import {
-  V2_PREVIEW_GUESTBOOK,
-  V2_PREVIEW_LIFE_LATELY,
-  V2_PREVIEW_LITERATURE,
-  V2_PREVIEW_SOCIAL_POSTS,
-  V2_PREVIEW_TRAVEL,
-} from '../../shared/v2PreviewSeed';
 import type { V2PublicBundle } from '../../shared/v2Types';
 import { fetchSitePreviewBundle, fetchV2PublicBundle } from '../v2Api';
 import { V2Shell } from './components/V2Shell';
@@ -38,7 +31,7 @@ import { V2SocialWallPage } from './pages/V2SocialWallPage';
 import { V2ContactGuestbookPage } from './pages/V2ContactGuestbookPage';
 import { V2LifeLatelyPage } from './pages/V2LifeLatelyPage';
 
-const ENTER_TRANSITION_MS = 950;
+const ENTER_TRANSITION_MS = 900;
 
 function shouldShowWelcomeInitially(pathname: string, isPreviewMode: boolean): boolean {
   if (isPreviewMode) return false;
@@ -140,6 +133,7 @@ export function DigitalSpaceApp({
 
     upsertLink('link[rel="icon"]:not([sizes])', { rel: 'icon' }, identity.faviconUrl);
     upsertLink('link[rel="icon"][sizes="192x192"]', { rel: 'icon', sizes: '192x192' }, identity.browserIconUrl);
+    upsertLink('link[rel="icon"][sizes="512x512"]', { rel: 'icon', sizes: '512x512' }, identity.appIconUrl);
     upsertLink('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon' }, identity.appleTouchIconUrl);
 
     if (identity.siteDisplayName) {
@@ -162,6 +156,7 @@ export function DigitalSpaceApp({
   }, [
     identity.faviconUrl,
     identity.browserIconUrl,
+    identity.appIconUrl,
     identity.appleTouchIconUrl,
     identity.siteDisplayName,
     identity.websiteDescription,
@@ -169,38 +164,11 @@ export function DigitalSpaceApp({
     pathname,
   ]);
 
-  const allowSeedFallback = Boolean(!previewAuthError && (isPreviewMode || import.meta.env.DEV));
-
-  const literature =
-    bundle?.literature && bundle.literature.length > 0
-      ? bundle.literature
-      : allowSeedFallback
-      ? V2_PREVIEW_LITERATURE
-      : [];
-  const travel =
-    bundle?.travel && bundle.travel.length > 0
-      ? bundle.travel
-      : allowSeedFallback
-      ? V2_PREVIEW_TRAVEL
-      : [];
-  const socialPosts =
-    bundle?.socialPosts && bundle.socialPosts.length > 0
-      ? bundle.socialPosts
-      : allowSeedFallback
-      ? V2_PREVIEW_SOCIAL_POSTS
-      : [];
-  const guestbook =
-    bundle?.guestbook && bundle.guestbook.length > 0
-      ? bundle.guestbook
-      : allowSeedFallback
-      ? V2_PREVIEW_GUESTBOOK
-      : [];
-  const lifeLately =
-    bundle?.lifeLately && bundle.lifeLately.length > 0
-      ? bundle.lifeLately
-      : allowSeedFallback
-      ? V2_PREVIEW_LIFE_LATELY
-      : [];
+  const literature = bundle?.literature || [];
+  const travel = bundle?.travel || [];
+  const socialPosts = bundle?.socialPosts || [];
+  const guestbook = bundle?.guestbook || [];
+  const lifeLately = bundle?.lifeLately || [];
 
   // Normalize preview path prefix when opened from Admin Console
   const normalizedPath = (() => {
@@ -224,9 +192,11 @@ export function DigitalSpaceApp({
       shouldShowWelcomeInitially(normalizedPath, isPreviewMode));
 
   const triggerEnterSpace = (skipNext: boolean) => {
+    if (transitioning) return;
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const motionOff = v2Config.welcome.motionEnabled === false || v2Config.welcome.animationEnabled === false;
 
     try {
       window.sessionStorage.setItem('st_entered_space', '1');
@@ -235,19 +205,31 @@ export function DigitalSpaceApp({
       // ignore storage errors
     }
 
-    if (reducedMotion) {
+    const focusHomeHeading = () => {
+      window.requestAnimationFrame(() => {
+        const heading = document.querySelector<HTMLElement>('main h1');
+        if (heading) {
+          if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+          heading.focus({ preventScroll: true });
+        }
+      });
+    };
+
+    if (reducedMotion || motionOff) {
       setEnteredSession(true);
       if (normalizedPath === '/welcome') navigate('/');
+      window.setTimeout(focusHomeHeading, 40);
       return;
     }
 
     setTransitioning(true);
     setJustEntered(true);
-    setTimeout(() => {
+    window.setTimeout(() => {
       setEnteredSession(true);
       setTransitioning(false);
       if (normalizedPath === '/welcome') navigate('/');
-      setTimeout(() => setJustEntered(false), 950);
+      focusHomeHeading();
+      window.setTimeout(() => setJustEntered(false), 500);
     }, ENTER_TRANSITION_MS);
   };
 
@@ -315,19 +297,7 @@ export function DigitalSpaceApp({
     );
   }
 
-  // Full-screen Welcome Screen (standalone route OR first eligible visit to /)
-  if (isWelcomeEligible && !transitioning) {
-    return (
-      <V2I18nProvider defaultLocale={v2Config.defaultLocale} overrides={bundle?.translations}>
-        {previewBanner}
-        <V2WelcomePage
-          settings={data.settings}
-          v2Config={v2Config}
-          onEnter={triggerEnterSpace}
-        />
-      </V2I18nProvider>
-    );
-  }
+  const showWelcomeOverlay = isWelcomeEligible || transitioning;
 
   let darkBody = false;
   let content: React.ReactNode;
@@ -437,7 +407,11 @@ export function DigitalSpaceApp({
   }
 
   const wrappedShell = (
-    <div className={justEntered ? 'ds-home-reveal' : undefined}>
+    <div
+      className={justEntered ? 'ds-home-reveal' : undefined}
+      {...(showWelcomeOverlay ? { inert: true as unknown as boolean } : {})}
+      aria-hidden={showWelcomeOverlay ? true : undefined}
+    >
       <V2Shell
         settings={data.settings}
         v2Config={v2Config}
@@ -451,14 +425,15 @@ export function DigitalSpaceApp({
 
   return (
     <V2I18nProvider defaultLocale={v2Config.defaultLocale} overrides={bundle?.translations}>
-      {/* During the cinematic transition, render the homepage underneath while Welcome zooms & fades away */}
-      {transitioning && (
-        <div className="fixed inset-0 z-50">
+      {/* Keep the real homepage mounted underneath (inert) while Welcome overlays and zooms away */}
+      {showWelcomeOverlay && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          {previewBanner}
           <V2WelcomePage
             settings={data.settings}
             v2Config={v2Config}
-            exiting={true}
-            onEnter={() => {}}
+            exiting={transitioning}
+            onEnter={triggerEnterSpace}
           />
         </div>
       )}
