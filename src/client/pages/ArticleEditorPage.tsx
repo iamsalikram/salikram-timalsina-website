@@ -30,6 +30,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import type {
   AdItemRecord,
   ArticleAdSettings,
@@ -95,7 +96,7 @@ function createBlankArticle(settings?: SiteSettings): ArticleRecord {
     quoteAuthor: settings?.siteName || 'Salikram Timalsina',
     category: defaults?.defaultCategory || 'Civic Brief',
     tags: [],
-    coverImage: '/assets/extracted/featured_article.png',
+    coverImage: SALIKRAM_ASSET_URLS.banners.articles,
     coverCrop: 'center',
     authorName: defaults?.defaultAuthorName || settings?.siteName || 'Salikram Timalsina',
     status: 'draft',

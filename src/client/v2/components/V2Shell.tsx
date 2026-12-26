@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
+import { getConfiguredVisibleSocialLinks } from '../../../shared/salikramTemplate';
 import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useDeviceClock } from '../../hooks/useDeviceClock';
@@ -356,10 +357,12 @@ export function V2Shell({
               </p>
             </div>
 
-            <div className="md:col-span-3 md:border-l md:border-white/15 md:pl-6 space-y-2">
-              <p className="text-sm font-semibold text-white">{t('footer.followMe')}</p>
-              <V2SocialLinksRow links={settings.socialLinks} dark size="sm" />
-            </div>
+            {getConfiguredVisibleSocialLinks(settings.socialLinks).length > 0 && (
+              <div className="md:col-span-3 md:border-l md:border-white/15 md:pl-6 space-y-2">
+                <p className="text-sm font-semibold text-white">{t('footer.followMe')}</p>
+                <V2SocialLinksRow links={settings.socialLinks} dark size="sm" />
+              </div>
+            )}
           </div>
 
           <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">

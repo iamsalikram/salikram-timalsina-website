@@ -674,7 +674,7 @@ describe('Phase 2.1 Regression Suite (14 End-to-End & Pure Checks)', () => {
       adType: 'custom_banner',
       slotKey: 'header_banner',
       placements: ['header_banner', 'article_manual_inline'],
-      imageUrl: '/assets/extracted/featured_article.png',
+      imageUrl: '/assets/salikram/banners/articles.webp',
       linkUrl: 'https://example.com',
       openNewTab: true,
       sponsoredRel: true,

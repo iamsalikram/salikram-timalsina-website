@@ -26,6 +26,7 @@ import type {
   TemplateDesignConfig,
   TemplateRevisionEntry,
 } from '../../shared/types';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import { getDefaultTemplateDesign } from '../../shared/templateDefaults';
 import type { createAdminClient } from '../api';
 import { MediaPickerModal } from '../components/admin/MediaPickerModal';
@@ -481,7 +482,7 @@ export function TemplateEditorPage({
               <div key={field} className="p-3 rounded-xl border border-[#E4E7EC] dark:border-[#123661] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src={draftDesign.identity[field] || '/assets/extracted/hero_right_scene.png'}
+                    src={draftDesign.identity[field] || SALIKRAM_ASSET_URLS.branding.logoPortrait}
                     alt={label}
                     className="w-11 h-11 rounded-lg object-cover bg-slate-100 shrink-0"
                     referrerPolicy="no-referrer"

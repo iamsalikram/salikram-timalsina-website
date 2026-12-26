@@ -18,6 +18,7 @@ import { DEFAULT_SITE_SETTINGS } from './shared/defaults';
 import { evaluateMaintenanceForPath } from './shared/maintenance';
 import { buildRouteSeoData } from './shared/seoServer';
 import { DEFAULT_V2_SITE_CONFIG } from './shared/v2Defaults';
+import { SALIKRAM_ASSET_URLS } from './shared/salikramTemplateAssets';
 
 const AdminContainer = React.lazy(() =>
   import('./client/pages/AdminContainer').then((m) => ({ default: m.AdminContainer }))
@@ -40,10 +41,10 @@ const EMPTY_BOOTSTRAP_FALLBACK: PublicBootstrapData = {
     blocks: [],
     seo: {
       title: 'Salikram Timalsina — Digital Space',
-      description: 'Educator, writer, photographer & lifelong learner from Nepal.',
+      description: 'Educator, writer, photographer and lifelong learner from Nepal.',
       canonical: 'https://salikramtimalsina.com.np/',
       robots: 'index, follow',
-      ogImage: '/assets/v2/himalayan_sunset.jpg',
+      ogImage: SALIKRAM_ASSET_URLS.social.share,
     },
   },
   announcements: [],

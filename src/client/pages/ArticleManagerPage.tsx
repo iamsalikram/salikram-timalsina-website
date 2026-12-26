@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { DEFAULT_SITE_SETTINGS } from '../../shared/defaults';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import type {
   AdItemRecord,
   ArticleRecord,
@@ -819,7 +820,7 @@ export function ArticleManagerPage({
                   >
                     <div className="aspect-[16/9] bg-slate-100 dark:bg-[#021226] overflow-hidden">
                       <img
-                        src={art.coverImage || '/assets/extracted/featured_article.png'}
+                        src={art.coverImage || SALIKRAM_ASSET_URLS.banners.articles}
                         alt={art.title}
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"
@@ -907,7 +908,7 @@ export function ArticleManagerPage({
                         <td className="py-3 px-3 min-w-[260px]">
                           <div className="flex items-center gap-3">
                             <img
-                              src={art.coverImage || '/assets/extracted/featured_article.png'}
+                              src={art.coverImage || SALIKRAM_ASSET_URLS.banners.articles}
                               alt={art.title}
                               className="w-12 h-9 rounded-lg object-cover shrink-0 bg-slate-100"
                               referrerPolicy="no-referrer"

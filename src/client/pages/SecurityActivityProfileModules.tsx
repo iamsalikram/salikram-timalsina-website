@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import type { AuditLogRecord, UserProfileRecord } from '../../shared/types';
 import type { createAdminClient } from '../api';
 import { MediaPickerModal } from '../components/admin/MediaPickerModal';
@@ -308,7 +309,7 @@ export function ProfileModule({ client }: { client: AdminClient }) {
         <CmsCard title="Account Identity">
           <div className="flex flex-col items-center text-center space-y-3">
             <img
-              src={profile.avatarUrl || '/assets/extracted/hero_right_scene.png'}
+              src={profile.avatarUrl || SALIKRAM_ASSET_URLS.branding.authorAvatar}
               alt={profile.name}
               className="w-24 h-24 rounded-full object-cover border-2 border-[#155EEF]/30"
               referrerPolicy="no-referrer"

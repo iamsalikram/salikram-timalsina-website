@@ -170,6 +170,8 @@ export interface V2ImageFraming {
   altText?: string;
   caption?: string;
   location?: string;
+  hidden?: boolean;
+  sourceState?: 'original' | 'custom' | 'hidden';
 }
 
 export interface V2SiteConfig {

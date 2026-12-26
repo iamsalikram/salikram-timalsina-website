@@ -147,12 +147,16 @@ export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
           {/* Right Column */}
           <div className="lg:col-span-6 space-y-8">
             <div className="grid grid-cols-2 gap-4">
-              <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#0D223B]">
-                <V2ResilientImg src={ab.secondaryImage1} alt="Himalayan view" className="w-full h-full object-cover" />
-              </div>
-              <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#0D223B]">
-                <V2ResilientImg src={ab.secondaryImage2} alt="Field experience" className="w-full h-full object-cover" />
-              </div>
+              {ab.secondaryImage1 && (
+                <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#0D223B]">
+                  <V2ResilientImg src={ab.secondaryImage1} alt="Holding Nepal's flag against snowy peaks" className="w-full h-full object-cover" />
+                </div>
+              )}
+              {ab.secondaryImage2 && (
+                <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#0D223B]">
+                  <V2ResilientImg src={ab.secondaryImage2} alt="Balancing a football on the court" className="w-full h-full object-cover" />
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -214,9 +218,11 @@ export function V2AboutPage({ v2Config }: { v2Config: V2SiteConfig }) {
       </section>
 
       {/* Panoramic Valley Strip */}
-      <div className="w-full h-36 sm:h-44 overflow-hidden mt-8">
-        <V2ResilientImg src={valleyStripSrc} alt="Nepal mountain valley" className="w-full h-full object-cover" />
-      </div>
+      {valleyStripSrc && (
+        <div className="w-full h-36 sm:h-44 overflow-hidden mt-8">
+          <V2ResilientImg src={valleyStripSrc} alt="A path along the crest of a ridge in Kalinchok" className="w-full h-full object-cover" />
+        </div>
+      )}
     </div>
   );
 }

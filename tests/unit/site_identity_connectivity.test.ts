@@ -81,7 +81,7 @@ test('resolveSiteIdentity connects every scalar field and branding asset in EN a
   assert.equal(en.publicLocation, 'Pokhara, Nepal');
   assert.equal(en.copyrightText, '© 2028 Aarav Sharma Studio');
   assert.equal(en.welcomeHeadline, 'Aarav Sharma');
-  assert.equal(en.welcomeSubtitle, 'Exploring history, mountains, and classrooms.');
+  assert.equal(en.welcomeSubtitle, 'Notes from the foothills.');
   assert.equal(en.welcomeBackdropUrl, '/uploads/welcome-bg.jpg');
   assert.equal(en.welcomeLogoUrl, '/uploads/welcome-logo.svg');
   assert.equal(en.headerLogoLightUrl, '/uploads/light-logo.svg');

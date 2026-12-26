@@ -1,4 +1,6 @@
 import type { CmsRepository } from '../server/db/repository';
+import { SALIKRAM_ASSET_URLS, isLegacyTemplateAssetUrl } from './salikramTemplateAssets';
+import { getConfiguredVisibleSocialLinks } from './salikramTemplate';
 import type {
   ArticleRecord,
   DocumentRecord,
@@ -71,7 +73,7 @@ function escapeHtmlAttr(str: string): string {
 
 function toAbsoluteUrl(baseUrl: string, candidate?: string | null): string {
   const raw = String(candidate || '').trim();
-  if (!raw) return '';
+  if (!raw || isLegacyTemplateAssetUrl(raw)) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
   return `${baseUrl}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
@@ -100,8 +102,8 @@ export function isNoindexPath(pathname: string, settings: SiteSettings, statusCo
 
 function buildPersonEntity(baseUrl: string, settings: SiteSettings) {
   const personName = settings.templateDesign?.identity?.personalName || settings.siteName || 'Salikram Timalsina';
-  const sameAs = (settings.socialLinks || [])
-    .filter((s) => s.visible && s.url && /^https?:\/\//i.test(s.url))
+  const sameAs = getConfiguredVisibleSocialLinks(settings.socialLinks)
+    .filter((s) => /^https?:\/\//i.test(s.url))
     .map((s) => s.url);
 
   return {
@@ -146,12 +148,11 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
     settings.seoConfig?.defaultDescription?.trim() ||
     settings.bio ||
     settings.tagline ||
-    `${siteName} — Educator, writer, photographer & lifelong learner from Nepal.`;
+    `${siteName} — Educator, writer, photographer and lifelong learner from Nepal.`;
   const defaultOgImage =
     toAbsoluteUrl(baseUrl, settings.seoConfig?.defaultOgImage) ||
     toAbsoluteUrl(baseUrl, settings.templateDesign?.identity?.socialPreviewImage) ||
-    toAbsoluteUrl(baseUrl, settings.templateDesign?.identity?.logoUrl) ||
-    `${baseUrl}/assets/extracted/hero_right_scene.png`;
+    `${baseUrl}${SALIKRAM_ASSET_URLS.social.share}`;
   const canonicalUrl = `${baseUrl}${cleanPath === '/' ? '/' : cleanPath}`;
   const noindex = isNoindexPath(cleanPath, settings, statusCode);
   const enableJsonLd = settings.seoConfig?.enableJsonLd !== false && !noindex;

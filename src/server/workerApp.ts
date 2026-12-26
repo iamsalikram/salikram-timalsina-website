@@ -49,6 +49,12 @@ import {
   buildPersonalisedTravel,
 } from '../shared/salikramPersonalisation';
 import type { V2SiteConfig } from '../shared/v2Types';
+import { SALIKRAM_ASSET_URLS } from '../shared/salikramTemplateAssets';
+import {
+  SALIKRAM_BUILT_IN_ALBUMS,
+  SALIKRAM_BUILT_IN_ARTICLES,
+  SALIKRAM_BUILT_IN_VIDEOS,
+} from '../shared/salikramTemplateContent';
 import type { CloudflareEmailBindingLike } from './emailProviders';
 import type {
   AdSlotRecord,
@@ -430,6 +436,15 @@ export async function handleWorkerRequest(
     return jsonRes({ error: 'Not found' }, 404);
   }
 
+  // Serve canonical PNG favicon for /favicon.ico requests
+  if (pathname === '/favicon.ico' && env.ASSETS) {
+    const iconReq = new Request(new URL(SALIKRAM_ASSET_URLS.branding.faviconPng, request.url), { method: 'GET' });
+    const iconRes = await env.ASSETS.fetch(iconReq);
+    if (iconRes.ok) {
+      return withHeaders(iconRes, { 'Cache-Control': 'public, max-age=604800' });
+    }
+  }
+
   const repo: CmsRepository = repoOverride || new D1CmsAdapter(env.DB);
 
   // 4. Health check (always available)
@@ -624,7 +639,7 @@ export async function handleWorkerRequest(
       pathname.startsWith('/assets/') ||
       pathname.startsWith('/files/') ||
       pathname.startsWith('/uploads/') ||
-      /\.(js|mjs|css|map|svg|png|jpg|jpeg|webp|gif|ico|woff2?|ttf|eot|pdf|docx|pptx|xlsx|zip|json|txt|xml)$/i.test(
+      /\.(js|mjs|css|map|svg|png|jpg|jpeg|webp|gif|ico|mp4|webm|woff2?|ttf|eot|pdf|docx|pptx|xlsx|zip|json|txt|xml)$/i.test(
         pathname
       );
 
@@ -750,9 +765,9 @@ export async function handleWorkerRequest(
       homeLayout,
       settings: serializePublicSiteSettings(settings),
       announcements,
-      articles,
-      videos,
-      albums,
+      articles: articles.length > 0 ? articles : SALIKRAM_BUILT_IN_ARTICLES,
+      videos: videos.length > 0 ? videos : SALIKRAM_BUILT_IN_VIDEOS,
+      albums: albums.length > 0 ? albums : SALIKRAM_BUILT_IN_ALBUMS,
       documents,
       adSlots: adSlots.filter((a) => a.enabled),
       adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
@@ -778,7 +793,11 @@ export async function handleWorkerRequest(
     const category = url.searchParams.get('category') || undefined;
     const search = url.searchParams.get('search') || undefined;
     const sort = url.searchParams.get('sort') || 'latest';
-    const list = await repo.listArticles({ status: 'published', category, search });
+    const rawList = await repo.listArticles({ status: 'published', category, search });
+    const list =
+      rawList.length > 0 || category || search
+        ? rawList
+        : SALIKRAM_BUILT_IN_ARTICLES;
     if (sort === 'views') list.sort((a, b) => b.views - a.views);
     else if (sort === 'trending') {
       list.sort((a, b) => b.views + (b.featured ? 4000 : 0) - (a.views + (a.featured ? 4000 : 0)));
@@ -789,7 +808,11 @@ export async function handleWorkerRequest(
   if (pathname.startsWith('/api/public/articles/')) {
     const slug = decodeURIComponent(pathname.slice('/api/public/articles/'.length));
     const article = await repo.getArticleBySlug(slug, false);
-    if (!article) return jsonRes({ error: 'Article not found' }, 404);
+    if (!article) {
+      const builtIn = SALIKRAM_BUILT_IN_ARTICLES.find((a) => a.slug === slug);
+      if (builtIn) return jsonRes({ article: builtIn, comments: [], related: [] });
+      return jsonRes({ error: 'Article not found' }, 404);
+    }
     await repo.incrementArticleViews(article.slug);
     const [comments, allArticles] = await Promise.all([
       repo.listComments(article.slug, true),
@@ -805,20 +828,34 @@ export async function handleWorkerRequest(
     return jsonRes(page);
   }
 
-  if (pathname === '/api/public/videos') return jsonRes(await repo.listVideos(false));
+  if (pathname === '/api/public/videos') {
+    const list = await repo.listVideos(false);
+    return jsonRes(list.length > 0 ? list : SALIKRAM_BUILT_IN_VIDEOS);
+  }
   if (pathname.startsWith('/api/public/videos/')) {
     const slug = decodeURIComponent(pathname.slice('/api/public/videos/'.length));
     const video = await repo.getVideoBySlug(slug, false);
-    if (!video) return jsonRes({ error: 'Video not found' }, 404);
+    if (!video) {
+      const builtIn = SALIKRAM_BUILT_IN_VIDEOS.find((v) => v.slug === slug);
+      if (!builtIn) return jsonRes({ error: 'Video not found' }, 404);
+      return jsonRes({ video: builtIn, related: SALIKRAM_BUILT_IN_VIDEOS.filter((v) => v.slug !== builtIn.slug).slice(0, 4) });
+    }
     const all = await repo.listVideos(false);
     return jsonRes({ video, related: all.filter((v) => v.slug !== video.slug).slice(0, 4) });
   }
 
-  if (pathname === '/api/public/gallery') return jsonRes(await repo.listGalleryAlbums(false));
+  if (pathname === '/api/public/gallery') {
+    const list = await repo.listGalleryAlbums(false);
+    return jsonRes(list.length > 0 ? list : SALIKRAM_BUILT_IN_ALBUMS);
+  }
   if (pathname.startsWith('/api/public/gallery/')) {
     const slug = decodeURIComponent(pathname.slice('/api/public/gallery/'.length));
     const album = await repo.getGalleryAlbumBySlug(slug, false);
-    if (!album) return jsonRes({ error: 'Album not found' }, 404);
+    if (!album) {
+      const builtIn = SALIKRAM_BUILT_IN_ALBUMS.find((a) => a.slug === slug);
+      if (builtIn) return jsonRes(builtIn);
+      return jsonRes({ error: 'Album not found' }, 404);
+    }
     return jsonRes(album);
   }
 
@@ -1151,21 +1188,26 @@ export async function handleWorkerRequest(
     return jsonRes({ error: 'API endpoint not found' }, 404);
   }
 
-  // Static asset pass-through (JS/CSS/SVG/PNG/files)
+  // Static asset pass-through (JS/CSS/SVG/PNG/WEBP/MP4/files)
   const isAssetFile =
     pathname.startsWith('/assets/') ||
     pathname.startsWith('/files/') ||
     pathname.startsWith('/uploads/') ||
-    /\.(js|css|svg|png|jpg|jpeg|webp|gif|ico|woff2?|pdf|docx|pptx|xlsx|zip|json|txt)$/i.test(pathname);
+    /\.(js|css|svg|png|jpg|jpeg|webp|gif|ico|mp4|webm|woff2?|pdf|docx|pptx|xlsx|zip|json|txt)$/i.test(pathname);
   if (isAssetFile && env.ASSETS) {
     const assetRes = await env.ASSETS.fetch(request);
     if (assetRes.status !== 404) {
       const cacheHeaders = new Headers(assetRes.headers);
       if (!cacheHeaders.has('Cache-Control')) {
         const isHashedBundle = /\/assets\/index-[a-z0-9_-]+\.(js|css)$/i.test(pathname);
+        const isPermanentTemplateAsset = pathname.startsWith('/assets/salikram/');
         cacheHeaders.set(
           'Cache-Control',
-          isHashedBundle ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
+          isHashedBundle
+            ? 'public, max-age=31536000, immutable'
+            : isPermanentTemplateAsset
+              ? 'public, max-age=604800, stale-while-revalidate=86400'
+              : 'public, max-age=3600'
         );
       }
       return withHeaders(new Response(assetRes.body, { status: assetRes.status, headers: cacheHeaders }), {});
@@ -1636,7 +1678,7 @@ async function handleAdminApi(
         safeStatus === 'published'
           ? body.publishedAt || existing?.publishedAt || new Date().toISOString()
           : (body.publishedAt ?? existing?.publishedAt ?? null),
-      coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
+      coverImage: sanitizeUrl(body.coverImage) || SALIKRAM_ASSET_URLS.banners.articles,
       createdAt: body.createdAt || existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

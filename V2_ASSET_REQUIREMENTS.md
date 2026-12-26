@@ -1,27 +1,25 @@
-# Version 2.0 — Asset Requirements & Replacement Guide
+# Asset Requirements — Salikram Timalsina — Digital Space v1.0.0
 
-Version 2.0 ships with crisp, production-ready editorial landscapes in `/public/assets/v2/`, while intentionally keeping your **original real portrait** (`/assets/extracted/about_portrait.png`) instead of substituting a synthetic face.
+This website ships with all **50 permanent personal photographs, brand marks, video clips, and posters** already bundled under `public/assets/salikram/`. See [`ASSETS.md`](./ASSETS.md) for the full folder breakdown.
 
-## Included V2 Editorial Assets (`/public/assets/v2/`)
-| File | Used On | Status |
-|---|---|---|
-| `himalayan_sunset.jpg` | Welcome screen backdrop, Homepage hero, Newsletter strip, About/Videos banners | Ready (high-res) |
-| `mustang_banner.jpg` | Travel Diaries, Life Lately, Photography, Downloads banners, valley strip | Ready (high-res) |
-| `boudhanath_sunset.jpg` | Contact & Guestbook banner, Social Wall banner | Ready (high-res) |
-| `literature_watercolor.jpg` | Nepali Literature watercolor banner & featured card | Ready (high-res) |
-| `study_desk.jpg` | Learning Resources banner | Ready (high-res) |
+## Replacing or Extending Assets via CMS
 
-## Assets Recommended From You Before Activating V2 Live
-Upload these via **Admin Console → Media Library** (stored in Cloudflare R2 `salikram-cms-media`) and assign them in **Welcome & Clock**, **Articles**, **Gallery**, **Videos**, **About**, and **Life Lately**:
+You do not need to edit code or overwrite files in `public/assets/salikram/` to update visuals:
 
-1. **Author Portrait (Vertical 4:5, min 1200×1500px, JPG/WebP)** — replaces the low-res extracted `about_portrait.png` on Welcome, About, and Contact pages.
-2. **Author Avatar (Square 1:1, min 512×512px)** — Admin Console header & author bylines.
-3. **Handwritten Signature (Optional transparent PNG/SVG)** — overrides the default vector signature in `Welcome & Clock`.
-4. **Original Photography Set (min 1600px wide)** — replaces the blurry V1 extracted gallery/article thumbnails visible in dev preview (`about`, `articles`, `gallery`, `travel`, `videos`).
-5. **Authentic Video Thumbnails (16:9, 1280×720px)** — for YouTube / travel vlogs.
-6. **Optional Textbook Cover Images (3:4, 900×1200px)** — English and Nepali editions in Learning Resources.
-7. **CV / Resume PDF** — attach to the `Download CV` button on About Me.
+1. Open **CMS → Site Identity** (or **Website Designer**).
+2. On any slot, click **Replace Image** / **Media Library** to upload a custom image to Cloudflare R2.
+3. Click **Hide** to suppress a slot cleanly without deleting the original built-in template asset.
+4. Click **Restore Original** at any time to revert to the built-in `/assets/salikram/...` image.
 
-## Asset Safety Rules
-- Do **not** deploy `/public/assets/aistudio/` reference mockups — the build and `verify-app.mjs` already verify they are excluded from `dist/assets/aistudio/`.
-- Prefer WebP or optimized JPEG (< 400 KB per banner) for fast Cloudflare delivery.
+## Recommended Dimensions
+
+| Slot | Recommended Size | Format |
+|------|------------------|--------|
+| Circular Portrait Logo / Avatar | `512 × 512 px` | PNG / WebP |
+| Favicon / Apple Touch Icon | `64 × 64 px` / `180 × 180 px` | PNG |
+| Welcome / Hero Desktop Backdrop | `1920 × 1080 px` (16:9) | WebP / JPG |
+| Welcome / Login Mobile Backdrop | `1080 × 1920 px` (9:16) | WebP / JPG |
+| Page Header Banners | `1920 × 640 px` (3:1) | WebP / JPG |
+| Personal Portraits | `800 × 1000 px` (4:5) | WebP / JPG |
+| Social Sharing (OpenGraph) | `1200 × 630 px` | WebP / JPG |
+| Ambient Video + Poster | 720p MP4 (muted, `preload="none"`) + WebP poster | MP4 + WebP |

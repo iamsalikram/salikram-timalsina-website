@@ -125,31 +125,6 @@ export function SalikramAssetImporter({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [manifestReport, setManifestReport] = useState<ManifestJsonValidationResult | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
-  const [suppliedPack, setSuppliedPack] = useState<{
-    available: boolean;
-    manifestFile: string | null;
-    manifestValid: boolean;
-    brandCount: number;
-    photoCount: number;
-    filmCount: number;
-    posterCount: number;
-    masterCount: number;
-    totalMatched: number;
-    missingOptional: Array<{ relativePath: string; reason: string }>;
-    items: Array<{
-      fileName: string;
-      relativePath: string;
-      sizeBytes: number;
-      kind: 'brand' | 'photo' | 'film' | 'film_poster';
-      label: string;
-      collection: string;
-      isMaster?: boolean;
-      alt: string;
-      caption?: string;
-      location?: string;
-      alreadyImported: boolean;
-    }>;
-  } | null>(null);
   const [lastUndoState, setLastUndoState] = useState<{
     previousSnapshot: V2SiteConfig;
     createdVideoIds: string[];
@@ -187,12 +162,6 @@ export function SalikramAssetImporter({
       .getSiteConfig()
       .then((res) => setDraftConfig(res.draftConfig))
       .catch(() => {});
-    if (import.meta.env.DEV) {
-      v2Client
-        .getSuppliedAssetsStatus()
-        .then((res) => setSuppliedPack(res))
-        .catch(() => setSuppliedPack(null));
-    }
   }, [v2Client, expanded]);
 
   useEffect(() => {
@@ -489,56 +458,7 @@ export function SalikramAssetImporter({
       setSummary({ type: 'err', text: 'Authenticated owner API client is unavailable.' });
       return;
     }
-    // If local supplied hashed assets are available (development preview), import & stage them directly in one click.
-    if (import.meta.env.DEV && suppliedPack?.available) {
-      setBusy(true);
-      setSummary(null);
-      setProgress({ done: 0, total: suppliedPack.totalMatched, label: 'Validating and staging supplied website assets...' });
-      try {
-        const res = await v2Client.importSuppliedAssets({
-          allowOverwriteExisting,
-          applyIdentityPreset: true,
-        });
-        setProgress({ done: suppliedPack.totalMatched, total: suppliedPack.totalMatched, label: 'Completed draft staging.' });
-        setLastUndoState({
-          previousSnapshot: res.previousSnapshot,
-          createdVideoIds: res.createdVideoIds || [],
-          createdAlbumIds: res.createdAlbumIds || [],
-          createdTravelIds: res.createdTravelIds || [],
-          createdLifeLatelyIds: res.createdLifeLatelyIds || [],
-          createdArticleIds: res.createdArticleIds || [],
-          createdLiteratureIds: res.createdLiteratureIds || [],
-          previousVideoSnapshots: res.previousVideoSnapshots || [],
-          previousLoginAppearance: res.previousLoginAppearance || null,
-        });
-        setDraftConfig(res.draftConfig);
-        await v2Client.getSuppliedAssetsStatus().then(setSuppliedPack).catch(() => {});
-        await onCompleted?.();
-        setSummary({
-          type: res.failedCount > 0 ? 'err' : 'ok',
-          text:
-            res.failedCount > 0
-              ? `Imported supplied assets with ${res.failedCount} error(s). Nothing was published automatically.`
-              : 'All supplied portraits, Kalinchok & Mustang photographs, and draft films are staged safely. Review Preview before publishing, or apply login assets inside Admin Login Appearance.',
-          counts: {
-            imported: res.importedCount,
-            assigned: res.assignedCount,
-            alreadyExisting: res.alreadyExistingCount,
-            preservedExisting: res.preservedCount,
-            unassignedOptional: res.unassignedOptionalCount,
-            failed: res.failedCount,
-          },
-        });
-      } catch (err) {
-        setSummary({ type: 'err', text: (err as Error).message || 'Could not import supplied assets.' });
-      } finally {
-        setBusy(false);
-        setProgress(null);
-      }
-      return;
-    }
-
-    // Production Worker path: let the owner select their extracted salikram/ folder once for R2 + D1 staging.
+    // Let the owner select a local folder once to stage additional media into R2 + D1.
     folderInputRef.current?.click();
   };
 
@@ -684,45 +604,6 @@ export function SalikramAssetImporter({
                   className="h-full bg-[#FF7000] transition-all duration-200"
                   style={{ width: `${progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : 0}%` }}
                 />
-              </div>
-            </div>
-          )}
-
-          {import.meta.env.DEV && suppliedPack?.available && items.length === 0 && (
-            <div className="rounded-xl border border-[#E4E7EC] dark:border-[#1E3552] bg-[#F9FAFB] dark:bg-[#081B32]/60 p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                <span className="font-semibold text-[#101828] dark:text-white">
-                  Supplied Development Pack Detected ({suppliedPack.totalMatched} matched files)
-                </span>
-                <span className="text-[#475467] dark:text-slate-300">
-                  {suppliedPack.brandCount} brand · {suppliedPack.photoCount} photos · {suppliedPack.filmCount} films · {suppliedPack.posterCount} posters · {suppliedPack.masterCount} master
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[240px] overflow-y-auto pt-1">
-                {suppliedPack.items.filter((i) => !i.isMaster).slice(0, 18).map((item) => (
-                  <div
-                    key={item.relativePath}
-                    className="flex items-center gap-2.5 p-2 rounded-lg bg-white dark:bg-[#0D223B] border border-[#EAECF0] dark:border-[#1E3552]"
-                  >
-                    <div className="w-10 h-10 rounded-md overflow-hidden bg-[#F2F4F7] dark:bg-[#081B32] shrink-0">
-                      {item.kind === 'film' ? (
-                        <video src={`/assets/aistudio/${item.fileName}`} muted playsInline preload="metadata" className="w-full h-full object-cover" />
-                      ) : (
-                        <img
-                          src={`/assets/aistudio/${item.fileName}`}
-                          alt={item.alt}
-                          className={`w-full h-full ${item.kind === 'brand' ? 'object-cover object-top rounded-full' : 'object-cover'}`}
-                        />
-                      )}
-                    </div>
-                    <div className="min-w-0 text-[12px]">
-                      <div className="font-semibold text-[#101828] dark:text-white truncate">{item.label}</div>
-                      <div className="text-[#667085] dark:text-slate-400 truncate">
-                        {item.relativePath}{item.alreadyImported ? ' · Imported' : ''}
-                      </div>
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           )}

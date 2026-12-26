@@ -5,13 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { SqliteCmsRepository, cleanupUntouchedDemoRecords } from '../../src/server/db/sqliteRepo';
 import {
-  PERSONAL_SITE_IDENTITY_PRESET,
   buildDraftPatchFromManifestAssignments,
   matchSuppliedHashedFilenameToManifestPath,
   parseAndValidateManifestJson,
   resolveManifestTarget,
 } from '../../src/shared/salikramManifest';
-import { importAndStageSuppliedAssets, scanSuppliedAssetsPack } from '../../src/server/devSuppliedAssets';
 import { createSqliteSqlDb } from '../../src/server/db/communicationRepo';
 import { V2Repository } from '../../src/server/db/v2Repo';
 import { DEFAULT_V2_SITE_CONFIG } from '../../src/shared/v2Defaults';
@@ -194,10 +192,10 @@ test('5. Welcome auto-entry respects skipNext preference and performs no side ef
   assert.equal(/setElapsedMs\s*\(\s*\([^)]*\)\s*=>/.test(src), false, 'setElapsedMs must receive pure numeric value, not side-effect updater');
 });
 
-test('6. Mobile & desktop branding has no ST monogram fallback and keeps circular portrait proportions', () => {
-  assert.equal(DEFAULT_ADMIN_LOGIN_APPEARANCE.logoUrl, '');
-  assert.equal(DEFAULT_V2_SITE_CONFIG.about.profileImage, '');
-  assert.equal(DEFAULT_V2_SITE_CONFIG.assets.adminAvatar, '');
+test('6. Mobile & desktop branding uses permanent portrait logo with no ST monogram fallback', () => {
+  assert.equal(DEFAULT_ADMIN_LOGIN_APPEARANCE.logoUrl, '/assets/salikram/branding/logo-admin.png');
+  assert.equal(DEFAULT_V2_SITE_CONFIG.about.profileImage, '/assets/salikram/about/about-main.webp');
+  assert.equal(DEFAULT_V2_SITE_CONFIG.assets.adminAvatar, '/assets/salikram/branding/logo-admin.png');
 
   const brandSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/v2/components/V2BrandMark.tsx'), 'utf8');
   assert.ok(brandSrc.includes('rounded-full aspect-square object-cover object-top'));
@@ -222,18 +220,13 @@ test('7. Production and development isolation remains enforced', () => {
   assert.ok(gitignoreSrc.includes('public/salikram'));
 });
 
-test('8. Original supplied manifest.json validates with zero errors and brand/favicon.ico is supported without overwriting favicon.png', () => {
-  const manifestPath = path.resolve(process.cwd(), 'public/assets/aistudio/manifest_88132570.json');
-  const raw = fs.readFileSync(manifestPath, 'utf8');
-  const report = parseAndValidateManifestJson(raw);
-
-  assert.equal(report.ok, true, `Expected zero errors, got: ${report.errors.join('; ')}`);
-  assert.equal(report.errors.length, 0);
-  assert.equal(report.warnings.length, 0);
-  assert.equal(report.brandCount, 15);
-  assert.equal(report.photoCount, 33);
-  assert.equal(report.filmCount, 4);
-  assert.equal(report.portraitSource, 'brand/portrait-source.webp');
+test('8. Permanent manifest.json exists, traversal attacks are rejected, and brand/favicon.ico fallback is supported', () => {
+  const manifestPath = path.resolve(process.cwd(), 'public/assets/salikram/manifest.json');
+  assert.equal(fs.existsSync(manifestPath), true, 'public/assets/salikram/manifest.json must exist');
+  const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(parsed.version, '1.0.0');
+  assert.equal(parsed.assetsBase, '/assets/salikram');
+  assert.equal(parsed.videos.length, 4);
 
   // Traversal attacks with /salikram/ prefix must still be rejected
   const traversal = parseAndValidateManifestJson({
@@ -340,8 +333,7 @@ test('11. Imported newsletter banner, login assets, Apply/Undo action, and metad
   assert.ok(importerSrc.includes('missingOptionalFiles'));
 });
 
-test('12. Supplied hashed asset matcher, isolated import/stage pipeline, Worker guard, and one-click CMS button', async () => {
-  // Matcher maps real hashed assets accurately and rejects reference screenshots & traversal attempts
+test('12. Supplied hashed asset matcher rejects reference screenshots and traversal, and Worker never exposes dev-only endpoints', () => {
   assert.equal(matchSuppliedHashedFilenameToManifestPath('portrait_b0832c2c.png'), 'brand/portrait.png');
   assert.equal(matchSuppliedHashedFilenameToManifestPath('welcome-ridges_a1700641.webp'), 'photos/welcome-ridges.webp');
   assert.equal(matchSuppliedHashedFilenameToManifestPath('valley-mist_c21bbea3.mp4'), 'films/valley-mist.mp4');
@@ -351,155 +343,61 @@ test('12. Supplied hashed asset matcher, isolated import/stage pipeline, Worker 
   assert.equal(matchSuppliedHashedFilenameToManifestPath('manifest_88132570.json'), null);
   assert.equal(matchSuppliedHashedFilenameToManifestPath('../portrait_b0832c2c.png'), null);
 
-  // Scan verifies all 51 supplied manifest binaries are detected cleanly
-  const scan = await scanSuppliedAssetsPack();
-  assert.equal(scan.available, true);
-  assert.equal(scan.manifestValid, true);
-  assert.equal(scan.totalMatched, 51);
-  assert.equal(scan.missingRequired.length, 0);
-  assert.equal(scan.photoCount, 33);
-  assert.equal(scan.filmCount, 4);
-  assert.equal(scan.posterCount, 4);
-  assert.equal(scan.masterCount, 1);
-
-  // Run import/stage against isolated temp SQLite DB + temp uploads folder (draft-only mode)
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'salikram-supplied-import-'));
-  const tmpDb = path.join(tmpDir, 'preview.db');
-  const tmpUploads = path.join(tmpDir, 'uploads');
-  try {
-    const repo = new SqliteCmsRepository(tmpDb);
-    const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
-    const initialLive = (await v2Repo.getSiteConfigBundle()).liveConfig;
-
-    const first = await importAndStageSuppliedAssets({
-      repo,
-      uploadsDir: tmpUploads,
-      dbFilePath: tmpDb,
-      applyIdentityPreset: true,
-      applyToLiveDevPreview: false,
-    });
-    assert.equal(first.ok, true);
-    assert.ok(first.backupPath && fs.existsSync(path.resolve(process.cwd(), first.backupPath)));
-    assert.equal(first.importedCount, 51);
-    assert.equal(first.failedCount, 0);
-    assert.equal(first.createdVideoIds.length, 4);
-    assert.ok(first.unassignedOptional.some((u) => u.relativePath === 'brand/portrait-source.webp'));
-    assert.equal(first.appliedSlots.some((s) => s.relativePath === 'brand/portrait-source.webp'), false);
-
-    // Draft-only staging must apply Site Identity preset to draft without mutating live config
-    const bundle = await v2Repo.getSiteConfigBundle();
-    assert.equal(bundle.draftConfig.siteDisplayName, PERSONAL_SITE_IDENTITY_PRESET.siteDisplayName);
-    assert.equal(bundle.draftConfig.tagline, PERSONAL_SITE_IDENTITY_PRESET.tagline);
-    assert.equal(bundle.draftConfig.publicContactEmail, 'info@salikramtimalsina.com.np');
-    assert.equal(bundle.draftConfig.welcome.autoEntrySeconds, 3);
-    assert.equal(bundle.draftConfig.welcome.showMainPortrait, false);
-    assert.equal(bundle.liveConfig.assets.primaryLogoUrl, initialLive.assets.primaryLogoUrl);
-
-    // All 4 created videos are drafts
-    const videos = await repo.listVideos(true);
-    assert.equal(videos.length, 4);
-    assert.ok(videos.every((v) => v.status === 'draft'));
-
-    // Second run must deduplicate cleanly without re-importing or duplicating videos
-    const second = await importAndStageSuppliedAssets({
-      repo,
-      uploadsDir: tmpUploads,
-      dbFilePath: tmpDb,
-      applyIdentityPreset: true,
-      applyToLiveDevPreview: false,
-    });
-    assert.equal(second.importedCount, 0);
-    assert.equal(second.alreadyExistingCount, 51);
-    assert.equal(second.createdVideoIds.length, 0);
-    repo.getRawDb().close();
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-
-  // Worker must never expose dev-only supplied-assets endpoints
   const workerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/workerApp.ts'), 'utf8');
   assert.equal(workerSrc.includes('supplied-assets-status'), false);
   assert.equal(workerSrc.includes('import-supplied-assets'), false);
 
-  // CMS UI exposes exact requested primary button label
-  const importerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/admin/SalikramAssetImporter.tsx'), 'utf8');
-  assert.ok(importerSrc.includes('Apply Complete Personalisation'));
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.equal(serverSrc.includes('supplied-assets-status'), false);
+  assert.equal(serverSrc.includes('import-supplied-assets'), false);
+  assert.equal(serverSrc.includes('devSuppliedAssets'), false);
 });
 
-test('13. Complete first-draft personalisation populates all 4 albums (33 photos), 4 films, Kalinchok & Mustang separation, and persists subsequent CMS edits', async () => {
-  const { ensureInitialPersonalisedPreviewOnce } = await import('../../src/server/devSuppliedAssets');
-  const { FIRST_DRAFT_PERSONALISATION_VERSION } = await import('../../src/shared/salikramPersonalisation');
+test('13. Permanent v1.0.0 built-in content includes 5 albums (33 photos), 4 films, Kalinchok & Mustang separation, and persists subsequent CMS edits', async () => {
+  const {
+    SALIKRAM_BUILT_IN_ALBUMS,
+    SALIKRAM_BUILT_IN_PHOTOS,
+    SALIKRAM_BUILT_IN_VIDEOS,
+    SALIKRAM_BUILT_IN_TRAVEL,
+    SALIKRAM_BUILT_IN_LIFE_LATELY,
+    SALIKRAM_BUILT_IN_ARTICLES,
+    SALIKRAM_BUILT_IN_LITERATURE,
+  } = await import('../../src/shared/salikramTemplateContent');
   const { V2_BASE_DICT } = await import('../../src/shared/v2I18nDict');
 
-  // Nepali name spelling and removal of ST monogram on learning resources & brand mark
   assert.equal(V2_BASE_DICT.ne['brand.name'], 'सालिकराम तिमल्सिना');
   const resourcesSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/v2/pages/V2LearningResourcesPage.tsx'), 'utf8');
   assert.equal(resourcesSrc.includes('>ST<'), false);
   const maintSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/client/components/MaintenanceView.tsx'), 'utf8');
   assert.ok(maintSrc.includes('logoUrl={settings.templateDesign?.identity?.logoUrl}'));
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'salikram-first-draft-'));
-  const tmpDb = path.join(tmpDir, 'preview.db');
-  const tmpUploads = path.join(tmpDir, 'uploads');
-  try {
-    const repo = new SqliteCmsRepository(tmpDb);
-    const firstRun = await ensureInitialPersonalisedPreviewOnce({
-      repo,
-      uploadsDir: tmpUploads,
-      dbFilePath: tmpDb,
-    });
-    assert.equal(firstRun.ok, true);
-    assert.equal(firstRun.skipped, false);
+  assert.equal(SALIKRAM_BUILT_IN_ALBUMS.length, 5);
+  assert.equal(SALIKRAM_BUILT_IN_PHOTOS.length, 33);
+  const attachedPhotosCount = SALIKRAM_BUILT_IN_ALBUMS.reduce((sum, al) => sum + (al.photos?.length || 0), 0);
+  assert.equal(attachedPhotosCount, 33, 'Every built-in photo must be attached to its album.photos array');
+  assert.equal(SALIKRAM_BUILT_IN_VIDEOS.length, 4);
+  assert.equal(SALIKRAM_BUILT_IN_TRAVEL.length, 2);
+  assert.ok(SALIKRAM_BUILT_IN_TRAVEL.some((t) => t.name === 'Kalinchok' && /January 17.*18,\s*2026/.test(t.summary)));
+  assert.ok(SALIKRAM_BUILT_IN_TRAVEL.some((t) => /Mustang/.test(t.name) && /March 2020/.test(t.summary)));
+  assert.equal(SALIKRAM_BUILT_IN_LIFE_LATELY.length, 4);
+  assert.ok(SALIKRAM_BUILT_IN_ARTICLES.length >= 1);
+  assert.ok(SALIKRAM_BUILT_IN_LITERATURE.length >= 1);
 
+  // Subsequent CMS edits must persist cleanly in SQLite without being overwritten
+  await withTempDb(async (dbPath) => {
+    const repo = new SqliteCmsRepository(dbPath);
     const v2Repo = new V2Repository(createSqliteSqlDb(repo.getRawDb()));
     const bundle = await v2Repo.getSiteConfigBundle();
-    assert.equal(bundle.liveConfig.personalisationVersion, FIRST_DRAFT_PERSONALISATION_VERSION);
-    assert.equal(bundle.liveConfig.welcome.showMainPortrait, true);
-    assert.ok(bundle.liveConfig.assets.travelPanoramaUrl);
-    assert.ok(bundle.liveConfig.assets.travelCliffPhotoUrl);
-    assert.ok(bundle.liveConfig.assets.travelLakePhotoUrl);
-    assert.ok(bundle.liveConfig.assets.cultureGalleryPhotoUrl);
-    assert.ok(bundle.liveConfig.assets.mountainGalleryPhotoUrl);
-    assert.ok(bundle.liveConfig.assets.personalSpacePhotoUrl);
-    assert.ok(bundle.liveConfig.assets.aboutStepsPhotoUrl);
-    assert.ok(bundle.liveConfig.assets.literaturePortraitUrl);
-    assert.equal(bundle.liveConfig.about.profileImage !== '', true);
-
-    const albums = await repo.listGalleryAlbums(true);
-    const photos = await repo.listGalleryPhotos();
-    const videos = await repo.listVideos(true);
-    const travel = await v2Repo.listTravel(true);
-    const lifeLately = await v2Repo.listLifeLately(true);
-    const articles = await repo.listArticles();
-    const literature = await v2Repo.listLiterature(true);
-
-    assert.equal(albums.length, 4);
-    assert.equal(photos.length, 33);
-    assert.equal(videos.length, 4);
-    assert.equal(travel.length, 2);
-    assert.ok(travel.some((t) => t.name === 'Kalinchok' && /17.*18 January 2026/.test(t.summary)));
-    assert.ok(travel.some((t) => /Mustang/.test(t.name) && /March 2020/.test(t.summary)));
-    assert.equal(lifeLately.length, 4);
-    assert.equal(lifeLately.some((l) => l.itemType === 'reading' || l.itemType === 'listening'), false);
-    assert.ok(articles.length >= 1);
-    assert.ok(literature.length >= 1);
-
-    // Simulate owner editing Site Identity tagline in CMS and restarting server -> must NOT overwrite
-    const customTagline = 'My custom CMS tagline edited after draft';
+    const customTagline = 'My custom CMS tagline edited after v1.0.0';
     await v2Repo.publishSiteConfig({ ...bundle.liveConfig, tagline: customTagline }, 'iamsalikram2057@gmail.com', 'Owner edit');
-    const secondRun = await ensureInitialPersonalisedPreviewOnce({
-      repo,
-      uploadsDir: tmpUploads,
-      dbFilePath: tmpDb,
-    });
-    assert.equal(secondRun.skipped, true);
-    const afterRestart = await v2Repo.getSiteConfigBundle();
-    assert.equal(afterRestart.liveConfig.tagline, customTagline);
-
     repo.getRawDb().close();
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+
+    const repo2 = new SqliteCmsRepository(dbPath);
+    const v2Repo2 = new V2Repository(createSqliteSqlDb(repo2.getRawDb()));
+    const afterReopen = await v2Repo2.getSiteConfigBundle();
+    assert.equal(afterReopen.liveConfig.tagline, customTagline);
+    repo2.getRawDb().close();
+  });
 });
 
 

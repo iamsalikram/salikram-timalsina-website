@@ -66,7 +66,12 @@ import {
 import type { V2SiteConfig } from './src/shared/v2Types';
 import { getServerConfig } from './src/server/config';
 import { cleanupUntouchedDemoRecords, SqliteCmsRepository } from './src/server/db/sqliteRepo';
-import { ensureInitialPersonalisedPreviewOnce, importAndStageSuppliedAssets, scanSuppliedAssetsPack } from './src/server/devSuppliedAssets';
+import { SALIKRAM_ASSET_URLS } from './src/shared/salikramTemplateAssets';
+import {
+  SALIKRAM_BUILT_IN_ALBUMS,
+  SALIKRAM_BUILT_IN_ARTICLES,
+  SALIKRAM_BUILT_IN_VIDEOS,
+} from './src/shared/salikramTemplateContent';
 import {
   approveScheduledSampleContent,
   cancelHomeTemplateImportStep,
@@ -281,23 +286,17 @@ async function startServer() {
   const uploadsDir = path.resolve(process.cwd(), 'data/preview-uploads');
   if (!IS_PROD) {
     fs.mkdirSync(uploadsDir, { recursive: true });
-    if (ALLOW_PREVIEW_ADMIN && process.env.DISABLE_AUTO_PERSONALISATION !== '1') {
-      try {
-        await ensureInitialPersonalisedPreviewOnce({
-          repo,
-          uploadsDir,
-          dbFilePath: DB_PATH,
-        });
-      } catch (err) {
-        console.warn('[Salikram Preview] Initial auto-personalisation skipped:', (err as Error).message);
-      }
-    }
     app.use('/uploads', express.static(uploadsDir));
   } else {
     app.use('/uploads', (_req, res) => {
       res.status(404).json({ error: 'Local preview uploads are disabled in production.' });
     });
   }
+
+  // Canonical favicon route mapping to the permanent PNG brand icon
+  app.get('/favicon.ico', (_req, res) => {
+    res.redirect(302, SALIKRAM_ASSET_URLS.branding.faviconPng);
+  });
 
   // ============== PUBLIC API ROUTES ==============
   app.get('/api/health', async (_req, res) => {
@@ -375,6 +374,9 @@ async function startServer() {
       ]);
 
       const activeLayout = previewHome ? await repo.getDraftHomeLayout() : homeLayout;
+      const resolvedArticles = articles.length > 0 ? articles : SALIKRAM_BUILT_IN_ARTICLES;
+      const resolvedVideos = videos.length > 0 ? videos : SALIKRAM_BUILT_IN_VIDEOS;
+      const resolvedAlbums = albums.length > 0 ? albums : SALIKRAM_BUILT_IN_ALBUMS;
 
       res.json({
         previewEnabled: ALLOW_PREVIEW_ADMIN,
@@ -383,9 +385,9 @@ async function startServer() {
         homeLayout: activeLayout,
         settings: serializePublicSiteSettings(settings),
         announcements,
-        articles,
-        videos,
-        albums,
+        articles: resolvedArticles,
+        videos: resolvedVideos,
+        albums: resolvedAlbums,
         documents,
         adSlots: adSlots.filter((a) => a.enabled),
         adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
@@ -446,7 +448,11 @@ async function startServer() {
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'latest';
-    const list = await repo.listArticles({ status: 'published', category, search });
+    const rawList = await repo.listArticles({ status: 'published', category, search });
+    const list =
+      rawList.length > 0 || category || search
+        ? rawList
+        : SALIKRAM_BUILT_IN_ARTICLES;
     if (sort === 'views') {
       list.sort((a, b) => b.views - a.views);
     } else if (sort === 'trending') {
@@ -461,7 +467,11 @@ async function startServer() {
 
   app.get('/api/public/articles/:slug', async (req, res) => {
     const article = await repo.getArticleBySlug(req.params.slug, false);
-    if (!article) return res.status(404).json({ error: 'Article not found' });
+    if (!article) {
+      const builtIn = SALIKRAM_BUILT_IN_ARTICLES.find((a) => a.slug === req.params.slug);
+      if (builtIn) return res.json({ article: builtIn, comments: [], related: [] });
+      return res.status(404).json({ error: 'Article not found' });
+    }
     await repo.incrementArticleViews(article.slug);
     const [comments, allArticles] = await Promise.all([
       repo.listComments(article.slug, true),
@@ -478,23 +488,33 @@ async function startServer() {
   });
 
   app.get('/api/public/videos', async (_req, res) => {
-    res.json(await repo.listVideos(false));
+    const list = await repo.listVideos(false);
+    res.json(list.length > 0 ? list : SALIKRAM_BUILT_IN_VIDEOS);
   });
 
   app.get('/api/public/videos/:slug', async (req, res) => {
     const video = await repo.getVideoBySlug(req.params.slug, false);
-    if (!video) return res.status(404).json({ error: 'Video not found' });
+    if (!video) {
+      const builtIn = SALIKRAM_BUILT_IN_VIDEOS.find((v) => v.slug === req.params.slug);
+      if (!builtIn) return res.status(404).json({ error: 'Video not found' });
+      return res.json({ video: builtIn, related: SALIKRAM_BUILT_IN_VIDEOS.filter((v) => v.slug !== builtIn.slug).slice(0, 4) });
+    }
     const all = await repo.listVideos(false);
     res.json({ video, related: all.filter((v) => v.slug !== video.slug).slice(0, 4) });
   });
 
   app.get('/api/public/gallery', async (_req, res) => {
-    res.json(await repo.listGalleryAlbums(false));
+    const list = await repo.listGalleryAlbums(false);
+    res.json(list.length > 0 ? list : SALIKRAM_BUILT_IN_ALBUMS);
   });
 
   app.get('/api/public/gallery/:slug', async (req, res) => {
     const album = await repo.getGalleryAlbumBySlug(req.params.slug, false);
-    if (!album) return res.status(404).json({ error: 'Album not found' });
+    if (!album) {
+      const builtIn = SALIKRAM_BUILT_IN_ALBUMS.find((a) => a.slug === req.params.slug);
+      if (builtIn) return res.json(builtIn);
+      return res.status(404).json({ error: 'Album not found' });
+    }
     res.json(album);
   });
 
@@ -1497,7 +1517,7 @@ async function startServer() {
         safeStatus === 'published'
           ? body.publishedAt || existing?.publishedAt || new Date().toISOString()
           : (body.publishedAt ?? existing?.publishedAt ?? null),
-      coverImage: sanitizeUrl(body.coverImage) || '/assets/extracted/featured_article.png',
+      coverImage: sanitizeUrl(body.coverImage) || SALIKRAM_ASSET_URLS.banners.articles,
       createdAt: body.createdAt || existing?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -2109,48 +2129,6 @@ async function startServer() {
       });
     } catch (err) {
       return res.status(500).json({ error: 'Failed to clean preview sample data.', detail: String(err) });
-    }
-  });
-
-  // Development-only supplied hashed asset scanner & one-click draft importer (never in production/Workers)
-  app.get('/api/admin/dev/supplied-assets-status', async (req: AuthedRequest, res) => {
-    if (IS_PROD || !ALLOW_PREVIEW_ADMIN) {
-      return res.status(404).json({ error: 'Not found.' });
-    }
-    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
-      return res.status(403).json({ error: 'Only the website owner can inspect supplied assets.' });
-    }
-    try {
-      return res.json(await scanSuppliedAssetsPack(repo));
-    } catch (err) {
-      return res.status(500).json({ error: 'Failed to scan supplied assets.', detail: String(err) });
-    }
-  });
-
-  app.post('/api/admin/dev/import-supplied-assets', async (req: AuthedRequest, res) => {
-    if (IS_PROD || !ALLOW_PREVIEW_ADMIN) {
-      return res.status(404).json({ error: 'Not found.' });
-    }
-    if (!req.isDemoPreview && req.adminSession?.role !== 'owner') {
-      return res.status(403).json({ error: 'Only the website owner can import supplied assets.' });
-    }
-    try {
-      const body = (req.body || {}) as {
-        allowOverwriteExisting?: boolean;
-        applyIdentityPreset?: boolean;
-      };
-      const result = await importAndStageSuppliedAssets({
-        repo,
-        uploadsDir,
-        dbFilePath: DB_PATH,
-        actorEmail: req.adminSession?.email || 'iamsalikram2057@gmail.com',
-        allowOverwriteExisting: body.allowOverwriteExisting === true,
-        applyIdentityPreset: body.applyIdentityPreset !== false,
-        applyToLiveDevPreview: false, // Strictly draft-only from CMS button; owner reviews & publishes explicitly
-      });
-      return res.json(result);
-    } catch (err) {
-      return res.status(500).json({ error: (err as Error).message || 'Failed to import supplied assets.' });
     }
   });
 

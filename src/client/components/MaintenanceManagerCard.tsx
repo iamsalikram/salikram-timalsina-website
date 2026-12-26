@@ -515,7 +515,7 @@ export function MaintenanceManagerCard({
                 id="maint-logo"
                 value={maint.customLogoUrl}
                 onChange={(e) => updateMaint({ customLogoUrl: e.target.value })}
-                placeholder="/assets/extracted/... or https://..."
+                placeholder="/assets/salikram/... or https://..."
                 className={INPUT_CLS}
               />
             </div>

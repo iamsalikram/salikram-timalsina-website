@@ -1,4 +1,5 @@
 import { DEFAULT_V2_SITE_CONFIG } from './v2Defaults';
+import { SALIKRAM_ASSET_URLS, resolveTemplateAsset } from './salikramTemplateAssets';
 import type { SiteSettings } from './types';
 import type { V2BrandAssetsConfig, V2SiteConfig } from './v2Types';
 
@@ -112,6 +113,9 @@ export interface ResolvedSiteIdentity {
   browserIconUrl: string;
   appleTouchIconUrl: string;
   appIconUrl: string;
+  loginLogoUrl: string;
+  loginBackgroundDesktopUrl: string;
+  loginBackgroundMobileUrl: string;
   newsletterBannerUrl: string;
   articlesFallbackUrl: string;
   valleyFooterStripUrl: string;
@@ -154,7 +158,10 @@ export function resolveSiteIdentity(
   const defaults = DEFAULT_V2_SITE_CONFIG;
   const assets = v2Config.assets || defaults.assets;
   const welcome = v2Config.welcome || defaults.welcome;
-  const about = v2Config.about || defaults.about;
+  const framing = v2Config.imageFraming || {};
+
+  const resolveSlot = (slotKey: string, originalUrl: string, configuredUrl?: string | null) =>
+    resolveTemplateAsset(originalUrl, configuredUrl, framing[slotKey]).url;
 
   const personalName =
     String(v2Config.personalName || '').trim() ||
@@ -185,7 +192,7 @@ export function resolveSiteIdentity(
   const introduction =
     String(v2Config.introduction || '').trim() ||
     String(settings?.templateDesign?.identity?.shortIntro || '').trim() ||
-    String(defaults.introduction || 'Educator, writer, photographer & lifelong learner from Nepal.');
+    String(defaults.introduction || 'Educator, writer, photographer and lifelong learner from Nepal.');
 
   const websiteDescription =
     String(v2Config.websiteDescription || '').trim() ||
@@ -210,8 +217,6 @@ export function resolveSiteIdentity(
 
   const copyrightText = formatCopyrightText(rawCopyright, personalName, year);
 
-  // Welcome fields fall back to Site Identity when still at stock defaults,
-  // while preserving explicit customizations made inside Welcome Page Manager.
   const welcomeHeadline =
     welcome.headline && welcome.headline !== defaults.welcome.headline
       ? welcome.headline
@@ -223,71 +228,194 @@ export function resolveSiteIdentity(
   const welcomeSubtitle =
     welcome.subtitle && welcome.subtitle !== defaults.welcome.subtitle
       ? welcome.subtitle
-      : introduction;
+      : tagline;
   const welcomeSubtitleNe = welcome.subtitleNe || defaults.welcome.subtitleNe;
 
-  const welcomeBackdropUrl =
-    welcome.backgroundImage && welcome.backgroundImage !== defaults.welcome.backgroundImage
+  const welcomeDesktopBackdropUrl = resolveSlot(
+    'welcomeBackdrop',
+    SALIKRAM_ASSET_URLS.welcome.desktop,
+    welcome.backgroundImage !== defaults.welcome.backgroundImage
       ? welcome.backgroundImage
-      : String(assets.welcomeBackdrop || welcome.backgroundImage || defaults.welcome.backgroundImage);
-  const welcomeDesktopBackdropUrl = welcomeBackdropUrl;
-  const welcomeMobileBackdropUrl = String(welcome.mobileBackgroundImage || '').trim() || welcomeDesktopBackdropUrl;
-  const welcomePortraitUrl = String(welcome.portraitImage || '').trim();
-  const welcomeMobilePortraitUrl = String(welcome.mobilePortraitImage || '').trim() || welcomePortraitUrl;
-  const showMainPortrait = welcome.showMainPortrait === true;
+      : assets.welcomeBackdrop || welcome.backgroundImage
+  );
+  const welcomeBackdropUrl = welcomeDesktopBackdropUrl;
+  const welcomeMobileBackdropUrl = resolveSlot(
+    'welcomeMobileBackdrop',
+    SALIKRAM_ASSET_URLS.welcome.mobile,
+    welcome.mobileBackgroundImage
+  );
+  const welcomePortraitUrl = resolveSlot(
+    'welcomePortrait',
+    SALIKRAM_ASSET_URLS.welcome.portrait,
+    welcome.portraitImage
+  );
+  const welcomeMobilePortraitUrl = resolveSlot(
+    'welcomePortrait',
+    SALIKRAM_ASSET_URLS.welcome.portrait,
+    welcome.mobilePortraitImage || welcome.portraitImage
+  );
+  const showMainPortrait = welcome.showMainPortrait !== false && Boolean(welcomePortraitUrl);
 
-  const primaryLogo = String(assets.primaryLogoUrl || '').trim();
-  const headerLogoLightUrl = String(assets.logoLightUrl || '').trim() || primaryLogo;
-  const headerLogoDarkUrl = String(assets.logoDarkUrl || '').trim() || headerLogoLightUrl;
-  const mobileLogoUrl = String(assets.mobileLogoUrl || '').trim();
-  const welcomeLogoUrl =
-    String(welcome.logoImage || '').trim() ||
-    String(assets.welcomeLogoUrl || '').trim() ||
-    headerLogoDarkUrl;
-  const footerLogoUrl =
-    String(assets.footerLogoUrl || '').trim() ||
-    headerLogoDarkUrl;
-  const adminLogoUrl =
-    String(assets.adminLogoUrl || '').trim() ||
-    headerLogoDarkUrl;
-  const emailLogoUrl =
-    String(assets.emailLogoUrl || '').trim() ||
-    headerLogoLightUrl;
+  const primaryLogo = resolveSlot(
+    'primaryLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    assets.primaryLogoUrl
+  );
+  const headerLogoLightUrl = resolveSlot(
+    'logoLightUrl',
+    primaryLogo || SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    assets.logoLightUrl
+  );
+  const headerLogoDarkUrl = resolveSlot(
+    'logoDarkUrl',
+    primaryLogo || SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    assets.logoDarkUrl
+  );
+  const mobileLogoUrl = resolveSlot(
+    'mobileLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoMobile,
+    assets.mobileLogoUrl
+  );
+  const welcomeLogoUrl = resolveSlot(
+    'welcomeLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    welcome.logoImage && welcome.logoImage !== defaults.welcome.logoImage
+      ? welcome.logoImage
+      : assets.welcomeLogoUrl || welcome.logoImage
+  );
+  const footerLogoUrl = resolveSlot(
+    'footerLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    assets.footerLogoUrl
+  );
+  const adminLogoUrl = resolveSlot(
+    'adminLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoAdmin,
+    assets.adminLogoUrl
+  );
+  const emailLogoUrl = resolveSlot(
+    'emailLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoEmail,
+    assets.emailLogoUrl
+  );
 
-  const homepagePortraitUrl =
-    assets.homepagePortrait && assets.homepagePortrait !== defaults.assets.homepagePortrait
-      ? assets.homepagePortrait
-      : String(about.profileImage || assets.homepagePortrait || defaults.about.profileImage);
+  const homepagePortraitUrl = resolveSlot(
+    'homepagePortrait',
+    SALIKRAM_ASSET_URLS.homepage.portrait,
+    assets.homepagePortrait
+  );
+  const authorAvatarUrl = resolveSlot(
+    'authorAvatar',
+    SALIKRAM_ASSET_URLS.branding.authorAvatar,
+    assets.authorAvatar
+  );
+  const contactPhotoUrl = resolveSlot(
+    'contactPhoto',
+    SALIKRAM_ASSET_URLS.about.contact,
+    assets.contactPhoto
+  );
+  const adminAvatarUrl = resolveSlot(
+    'adminAvatar',
+    SALIKRAM_ASSET_URLS.branding.logoAdmin,
+    assets.adminAvatar
+  );
+  const signatureUrl = framing['signatureSvgUrl']?.hidden ? '' : String(assets.signatureSvgUrl || '').trim();
 
-  const authorAvatarUrl =
-    assets.authorAvatar && assets.authorAvatar !== defaults.assets.authorAvatar
-      ? assets.authorAvatar
-      : String(about.profileImage || assets.authorAvatar || defaults.assets.authorAvatar);
-
-  const contactPhotoUrl =
-    assets.contactPhoto && assets.contactPhoto !== defaults.assets.contactPhoto
-      ? assets.contactPhoto
-      : String(about.profileImage || assets.contactPhoto || defaults.assets.contactPhoto);
-
-  const adminAvatarUrl = String(assets.adminAvatar || defaults.assets.adminAvatar || '').trim();
-  const signatureUrl = String(assets.signatureSvgUrl || '').trim();
-
-  const browserIconUrl = String(assets.browserIconUrl || '').trim();
-  const faviconUrl = String(assets.faviconUrl || '').trim() || browserIconUrl;
-  const appleTouchIconUrl = String(assets.appleTouchIconUrl || '').trim();
-  const appIconUrl = String(assets.appIconUrl || '').trim() || browserIconUrl;
-  const newsletterBannerUrl = String(assets.newsletterBanner || '').trim();
-  const articlesFallbackUrl = String(assets.articlesFallbackUrl || '').trim();
-  const valleyFooterStripUrl = String(assets.valleyFooterStrip || defaults.assets.valleyFooterStrip || '').trim();
-  const socialShareImageUrl = String(assets.socialShareImageUrl || '').trim();
-  const travelPanoramaUrl = String(assets.travelPanoramaUrl || '').trim();
-  const travelCliffPhotoUrl = String(assets.travelCliffPhotoUrl || '').trim();
-  const travelLakePhotoUrl = String(assets.travelLakePhotoUrl || '').trim();
-  const cultureGalleryPhotoUrl = String(assets.cultureGalleryPhotoUrl || '').trim();
-  const mountainGalleryPhotoUrl = String(assets.mountainGalleryPhotoUrl || '').trim();
-  const personalSpacePhotoUrl = String(assets.personalSpacePhotoUrl || '').trim();
-  const aboutStepsPhotoUrl = String(assets.aboutStepsPhotoUrl || '').trim();
-  const literaturePortraitUrl = String(assets.literaturePortraitUrl || '').trim();
+  const browserIconUrl = resolveSlot(
+    'browserIconUrl',
+    SALIKRAM_ASSET_URLS.branding.browserIcon,
+    assets.browserIconUrl
+  );
+  const faviconUrl = resolveSlot(
+    'faviconUrl',
+    SALIKRAM_ASSET_URLS.branding.faviconPng,
+    assets.faviconUrl
+  );
+  const appleTouchIconUrl = resolveSlot(
+    'appleTouchIconUrl',
+    SALIKRAM_ASSET_URLS.branding.appleTouchIcon,
+    assets.appleTouchIconUrl
+  );
+  const appIconUrl = resolveSlot(
+    'appIconUrl',
+    SALIKRAM_ASSET_URLS.branding.appIcon,
+    assets.appIconUrl
+  );
+  const loginLogoUrl = resolveSlot(
+    'loginLogoUrl',
+    SALIKRAM_ASSET_URLS.branding.logoAdmin,
+    assets.loginLogoUrl
+  );
+  const loginBackgroundDesktopUrl = resolveSlot(
+    'loginBackgroundDesktopUrl',
+    SALIKRAM_ASSET_URLS.admin.loginDesktop,
+    assets.loginBackgroundDesktopUrl
+  );
+  const loginBackgroundMobileUrl = resolveSlot(
+    'loginBackgroundMobileUrl',
+    SALIKRAM_ASSET_URLS.admin.loginMobile,
+    assets.loginBackgroundMobileUrl
+  );
+  const newsletterBannerUrl = resolveSlot(
+    'newsletterBanner',
+    SALIKRAM_ASSET_URLS.homepage.newsletter,
+    assets.newsletterBanner
+  );
+  const articlesFallbackUrl = resolveSlot(
+    'articlesFallbackUrl',
+    SALIKRAM_ASSET_URLS.banners.articles,
+    assets.articlesFallbackUrl
+  );
+  const valleyFooterStripUrl = resolveSlot(
+    'valleyFooterStrip',
+    SALIKRAM_ASSET_URLS.footer.landscape,
+    assets.valleyFooterStrip
+  );
+  const socialShareImageUrl = resolveSlot(
+    'socialShareImageUrl',
+    SALIKRAM_ASSET_URLS.social.share,
+    assets.socialShareImageUrl
+  );
+  const travelPanoramaUrl = resolveSlot(
+    'travelPanoramaUrl',
+    SALIKRAM_ASSET_URLS.travel.panorama,
+    assets.travelPanoramaUrl
+  );
+  const travelCliffPhotoUrl = resolveSlot(
+    'travelCliffPhotoUrl',
+    SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk,
+    assets.travelCliffPhotoUrl
+  );
+  const travelLakePhotoUrl = resolveSlot(
+    'travelLakePhotoUrl',
+    SALIKRAM_ASSET_URLS.travel.lake,
+    assets.travelLakePhotoUrl
+  );
+  const cultureGalleryPhotoUrl = resolveSlot(
+    'cultureGalleryPhotoUrl',
+    SALIKRAM_ASSET_URLS.travel.kalinchokBronzeBell,
+    assets.cultureGalleryPhotoUrl
+  );
+  const mountainGalleryPhotoUrl = resolveSlot(
+    'mountainGalleryPhotoUrl',
+    SALIKRAM_ASSET_URLS.travel.mustangSnowLine,
+    assets.mountainGalleryPhotoUrl
+  );
+  const personalSpacePhotoUrl = resolveSlot(
+    'personalSpacePhotoUrl',
+    SALIKRAM_ASSET_URLS.photography.puppy,
+    assets.personalSpacePhotoUrl
+  );
+  const aboutStepsPhotoUrl = resolveSlot(
+    'aboutStepsPhotoUrl',
+    SALIKRAM_ASSET_URLS.photography.steps,
+    assets.aboutStepsPhotoUrl
+  );
+  const literaturePortraitUrl = resolveSlot(
+    'literaturePortraitUrl',
+    SALIKRAM_ASSET_URLS.photography.winterChair,
+    assets.literaturePortraitUrl
+  );
 
   return {
     siteDisplayName,
@@ -328,6 +456,9 @@ export function resolveSiteIdentity(
     browserIconUrl,
     appleTouchIconUrl,
     appIconUrl,
+    loginLogoUrl,
+    loginBackgroundDesktopUrl,
+    loginBackgroundMobileUrl,
     newsletterBannerUrl,
     articlesFallbackUrl,
     valleyFooterStripUrl,
@@ -377,6 +508,9 @@ export function extractSiteIdentityPatch(
       patch.assets = nextAssets as V2BrandAssetsConfig;
     }
   }
+  if (cfg.imageFraming && typeof cfg.imageFraming === 'object') {
+    patch.imageFraming = { ...cfg.imageFraming };
+  }
   return patch;
 }
 
@@ -406,6 +540,12 @@ export function applySiteIdentityPatch(
         (next.assets as unknown as Record<string, unknown>)[key] = value;
       }
     }
+  }
+  if (patch.imageFraming && typeof patch.imageFraming === 'object') {
+    next.imageFraming = {
+      ...(base.imageFraming || {}),
+      ...patch.imageFraming,
+    };
   }
   return next;
 }

@@ -2,6 +2,7 @@
 // Uses standard WebCrypto APIs exclusively (zero Node-only runtime dependencies).
 
 import { sanitizeUrl } from './securityHelpers';
+import { SALIKRAM_ASSET_URLS } from './salikramTemplateAssets';
 
 export type AdminAuthMode = 'access' | 'transition' | 'native';
 
@@ -55,11 +56,11 @@ export interface AdminLoginAppearance {
 }
 
 export const DEFAULT_ADMIN_LOGIN_APPEARANCE: AdminLoginAppearance = {
-  logoUrl: '',
-  desktopBackgroundUrl: '/assets/v2/himalayan_sunset.jpg',
-  mobileBackgroundUrl: '/assets/v2/himalayan_sunset.jpg',
+  logoUrl: SALIKRAM_ASSET_URLS.branding.logoAdmin,
+  desktopBackgroundUrl: SALIKRAM_ASSET_URLS.admin.loginDesktop,
+  mobileBackgroundUrl: SALIKRAM_ASSET_URLS.admin.loginMobile,
   backgroundFocalPoint: '50% 42%',
-  overlayOpacity: 0.58,
+  overlayOpacity: 0.56,
   displayName: 'Salikram Timalsina',
   displayNameNe: 'सालिकराम तिमल्सिना',
   welcomeHeading: 'Welcome back, Salikram',

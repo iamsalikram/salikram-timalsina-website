@@ -4,6 +4,7 @@ import { subscribeNewsletter } from '../../api';
 import { TurnstileWidget } from '../../components/TurnstileWidget';
 import { Link } from '../../router';
 import type { SocialLinkItem } from '../../../shared/types';
+import { getConfiguredVisibleSocialLinks } from '../../../shared/salikramTemplate';
 import { useV2I18n } from '../../i18n/v2I18n';
 
 export function V2SectionHeading({
@@ -236,7 +237,8 @@ export function V2SocialLinksRow({
   dark?: boolean;
   size?: 'sm' | 'md';
 }) {
-  const visible = (links || []).filter((l) => l.visible);
+  const visible = getConfiguredVisibleSocialLinks(links);
+  if (visible.length === 0) return null;
   return (
     <div className="flex items-center gap-3">
       {visible.map((soc) => (

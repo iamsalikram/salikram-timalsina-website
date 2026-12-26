@@ -2,6 +2,8 @@
 // Moving Ticker, Notice Banners, Popup Announcements, Newsletter & Automation Logic.
 // Pure shared helpers runnable identically in Cloudflare Workers, Node/Express, and React.
 
+import { SALIKRAM_ASSET_URLS, isLegacyTemplateAssetUrl } from './salikramTemplateAssets';
+
 export type EmailSendingMode =
   | 'disabled'
   | 'development_preview'
@@ -326,7 +328,7 @@ export const DEFAULT_AUTO_REPLY_SETTINGS: AutoReplySettings = {
   officeHoursMessage: 'I typically respond within 1–2 business days (Asia/Kathmandu).',
   adminNotificationsEnabled: true,
   brandHeaderEnabled: true,
-  brandLogoUrl: 'https://salikramtimalsina.com.np/assets/extracted/logo_mark_white.png',
+  brandLogoUrl: `https://salikramtimalsina.com.np${SALIKRAM_ASSET_URLS.branding.logoEmail}`,
   signatureText: 'Warm regards,\n\nSalikram Timalsina\nSalikram Timalsina — Digital Space\nhttps://salikramtimalsina.com.np',
   footerText: 'Official correspondence from salikramtimalsina.com.np.',
   includeSocialLinks: true,
@@ -969,7 +971,9 @@ export function buildEmailBrandingOpts(
   const domain = settings.domain || 'salikramtimalsina.com.np';
   const websiteUrl = `https://${domain}`;
   const candidateLogo = comm.autoReply.brandLogoUrl || identity?.darkLogoUrl || identity?.logoUrl || '';
-  const logoUrl = candidateLogo.endsWith('/hero_right_scene.png') ? '' : candidateLogo;
+  const logoUrl = !candidateLogo || isLegacyTemplateAssetUrl(candidateLogo)
+    ? SALIKRAM_ASSET_URLS.branding.logoEmail
+    : candidateLogo;
   const currentYear = String(new Date().getUTCFullYear());
   const rawFooter = comm.autoReply.footerText || settings.footerCopyright || DEFAULT_AUTO_REPLY_SETTINGS.footerText;
   const resolvedFooter = rawFooter.replace(/\{year\}/gi, currentYear);

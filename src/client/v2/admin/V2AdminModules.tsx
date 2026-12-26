@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import type { AdminModuleKey, MediaAssetRecord } from '../../../shared/types';
 import { V2_BASE_DICT } from '../../../shared/v2I18nDict';
-import { mergeV2SiteConfig } from '../../../shared/v2Defaults';
+import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../../shared/v2Defaults';
 import { extractSiteIdentityPatch } from '../../../shared/v2Identity';
 import type {
   GuestbookEntryRecord,
@@ -531,6 +531,9 @@ function WelcomeClockPanel({
                 label="Desktop Background Image"
                 whereUsed="Full-screen backdrop behind Welcome Page text"
                 value={cfg.welcome.backgroundImage}
+                originalUrl={DEFAULT_V2_SITE_CONFIG.welcome.backgroundImage}
+                framing={cfg.imageFraming?.welcomeBackdrop}
+                onFramingChange={(f) => setCfg({ ...cfg, imageFraming: { ...(cfg.imageFraming || {}), welcomeBackdrop: f } })}
                 onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, backgroundImage: url } })}
                 recommendedDimensions="1920 × 1080 px"
                 aspectRatio="16:9"
@@ -543,6 +546,9 @@ function WelcomeClockPanel({
                 label="Mobile Background Image (Optional)"
                 whereUsed="Shown on phones for sharper vertical framing"
                 value={cfg.welcome.mobileBackgroundImage || ''}
+                originalUrl={DEFAULT_V2_SITE_CONFIG.welcome.mobileBackgroundImage}
+                framing={cfg.imageFraming?.welcomeMobileBackdrop}
+                onFramingChange={(f) => setCfg({ ...cfg, imageFraming: { ...(cfg.imageFraming || {}), welcomeMobileBackdrop: f } })}
                 onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, mobileBackgroundImage: url } })}
                 recommendedDimensions="1080 × 1920 px"
                 aspectRatio="9:16"
@@ -555,6 +561,9 @@ function WelcomeClockPanel({
                 label="Featured Portrait Image"
                 whereUsed="Displayed on the Welcome Page alongside your introduction"
                 value={cfg.welcome.portraitImage}
+                originalUrl={DEFAULT_V2_SITE_CONFIG.welcome.portraitImage}
+                framing={cfg.imageFraming?.welcomePortrait}
+                onFramingChange={(f) => setCfg({ ...cfg, imageFraming: { ...(cfg.imageFraming || {}), welcomePortrait: f } })}
                 onChange={(url) => setCfg({ ...cfg, welcome: { ...cfg.welcome, portraitImage: url } })}
                 recommendedDimensions="800 × 1000 px"
                 aspectRatio="4:5"
@@ -1111,6 +1120,9 @@ function SiteIdentityPanel({
               label={slot.label}
               whereUsed={slot.whereUsed}
               value={cfg.assets[slot.key] || ''}
+              originalUrl={DEFAULT_V2_SITE_CONFIG.assets[slot.key]}
+              framing={cfg.imageFraming?.[slot.key]}
+              onFramingChange={(f) => setCfg((prev) => ({ ...prev, imageFraming: { ...(prev.imageFraming || {}), [slot.key]: f } }))}
               onChange={(url) => setAsset(slot.key, url)}
               recommendedDimensions={slot.dim}
               aspectRatio="Transparent PNG / SVG"
@@ -1147,6 +1159,9 @@ function SiteIdentityPanel({
               label={slot.label}
               whereUsed={slot.whereUsed}
               value={cfg.assets[slot.key] || ''}
+              originalUrl={DEFAULT_V2_SITE_CONFIG.assets[slot.key]}
+              framing={cfg.imageFraming?.[slot.key]}
+              onFramingChange={(f) => setCfg((prev) => ({ ...prev, imageFraming: { ...(prev.imageFraming || {}), [slot.key]: f } }))}
               onChange={(url) => setAsset(slot.key, url)}
               recommendedDimensions={slot.dim}
               aspectRatio={slot.ratio}
@@ -1190,6 +1205,9 @@ function SiteIdentityPanel({
               label={slot.label}
               whereUsed={slot.whereUsed}
               value={cfg.assets[slot.key] || ''}
+              originalUrl={DEFAULT_V2_SITE_CONFIG.assets[slot.key]}
+              framing={cfg.imageFraming?.[slot.key]}
+              onFramingChange={(f) => setCfg((prev) => ({ ...prev, imageFraming: { ...(prev.imageFraming || {}), [slot.key]: f } }))}
               onChange={(url) => setAsset(slot.key, url)}
               recommendedDimensions={slot.dim}
               aspectRatio={slot.key === 'valleyFooterStrip' ? '21:3' : '1:1'}
@@ -1211,6 +1229,9 @@ function SiteIdentityPanel({
               label="Default Social Sharing Image (OpenGraph)"
               whereUsed="Preview card shown when your website link is shared on Facebook, X, WhatsApp, or LinkedIn."
               value={cfg.assets.socialShareImageUrl || ''}
+              originalUrl={DEFAULT_V2_SITE_CONFIG.assets.socialShareImageUrl}
+              framing={cfg.imageFraming?.socialShareImageUrl}
+              onFramingChange={(f) => setCfg((prev) => ({ ...prev, imageFraming: { ...(prev.imageFraming || {}), socialShareImageUrl: f } }))}
               onChange={(url) => setAsset('socialShareImageUrl', url)}
               recommendedDimensions="1200 × 630 px"
               aspectRatio="1.91:1"
@@ -1242,6 +1263,9 @@ function SiteIdentityPanel({
                   label={label}
                   whereUsed="Header banner displayed at the top of that section."
                   value={cfg.assets[key] || ''}
+                  originalUrl={DEFAULT_V2_SITE_CONFIG.assets[key]}
+                  framing={cfg.imageFraming?.[key]}
+                  onFramingChange={(f) => setCfg((prev) => ({ ...prev, imageFraming: { ...(prev.imageFraming || {}), [key]: f } }))}
                   onChange={(url) => setAsset(key, url, true)}
                   recommendedDimensions="1920 × 640 px"
                   aspectRatio="3:1"

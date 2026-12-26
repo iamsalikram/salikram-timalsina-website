@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Image as ImageIcon, Search, Upload, X } from 'lucide-react';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import type { MediaAssetRecord } from '../../../shared/types';
 import type { createAdminClient } from '../../api';
 import { CMS_BTN_PRIMARY, CMS_BTN_SECONDARY, CMS_INPUT_CLS } from './CmsUi';
@@ -63,10 +64,10 @@ export function MediaPickerModal({
   if (!open) return null;
 
   const builtInImages: Array<{ id: string; url: string; fileName: string; folder: string; altText: string }> = [
-    { id: 'builtin-1', url: '/assets/extracted/featured_article.png', fileName: 'Himalayan Peaks Cover', folder: 'built-in', altText: 'Himalayan mountain landscape' },
-    { id: 'builtin-2', url: '/assets/extracted/article_thumb_1.png', fileName: 'Desk Balance Cover', folder: 'built-in', altText: 'Calm workspace and journal' },
-    { id: 'builtin-3', url: '/assets/extracted/article_thumb_2.png', fileName: 'Time Management Cover', folder: 'built-in', altText: 'Focused study setup' },
-    { id: 'builtin-4', url: '/assets/extracted/article_thumb_3.png', fileName: 'Mountain Lake Cover', folder: 'built-in', altText: 'Clear Himalayan lake view' },
+    { id: 'builtin-1', url: SALIKRAM_ASSET_URLS.banners.articles, fileName: 'Temple Against Blue Sky', folder: 'built-in', altText: 'A temple against a blue sky' },
+    { id: 'builtin-2', url: SALIKRAM_ASSET_URLS.banners.about, fileName: 'Clouds Over Green Valley', folder: 'built-in', altText: 'Clouds floating over a green valley' },
+    { id: 'builtin-3', url: SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk, fileName: 'Kalinchok Cliff Walk', folder: 'built-in', altText: 'Late light on a rocky slope' },
+    { id: 'builtin-4', url: SALIKRAM_ASSET_URLS.travel.mustangSnowLine, fileName: 'Mustang Snow Line', folder: 'built-in', altText: 'Snow and clouds above a wooded valley' },
   ];
 
   const folders = ['all', 'built-in', ...Array.from(new Set(assets.map((a) => a.folder || 'general')))];

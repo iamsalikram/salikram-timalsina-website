@@ -281,7 +281,7 @@ async function run() {
           bodyHtml: '<h2>Verification</h2><p>Content body for final verification.</p>',
           category: 'Productivity',
           tags: ['verify'],
-          coverImage: '/assets/extracted/featured_article.png',
+          coverImage: '/assets/salikram/banners/articles.webp',
           coverCrop: 'center',
           authorName: 'Salikram Timalsina',
           status: 'draft',

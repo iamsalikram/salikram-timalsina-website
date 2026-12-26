@@ -119,7 +119,7 @@ describe('Phase 2 CMS Core Logic (Sanitizer, Ads, Maintenance, Editorial Renderi
       <div data-cms-ad="true" data-ad-id="ad-1" data-ad-slot="article_manual_inline">Ad</div>
       <table><thead><tr><th>विषय</th><th>मापन</th></tr></thead><tbody><tr><td>नेपाली</td><td>100%</td></tr></tbody></table>
       <script>alert('xss')</script>
-      <img src="/assets/extracted/featured_article.png" onerror="steal()" />
+      <img src="/assets/salikram/banners/articles.webp" onerror="steal()" />
       <a href="javascript:alert(1)">Bad link</a>
       <a href="https://salikramtimalsina.com.np/articles" target="_blank">Safe link</a>
     `;
@@ -226,7 +226,7 @@ describe('Phase 2 CMS Core Logic (Sanitizer, Ads, Maintenance, Editorial Renderi
       adType: 'custom_banner',
       slotKey: 'header_banner',
       placements: ['header_banner'],
-      imageUrl: '/assets/extracted/featured_article.png',
+      imageUrl: '/assets/salikram/banners/articles.webp',
       linkUrl: 'https://example.com',
       openNewTab: true,
       sponsoredRel: true,

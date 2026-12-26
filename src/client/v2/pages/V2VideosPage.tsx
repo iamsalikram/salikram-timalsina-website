@@ -107,7 +107,7 @@ export function V2VideosPage({
                     poster={current.thumbnailUrl || undefined}
                     controls
                     playsInline
-                    preload="metadata"
+                    preload="none"
                     className="w-full h-full object-contain bg-black"
                   />
                 ) : (

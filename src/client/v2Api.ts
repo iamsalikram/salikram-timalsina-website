@@ -189,61 +189,6 @@ export function createV2AdminClient(opts: { previewDemo: boolean; token?: string
         body: JSON.stringify(payload),
       }),
 
-    getSuppliedAssetsStatus: () =>
-      req<{
-        available: boolean;
-        manifestFile: string | null;
-        manifestValid: boolean;
-        brandCount: number;
-        photoCount: number;
-        filmCount: number;
-        posterCount: number;
-        masterCount: number;
-        totalMatched: number;
-        missingOptional: Array<{ relativePath: string; reason: string }>;
-        items: Array<{
-          fileName: string;
-          relativePath: string;
-          sizeBytes: number;
-          kind: 'brand' | 'photo' | 'film' | 'film_poster';
-          label: string;
-          collection: string;
-          isMaster?: boolean;
-          alt: string;
-          caption?: string;
-          location?: string;
-          alreadyImported: boolean;
-        }>;
-      }>('/api/admin/dev/supplied-assets-status'),
-
-    importSuppliedAssets: (payload?: { allowOverwriteExisting?: boolean; applyIdentityPreset?: boolean }) =>
-      req<{
-        ok: boolean;
-        backupPath: string | null;
-        importedCount: number;
-        alreadyExistingCount: number;
-        assignedCount: number;
-        preservedCount: number;
-        unassignedOptionalCount: number;
-        failedCount: number;
-        appliedSlots: Array<{ slot: string; relativePath: string; previousUrl: string; nextUrl: string }>;
-        skippedSlots: Array<{ slot: string; relativePath: string; reason: string }>;
-        unassignedOptional: Array<{ slot: string; relativePath: string; reason: string }>;
-        createdVideoIds: string[];
-        createdAlbumIds?: string[];
-        createdTravelIds?: string[];
-        createdLifeLatelyIds?: string[];
-        createdArticleIds?: string[];
-        createdLiteratureIds?: string[];
-        previousVideoSnapshots: Array<Record<string, unknown>>;
-        previousSnapshot: V2SiteConfig;
-        previousLoginAppearance: Record<string, unknown> | null;
-        draftConfig: V2SiteConfig;
-      }>('/api/admin/dev/import-supplied-assets', {
-        method: 'POST',
-        body: JSON.stringify(payload || {}),
-      }),
-
     listLiterature: () => req<LiteratureWorkRecord[]>('/api/admin/literature'),
     saveLiterature: (item: Partial<LiteratureWorkRecord>) =>
       req<LiteratureWorkRecord>('/api/admin/literature', { method: 'POST', body: JSON.stringify(item) }),

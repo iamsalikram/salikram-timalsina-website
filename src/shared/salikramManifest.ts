@@ -153,6 +153,7 @@ export const SALIKRAM_FILM_MANIFEST: readonly SalikramFilmEntry[] = [
 const KNOWN_PLACEHOLDER_PATTERNS = [
   '/assets/extracted/',
   '/assets/v2/',
+  '/assets/salikram/',
   '/salikram/',
 ];
 
@@ -809,11 +810,10 @@ export const PERSONAL_SITE_IDENTITY_PRESET = {
 };
 
 /**
- * Deterministically maps a hashed development attachment filename inside
- * `public/assets/aistudio/` (e.g. `portrait_b0832c2c.png`,
- * `welcome-ridges_a1700641.webp`, `valley-mist_c21bbea3.mp4`) back to its
- * canonical manifest relative path (`brand/portrait.png`,
- * `photos/welcome-ridges.webp`, `films/valley-mist.mp4`).
+ * Deterministically maps a hashed supplied filename
+ * (e.g. `portrait_b0832c2c.png`, `welcome-ridges_a1700641.webp`,
+ * `valley-mist_c21bbea3.mp4`) back to its canonical manifest relative path
+ * (`brand/portrait.png`, `photos/welcome-ridges.webp`, `films/valley-mist.mp4`).
  * Design reference screenshots and unrecognized files strictly return null.
  */
 export function matchSuppliedHashedFilenameToManifestPath(fileName: string): string | null {

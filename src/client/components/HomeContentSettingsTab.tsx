@@ -31,7 +31,7 @@ function MediaUrlPicker({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="/assets/extracted/..."
+          placeholder="/assets/salikram/... or https://..."
           className="w-full px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent font-mono text-[11px]"
         />
         <select

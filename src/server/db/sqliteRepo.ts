@@ -19,6 +19,7 @@ import {
   SEED_USERS,
   SEED_VIDEOS,
 } from '../../shared/defaults';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import type {
   AdSlotRecord,
   AdminOverviewData,
@@ -695,7 +696,7 @@ export class SqliteCmsRepository implements CmsRepository {
       bodyHtml: a.bodyHtml ?? '',
       category: a.category ?? 'General',
       tags: Array.isArray(a.tags) ? a.tags : [],
-      coverImage: a.coverImage ?? '/assets/extracted/featured_article.png',
+      coverImage: a.coverImage ?? SALIKRAM_ASSET_URLS.banners.articles,
       coverCrop: a.coverCrop ?? 'center',
       authorName: a.authorName ?? 'Salikram Timalsina',
       status: safeStatus,

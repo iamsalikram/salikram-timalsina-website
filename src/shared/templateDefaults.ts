@@ -1,4 +1,5 @@
 import type { AdminUiPreferences, SiteSettings, TemplateDesignConfig } from './types';
+import { SALIKRAM_ASSET_URLS } from './salikramTemplateAssets';
 
 export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): TemplateDesignConfig {
   return {
@@ -14,13 +15,13 @@ export function getDefaultTemplateDesign(settings?: Partial<SiteSettings>): Temp
       personalQuotation: settings?.tagline || 'Success is a series of small wins.',
       shortIntro: settings?.bio || '',
       optionalPhone: '',
-      logoUrl: '/assets/extracted/hero_right_scene.png',
-      darkLogoUrl: '/assets/extracted/hero_right_scene.png',
-      mobileLogoUrl: '',
-      faviconUrl: '/assets/extracted/hero_right_scene.png',
-      socialPreviewImage: '/assets/extracted/featured_article.png',
-      authorPhotoUrl: '/assets/extracted/hero_right_scene.png',
-      authorRoleTitle: 'Writer, Creator & Explorer · Kathmandu, Nepal',
+      logoUrl: SALIKRAM_ASSET_URLS.branding.logoPortrait,
+      darkLogoUrl: SALIKRAM_ASSET_URLS.branding.logoPortrait,
+      mobileLogoUrl: SALIKRAM_ASSET_URLS.branding.logoMobile,
+      faviconUrl: SALIKRAM_ASSET_URLS.branding.faviconPng,
+      socialPreviewImage: SALIKRAM_ASSET_URLS.social.share,
+      authorPhotoUrl: SALIKRAM_ASSET_URLS.branding.authorAvatar,
+      authorRoleTitle: 'Educator, Writer & Photographer · Kathmandu, Nepal',
       authorSignatureText: '— Salikram Timalsina',
     },
     header: {

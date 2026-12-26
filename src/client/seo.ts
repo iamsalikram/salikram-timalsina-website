@@ -1,4 +1,5 @@
 import type { ResolvedSeoMeta } from '../shared/seoServer';
+import { SALIKRAM_ASSET_URLS, isLegacyTemplateAssetUrl } from '../shared/salikramTemplateAssets';
 
 export interface SeoHeadConfig {
   title: string;
@@ -45,11 +46,12 @@ export function applyRouteSeo(cfg: SeoHeadConfig | ResolvedSeoMeta) {
       : `${baseUrl}${cfg.canonicalPath.startsWith('/') ? cfg.canonicalPath : `/${cfg.canonicalPath}`}`
     : `${baseUrl}${window.location.pathname}`;
 
-  const ogImg = cfg.ogImage
-    ? cfg.ogImage.startsWith('http')
-      ? cfg.ogImage
-      : `${baseUrl}${cfg.ogImage.startsWith('/') ? cfg.ogImage : `/${cfg.ogImage}`}`
-    : `${baseUrl}/assets/extracted/hero_right_scene.png`;
+  const rawOg = cfg.ogImage && !isLegacyTemplateAssetUrl(cfg.ogImage) ? cfg.ogImage : '';
+  const ogImg = rawOg
+    ? rawOg.startsWith('http')
+      ? rawOg
+      : `${baseUrl}${rawOg.startsWith('/') ? rawOg : `/${rawOg}`}`
+    : `${baseUrl}${SALIKRAM_ASSET_URLS.social.share}`;
 
   upsertMeta('name', 'description', cfg.description);
   upsertMeta('name', 'robots', cfg.robots || 'index, follow');

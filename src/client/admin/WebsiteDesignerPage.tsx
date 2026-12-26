@@ -41,7 +41,7 @@ import {
   type DesignerPageDefinition,
   type HistoryState,
 } from '../../shared/cmsNav';
-import { mergeV2SiteConfig } from '../../shared/v2Defaults';
+import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../shared/v2Defaults';
 import type { V2HomeSectionConfig, V2ImageFraming, V2SiteConfig } from '../../shared/v2Types';
 import { createV2AdminClient } from '../v2Api';
 import { VisualImageField } from './VisualImageField';
@@ -1080,6 +1080,7 @@ export function WebsiteDesignerPage({
                     label="Welcome Background Image"
                     whereUsed="Full-screen opening cover background on desktop"
                     value={draft.welcome.backgroundImage}
+                    originalUrl={DEFAULT_V2_SITE_CONFIG.welcome.backgroundImage}
                     onChange={(url) => updateDraft((p) => ({ ...p, welcome: { ...p.welcome, backgroundImage: url } }))}
                     framing={draft.imageFraming?.welcomeBackground}
                     onFramingChange={(f) => updateFraming('welcomeBackground', f)}
@@ -1094,6 +1095,7 @@ export function WebsiteDesignerPage({
                     label="Welcome Portrait Image"
                     whereUsed="Featured personal portrait on Welcome cover"
                     value={draft.welcome.portraitImage}
+                    originalUrl={DEFAULT_V2_SITE_CONFIG.welcome.portraitImage}
                     onChange={(url) => updateDraft((p) => ({ ...p, welcome: { ...p.welcome, portraitImage: url } }))}
                     framing={draft.imageFraming?.welcomePortrait}
                     onFramingChange={(f) => updateFraming('welcomePortrait', f)}
@@ -1123,6 +1125,7 @@ export function WebsiteDesignerPage({
                     label="About Page Banner"
                     whereUsed="Header background of About Me"
                     value={draft.about.bannerImage}
+                    originalUrl={DEFAULT_V2_SITE_CONFIG.about.bannerImage}
                     onChange={(url) => updateDraft((p) => ({ ...p, about: { ...p.about, bannerImage: url } }))}
                     recommendedDimensions="1920 × 640 px"
                     aspectRatio="3:1"
@@ -1135,6 +1138,7 @@ export function WebsiteDesignerPage({
                     label="About Profile Photo"
                     whereUsed="Main portrait on the About Me page"
                     value={draft.about.profileImage}
+                    originalUrl={DEFAULT_V2_SITE_CONFIG.about.profileImage}
                     onChange={(url) => updateDraft((p) => ({ ...p, about: { ...p.about, profileImage: url } }))}
                     recommendedDimensions="900 × 1100 px"
                     aspectRatio="4:5"
@@ -1149,6 +1153,7 @@ export function WebsiteDesignerPage({
                   label={bannerMeta.label}
                   whereUsed={bannerMeta.whereUsed}
                   value={draft.assets[bannerKey] || ''}
+                  originalUrl={DEFAULT_V2_SITE_CONFIG.assets[bannerKey]}
                   onChange={(url) =>
                     updateDraft((p) => ({
                       ...p,

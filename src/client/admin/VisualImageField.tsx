@@ -2,8 +2,11 @@ import React, { useRef, useState } from 'react';
 import {
   ChevronDown,
   Crop,
+  Eye,
+  EyeOff,
   FolderOpen,
   Monitor,
+  RotateCcw,
   Smartphone,
   Trash2,
   Upload,
@@ -60,6 +63,7 @@ export function VisualImageField({
   label,
   whereUsed,
   value,
+  originalUrl,
   onChange,
   framing,
   onFramingChange,
@@ -75,6 +79,7 @@ export function VisualImageField({
   label: string;
   whereUsed?: string;
   value: string;
+  originalUrl?: string;
   onChange: (nextUrl: string) => void;
   framing?: V2ImageFraming;
   onFramingChange?: (next: V2ImageFraming) => void;
@@ -111,6 +116,58 @@ export function VisualImageField({
     }
   };
 
+  const safeFraming: V2ImageFraming = {
+    focalX: framing?.focalX ?? 50,
+    focalY: framing?.focalY ?? 50,
+    zoom: framing?.zoom ?? 1,
+    fit: framing?.fit ?? 'cover',
+    overlayColor: framing?.overlayColor ?? '#081B32',
+    overlayOpacity: framing?.overlayOpacity ?? 0,
+    brightness: framing?.brightness ?? 100,
+    mobileUrl: framing?.mobileUrl ?? '',
+    altText: framing?.altText ?? '',
+    hidden: Boolean(framing?.hidden || framing?.sourceState === 'hidden'),
+    sourceState: framing?.sourceState,
+  };
+
+  const isHidden = Boolean(safeFraming.hidden);
+  const isCustom = !isHidden && Boolean(value) && (!originalUrl || value !== originalUrl);
+  const isOriginal = !isHidden && Boolean(originalUrl) && (!value || value === originalUrl);
+  const effectivePreviewUrl = isHidden ? '' : value || originalUrl || '';
+
+  const applyUrlChange = (nextUrl: string) => {
+    onChange(nextUrl);
+    if (onFramingChange) {
+      const nextState: 'original' | 'custom' =
+        originalUrl && (!nextUrl || nextUrl === originalUrl) ? 'original' : 'custom';
+      onFramingChange({ ...safeFraming, hidden: false, sourceState: nextState });
+    }
+  };
+
+  const handleToggleHidden = () => {
+    if (!onFramingChange) return;
+    if (isHidden) {
+      const restoredState: 'original' | 'custom' =
+        originalUrl && (!value || value === originalUrl) ? 'original' : 'custom';
+      onFramingChange({ ...safeFraming, hidden: false, sourceState: restoredState });
+      flash('ok', `Shown "${label}" again. Save Draft and Publish to apply live.`);
+    } else {
+      onFramingChange({ ...safeFraming, hidden: true, sourceState: 'hidden' });
+      flash('ok', `Hidden "${label}". Save Draft and Publish to apply live.`);
+    }
+  };
+
+  const handleRestoreOriginal = () => {
+    if (!originalUrl) return;
+    onChange(originalUrl);
+    if (onFramingChange) {
+      onFramingChange({ ...safeFraming, hidden: false, sourceState: 'original' });
+    }
+    setNaturalSize(null);
+    setFileSizeBytes(0);
+    flash('ok', `Restored original template image for "${label}". Save Draft and Publish to apply live.`);
+  };
+
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -127,28 +184,16 @@ export function VisualImageField({
         mimeType: file.type || 'application/octet-stream',
         base64Data,
         folder,
-        altText: framing?.altText || label,
+        altText: safeFraming.altText || label,
       });
       setFileSizeBytes(file.size);
-      onChange(uploaded.url);
+      applyUrlChange(uploaded.url);
       flash('ok', `Uploaded "${uploaded.fileName}". Save Draft and Publish to apply live.`);
     } catch (err) {
       flash('err', (err as Error).message || 'Upload failed.');
     } finally {
       setUploading(false);
     }
-  };
-
-  const safeFraming: V2ImageFraming = {
-    focalX: framing?.focalX ?? 50,
-    focalY: framing?.focalY ?? 50,
-    zoom: framing?.zoom ?? 1,
-    fit: framing?.fit ?? 'cover',
-    overlayColor: framing?.overlayColor ?? '#081B32',
-    overlayOpacity: framing?.overlayOpacity ?? 0,
-    brightness: framing?.brightness ?? 100,
-    mobileUrl: framing?.mobileUrl ?? '',
-    altText: framing?.altText ?? '',
   };
 
   const surfaceCls =
@@ -185,10 +230,10 @@ export function VisualImageField({
         <div
           className={`relative w-full sm:w-36 h-24 rounded-lg border border-[#D1D9E0]/80 dark:border-[#1B3657] overflow-hidden shrink-0 flex items-center justify-center ${surfaceCls}`}
         >
-          {value ? (
+          {effectivePreviewUrl ? (
             <>
               <img
-                src={value}
+                src={effectivePreviewUrl}
                 alt={safeFraming.altText || label}
                 style={imgStyle}
                 onLoad={(e) => {
@@ -211,7 +256,7 @@ export function VisualImageField({
             </>
           ) : (
             <span className="text-[12px] font-medium text-[#6E7781] dark:text-slate-400 px-2 text-center">
-              No image selected
+              {isHidden ? 'Hidden on site' : 'No image selected'}
             </span>
           )}
         </div>
@@ -219,17 +264,32 @@ export function VisualImageField({
         {/* Details & Controls */}
         <div className="flex-1 min-w-0 space-y-1.5">
           <div>
-            <h3 className="text-[14px] font-semibold text-[#1F2328] dark:text-white">{label}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[14px] font-semibold text-[#1F2328] dark:text-white">{label}</h3>
+              {(originalUrl || isHidden || isCustom) && (
+                <span
+                  className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border ${
+                    isHidden
+                      ? 'text-[#59636E] border-[#D1D9E0] bg-[#F6F8FA] dark:text-slate-300 dark:border-[#1B3657] dark:bg-[#08192E]'
+                      : isCustom
+                      ? 'text-[#9A4400] border-[#FFB880] bg-[#FFF4EB] dark:text-[#FFB37A] dark:border-[#7A3800] dark:bg-[#2A1506]'
+                      : 'text-[#081B32] border-[#C5D2E0] bg-[#F2F6FA] dark:text-slate-200 dark:border-[#1E3B5C] dark:bg-[#102948]'
+                  }`}
+                >
+                  {isHidden ? 'Hidden' : isCustom ? 'Custom Image' : isOriginal ? 'Original Template' : 'Active'}
+                </span>
+              )}
+            </div>
             {whereUsed && <p className={CMS_HELPER_CLS}>{whereUsed}</p>}
           </div>
 
           <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-[#59636E] dark:text-slate-400">
             <span>Recommended: <strong className="font-medium text-[#1F2328] dark:text-slate-200">{recommendedDimensions}</strong> ({aspectRatio})</span>
             <span>Formats: {formats}</span>
-            {naturalSize && (
+            {naturalSize && !isHidden && (
               <span>Actual: {naturalSize.w} × {naturalSize.h} px</span>
             )}
-            {fileSizeBytes > 0 && <span>Size: {formatBytes(fileSizeBytes)}</span>}
+            {fileSizeBytes > 0 && !isHidden && <span>Size: {formatBytes(fileSizeBytes)}</span>}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -247,7 +307,7 @@ export function VisualImageField({
               className={CMS_BTN_PRIMARY}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{uploading ? 'Uploading...' : value ? 'Replace Image' : 'Upload Image'}</span>
+              <span>{uploading ? 'Uploading...' : effectivePreviewUrl ? 'Replace Image' : 'Upload Image'}</span>
             </button>
             <button
               type="button"
@@ -257,7 +317,7 @@ export function VisualImageField({
               <FolderOpen className="w-3.5 h-3.5" />
               <span>Media Library</span>
             </button>
-            {value && onFramingChange && (
+            {effectivePreviewUrl && onFramingChange && (
               <button
                 type="button"
                 onClick={() => setCropOpen(true)}
@@ -267,7 +327,27 @@ export function VisualImageField({
                 <span>Crop &amp; Reposition</span>
               </button>
             )}
-            {value && (
+            {onFramingChange && (effectivePreviewUrl || originalUrl || isHidden) && (
+              <button
+                type="button"
+                onClick={handleToggleHidden}
+                className={CMS_BTN_SECONDARY}
+              >
+                {isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>{isHidden ? 'Unhide' : 'Hide'}</span>
+              </button>
+            )}
+            {originalUrl && (isCustom || isHidden) && (
+              <button
+                type="button"
+                onClick={handleRestoreOriginal}
+                className={CMS_BTN_SECONDARY}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restore Original</span>
+              </button>
+            )}
+            {value && !originalUrl && (
               <button
                 type="button"
                 onClick={() => {
@@ -282,6 +362,16 @@ export function VisualImageField({
               </button>
             )}
           </div>
+          {originalUrl && (isCustom || isHidden) && (
+            <div className="flex items-center gap-2 pt-1.5 text-[12px] text-[#59636E] dark:text-slate-400">
+              <img
+                src={originalUrl}
+                alt={`Original template ${label}`}
+                className="w-10 h-7 rounded border border-[#D1D9E0] dark:border-[#1B3657] object-cover shrink-0 bg-[#EEF2F6]"
+              />
+              <span className="truncate">Original template preview ready to restore anytime</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -316,7 +406,7 @@ export function VisualImageField({
               className={CMS_INPUT_CLS}
               value={value}
               placeholder="/assets/... or https://..."
-              onChange={(e) => onChange(e.target.value)}
+              onChange={(e) => applyUrlChange(e.target.value)}
             />
             <p className={CMS_HELPER_CLS}>Optional: paste a file URL directly instead of uploading.</p>
           </div>
@@ -374,7 +464,7 @@ export function VisualImageField({
                         key={item.id}
                         type="button"
                         onClick={() => {
-                          onChange(item.url);
+                          applyUrlChange(item.url);
                           setFileSizeBytes(item.sizeBytes || 0);
                           setPickerOpen(false);
                           flash('ok', `Selected "${item.fileName}". Save Draft and Publish to apply.`);
@@ -440,7 +530,7 @@ export function VisualImageField({
                     <span>Desktop Preview</span>
                   </div>
                   <div className="relative h-40 rounded-lg overflow-hidden border border-[#FF7000]/70 bg-[#081B32]">
-                    <img src={value} alt={label} style={imgStyle} className="w-full h-full" />
+                    <img src={effectivePreviewUrl} alt={label} style={imgStyle} className="w-full h-full" />
                     {Number(safeFraming.overlayOpacity) > 0 && (
                       <div
                         className="absolute inset-0 pointer-events-none"
@@ -456,7 +546,7 @@ export function VisualImageField({
                   </div>
                   <div className="relative w-32 h-44 mx-auto rounded-lg overflow-hidden border border-[#D1D9E0] dark:border-[#1B3657] bg-[#081B32]">
                     <img
-                      src={safeFraming.mobileUrl || value}
+                      src={safeFraming.mobileUrl || effectivePreviewUrl}
                       alt={`${label} mobile`}
                       style={imgStyle}
                       className="w-full h-full"

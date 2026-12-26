@@ -13,6 +13,7 @@ import {
   SEED_VIDEOS,
 } from './defaults';
 import { getDefaultMaintenanceConfig } from './maintenance';
+import { SALIKRAM_ASSET_URLS } from './salikramTemplateAssets';
 import type {
   AdSlotRecord,
   AnnouncementRecord,
@@ -80,9 +81,9 @@ export const HOME_IMPORT_OPTIONS: ImportOptionGroupItem[] = [
   { key: 'identity.tagline', label: 'Tagline / Quote', description: 'Success is a series of small wins.', group: 'identity' },
   { key: 'identity.bio', label: 'Bio / Description', description: 'Personal introduction copy', group: 'identity' },
   { key: 'identity.logo', label: 'ST Logo Mark & Brand Title', description: 'Header & Footer logo mark settings', group: 'identity' },
-  { key: 'identity.heroPortrait', label: 'Hero Portrait Image', description: '/assets/extracted/hero_right_scene.png', group: 'identity' },
+  { key: 'identity.heroPortrait', label: 'Hero Portrait Image', description: SALIKRAM_ASSET_URLS.homepage.hero, group: 'identity' },
   { key: 'identity.heroBackground', label: 'Hero Background & Waves', description: 'Mountain SVG waves & backdrop', group: 'identity' },
-  { key: 'identity.aboutMe', label: 'About Me Card & Portrait', description: '/assets/extracted/about_portrait.png & bio', group: 'identity' },
+  { key: 'identity.aboutMe', label: 'About Me Card & Portrait', description: `${SALIKRAM_ASSET_URLS.about.main} & bio`, group: 'identity' },
 
   // Layout
   { key: 'layout.sectionStructure', label: 'Homepage Section Structure', description: 'All 18 modular sections & rows', group: 'layout' },
@@ -481,62 +482,62 @@ export const SUPPLEMENTAL_EXTRACTED_MEDIA: MediaAssetRecord[] = [
   {
     id: 'med-8',
     folder: 'articles',
-    fileName: 'article_thumb_1.png',
-    mimeType: 'image/png',
+    fileName: 'about.webp',
+    mimeType: 'image/webp',
     sizeBytes: 18432,
-    url: '/assets/extracted/article_thumb_1.png',
-    altText: 'Sunlit forest trail in morning mist',
-    width: 320,
-    height: 192,
+    url: SALIKRAM_ASSET_URLS.banners.about,
+    altText: 'Clouds floating over a green valley',
+    width: 1920,
+    height: 640,
     createdAt: '2026-12-15T10:00:00+05:45',
   },
   {
     id: 'med-9',
     folder: 'articles',
-    fileName: 'article_thumb_2.png',
-    mimeType: 'image/png',
+    fileName: 'cliff-walk.webp',
+    mimeType: 'image/webp',
     sizeBytes: 16896,
-    url: '/assets/extracted/article_thumb_2.png',
-    altText: 'Calm productivity workspace notebook and tea',
-    width: 320,
-    height: 192,
+    url: SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk,
+    altText: 'Late light on a rocky slope',
+    width: 900,
+    height: 1200,
     createdAt: '2026-12-15T10:00:00+05:45',
   },
   {
     id: 'med-10',
     folder: 'articles',
-    fileName: 'article_thumb_3.png',
-    mimeType: 'image/png',
+    fileName: 'snow-line.webp',
+    mimeType: 'image/webp',
     sizeBytes: 19200,
-    url: '/assets/extracted/article_thumb_3.png',
-    altText: 'Himalayan mountain trail scenic valley overlook',
-    width: 320,
-    height: 192,
+    url: SALIKRAM_ASSET_URLS.travel.mustangSnowLine,
+    altText: 'Snow and clouds above a wooded valley',
+    width: 1440,
+    height: 960,
     createdAt: '2026-12-15T10:00:00+05:45',
   },
   {
     id: 'med-11',
     folder: 'branding',
-    fileName: 'st_badge_navy.png',
+    fileName: 'logo-portrait.png',
     mimeType: 'image/png',
     sizeBytes: 4096,
-    url: '/assets/extracted/st_badge_navy.png',
-    altText: 'Salikram Timalsina ST monogram badge',
-    width: 128,
-    height: 128,
+    url: SALIKRAM_ASSET_URLS.branding.logoPortrait,
+    altText: 'Salikram Timalsina circular portrait logo',
+    width: 512,
+    height: 512,
     createdAt: '2026-12-15T10:00:00+05:45',
   },
 ];
 
 export const ORIGINAL_TEMPLATE_META: HomeTemplateMeta = {
   id: ORIGINAL_TEMPLATE_ID,
-  name: 'Original AI Studio Website',
-  subtitle: 'Clean personal editorial magazine & CMS layout built for Salikram Timalsina',
+  name: 'Salikram Timalsina — Digital Space',
+  subtitle: 'Permanent official personal website template v1.0.0',
   description:
-    'Restores the complete initial AI Studio homepage structure, identity copy, Himalaya hero visual, category explorer, paired sections, and sanitized public content collections with zero operational/private data.',
+    'Restores the official Salikram Timalsina homepage structure, identity copy, Himalayan photography, category explorer, and paired sections with zero operational/private data.',
   version: '1.0.0',
   updatedAt: '2026-12-16',
-  previewHeroImage: '/assets/extracted/hero_right_scene.png',
+  previewHeroImage: SALIKRAM_ASSET_URLS.homepage.hero,
   counts: {
     sections: DEFAULT_HOME_BLOCKS.length,
     articles: SEED_ARTICLES.length,
@@ -924,7 +925,7 @@ export function validateOriginalTemplate(opts?: {
       category: 'media',
       title: `Media storage check: ${staticOnlyCount} static bundle asset(s), 0 verified in R2`,
       detail:
-        'Template image references resolve from the bundled static website directory (/assets/extracted/*) and are NOT stored in Cloudflare R2 unless explicitly uploaded to MEDIA_BUCKET.',
+        'Template image references resolve from the bundled static website directory (/assets/salikram/*) and are NOT stored in Cloudflare R2 unless explicitly uploaded to MEDIA_BUCKET.',
       targetModule: 'media',
     });
   } else if (r2VerifiedCount > 0 && staticOnlyCount > 0) {
@@ -1210,12 +1211,12 @@ export function buildImportComparisonReport(
       templateCount: 2,
       newCount: (liveHero?.content?.portraitImage ? 0 : 1) + (liveAbout?.content?.portraitImage ? 0 : 1),
       matchingCount:
-        (liveHero?.content?.portraitImage === '/assets/extracted/hero_right_scene.png' ? 1 : 0) +
-        (liveAbout?.content?.portraitImage === '/assets/extracted/about_portrait.png' ? 1 : 0),
+        (liveHero?.content?.portraitImage === SALIKRAM_ASSET_URLS.homepage.portrait ? 1 : 0) +
+        (liveAbout?.content?.portraitImage === SALIKRAM_ASSET_URLS.about.main ? 1 : 0),
       conflictingCount: 0,
       selected: selectedSet.has('identity.heroPortrait') || selectedSet.has('identity.aboutMe'),
       plannedAction: getPlannedAction('identity.heroPortrait', 0, 0, 2),
-      notes: 'Uses /assets/extracted/hero_right_scene.png and about_portrait.png',
+      notes: 'Uses permanent /assets/salikram/ homepage and about portraits',
     },
     {
       key: 'layout.sectionStructure',
@@ -1332,7 +1333,7 @@ export function buildImportComparisonReport(
       ...medDiff,
       selected: selectedSet.has('collection.media'),
       plannedAction: getPlannedAction('collection.media', medDiff.newCount, medDiff.conflictingCount, medDiff.matchingCount),
-      notes: 'Registers extracted /assets/extracted/* images without duplicates',
+      notes: 'Registers permanent /assets/salikram/* template images without duplicates',
     },
     {
       key: 'collection.adSlots',

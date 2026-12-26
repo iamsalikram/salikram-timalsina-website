@@ -385,7 +385,7 @@ describe('Home Manager Templates, Resumable Import, D1 Query Limits, Rollback & 
       bodyHtml: '<p>Live body</p>',
       category: 'Lifestyle',
       tags: ['Live'],
-      coverImage: '/assets/extracted/featured_article.png',
+      coverImage: '/assets/salikram/banners/articles.webp',
       coverCrop: 'center',
       authorName: 'Salikram Timalsina',
       status: 'published',
@@ -648,7 +648,7 @@ describe('Home Manager Templates, Resumable Import, D1 Query Limits, Rollback & 
       bodyHtml: '<p>Pre</p>',
       category: 'Policy',
       tags: ['Custom'],
-      coverImage: '/assets/extracted/featured_article.png',
+      coverImage: '/assets/salikram/banners/articles.webp',
       coverCrop: 'center',
       authorName: 'Salikram Timalsina',
       status: 'published',
@@ -685,7 +685,7 @@ describe('Home Manager Templates, Resumable Import, D1 Query Limits, Rollback & 
       bodyHtml: '<p>Post</p>',
       category: 'Opinion',
       tags: ['New'],
-      coverImage: '/assets/extracted/featured_article.png',
+      coverImage: '/assets/salikram/banners/articles.webp',
       coverCrop: 'center',
       authorName: 'Salikram Timalsina',
       status: 'published',
@@ -808,8 +808,8 @@ describe('Home Manager Templates, Resumable Import, D1 Query Limits, Rollback & 
     });
 
     // Seed TWO files directly into R2 while leaving others in static bundle only
-    await r2.put('assets/extracted/hero_right_scene.png', new Uint8Array([1, 2, 3, 4]), {
-      httpMetadata: { contentType: 'image/png' },
+    await r2.put('assets/salikram/homepage/homepage-hero.webp', new Uint8Array([1, 2, 3, 4]), {
+      httpMetadata: { contentType: 'image/webp' },
     });
     await r2.put('files/Life-Productivity-Guide.pdf', new Uint8Array([5, 6, 7, 8]), {
       httpMetadata: { contentType: 'application/pdf' },
@@ -859,14 +859,14 @@ describe('Home Manager Templates, Resumable Import, D1 Query Limits, Rollback & 
           documentFiles: Array<{ fileUrl: string; existsInR2: boolean; storageStatus: string }>;
         };
       };
-      assert.equal(valReport.assetsSummary.r2VerifiedCount, 1); // hero_right_scene.png (image asset)
+      assert.equal(valReport.assetsSummary.r2VerifiedCount, 1); // homepage-hero.webp (image asset)
       assert.ok(valReport.assetsSummary.staticOnlyCount > 0);
       assert.equal(
-        valReport.assetsSummary.mediaAssets.find((a) => a.url === '/assets/extracted/hero_right_scene.png')?.storageStatus,
+        valReport.assetsSummary.mediaAssets.find((a) => a.url === '/assets/salikram/homepage/homepage-hero.webp')?.storageStatus,
         'r2_verified'
       );
       assert.equal(
-        valReport.assetsSummary.mediaAssets.find((a) => a.url === '/assets/extracted/featured_article.png')?.storageStatus,
+        valReport.assetsSummary.mediaAssets.find((a) => a.url === '/assets/salikram/banners/articles.webp')?.storageStatus,
         'static_bundle_only'
       );
       assert.equal(

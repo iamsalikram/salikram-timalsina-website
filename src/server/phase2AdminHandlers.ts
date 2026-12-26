@@ -2,6 +2,7 @@ import { buildAdsTxt, mergeAdvertisementSettings } from '../shared/adsLogic';
 import { buildContentSummaryRows } from '../shared/cmsLogic';
 import { scanDemoCandidates, type DemoEntityType } from '../shared/demoCleanup';
 import { computeReadingStats, extractHeadingsAndInjectIds, sanitizeCmsUrl, sanitizeRichArticleHtml } from '../shared/htmlSanitizer';
+import { SALIKRAM_ASSET_URLS } from '../shared/salikramTemplateAssets';
 import { getDefaultTemplateDesign, mergeTemplateDesign } from '../shared/templateDefaults';
 import type {
   AdCampaignRecord,
@@ -242,7 +243,7 @@ export async function handlePhase2AdminRoute(params: {
       category: body.category ?? existing?.category,
       tags: Array.isArray(body.tags) ? body.tags : existing?.tags,
       coverImage: body.coverImage
-        ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || '/assets/extracted/featured_article.png'
+        ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || SALIKRAM_ASSET_URLS.banners.articles
         : existing?.coverImage,
       coverCrop: body.coverCrop ?? existing?.coverCrop,
       authorName: body.authorName ?? existing?.authorName,
@@ -297,7 +298,7 @@ export async function handlePhase2AdminRoute(params: {
           bodyHtml: cleanBody,
           category: String(body.category || 'General'),
           tags: Array.isArray(body.tags) ? body.tags : [],
-          coverImage: sanitizeCmsUrl(body.coverImage || '') || '/assets/extracted/featured_article.png',
+          coverImage: sanitizeCmsUrl(body.coverImage || '') || SALIKRAM_ASSET_URLS.banners.articles,
           coverCrop: body.coverCrop || 'center',
           authorName: body.authorName || user.name || 'Salikram Timalsina',
           status: 'draft',
@@ -316,8 +317,8 @@ export async function handlePhase2AdminRoute(params: {
         category: String(body.category ?? existing?.category ?? 'General'),
         tags: Array.isArray(body.tags) ? body.tags : existing?.tags || [],
         coverImage: body.coverImage
-          ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || '/assets/extracted/featured_article.png'
-          : existing?.coverImage || '/assets/extracted/featured_article.png',
+          ? sanitizeCmsUrl(body.coverImage) || existing?.coverImage || SALIKRAM_ASSET_URLS.banners.articles
+          : existing?.coverImage || SALIKRAM_ASSET_URLS.banners.articles,
         coverCrop: body.coverCrop ?? existing?.coverCrop ?? 'center',
         authorName: body.authorName ?? existing?.authorName ?? user.name ?? 'Salikram Timalsina',
         quoteText: body.quoteText ?? existing?.quoteText,

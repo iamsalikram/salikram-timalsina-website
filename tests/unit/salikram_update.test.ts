@@ -95,7 +95,7 @@ test('buildDraftPatchFromManifestAssignments stages drafts safely, preserves cus
   // Placeholder welcome backdrop updated in draft while snapshot holds previous value
   assert.equal(res.nextDraft.welcome.backgroundImage, 'https://media.salikramtimalsina.com.np/welcome/ridges.webp');
   assert.notEqual(res.previousSnapshot.welcome.backgroundImage, res.nextDraft.welcome.backgroundImage);
-  // Optional main portrait remains OFF by default
+  // Explicit showMainPortrait=false is preserved when allowOverwriteExisting is not set
   assert.equal(res.nextDraft.welcome.showMainPortrait, false);
   // Film pair emitted for draft creation
   assert.equal(res.filmDrafts.length, 1);
@@ -109,14 +109,14 @@ test('buildDraftPatchFromManifestAssignments stages drafts safely, preserves cus
   assert.equal(forced.nextDraft.assets.primaryLogoUrl, 'https://media.salikramtimalsina.com.np/branding/portrait.png');
 });
 
-test('DEFAULT_V2_SITE_CONFIG uses exact Welcome copy, optional portrait OFF, no fake signature, no hardcoded Kathmandu, and 3s auto-entry', () => {
+test('DEFAULT_V2_SITE_CONFIG uses exact Welcome copy, personal portrait ON, no fake signature, no hardcoded Kathmandu, and 3s auto-entry', () => {
   const w = DEFAULT_V2_SITE_CONFIG.welcome;
-  assert.equal(w.eyebrow, 'Namaste, I’m');
+  assert.equal(w.eyebrow, "NAMASTE, I'M");
   assert.equal(w.headline, 'Salikram Timalsina');
   assert.equal(w.subtitle, 'Words I write. Places I explore. Moments I capture.');
-  assert.equal(w.ctaLabel, 'Enter website');
+  assert.equal(w.ctaLabel, 'Enter Website');
   assert.equal(w.showSignature, false);
-  assert.equal(w.showMainPortrait, false);
+  assert.equal(w.showMainPortrait, true);
   assert.equal(w.autoEntryEnabled, true);
   assert.equal(w.autoEntrySeconds, 3);
   assert.equal(w.motionEnabled, true);

@@ -8,6 +8,11 @@ import type {
   TravelDestinationRecord,
   V2SiteConfig,
 } from '../shared/v2Types';
+import {
+  SALIKRAM_BUILT_IN_LIFE_LATELY,
+  SALIKRAM_BUILT_IN_LITERATURE,
+  SALIKRAM_BUILT_IN_TRAVEL,
+} from '../shared/salikramTemplateContent';
 import type { V2Repository } from './db/v2Repo';
 
 export interface V2RouteResult {
@@ -77,7 +82,7 @@ export async function handlePublicV2Route(params: {
   const { pathname, method, searchParams, v2Repo, readJson, verifyTurnstile } = params;
 
   if (pathname === '/api/public/v2/bundle' && method === 'GET') {
-    const [summary, literature, travel, socialPosts, guestbook, lifeLately, translations] = await Promise.all([
+    const [summary, rawLiterature, rawTravel, socialPosts, guestbook, rawLifeLately, translations] = await Promise.all([
       v2Repo.getActiveVersionSummary(),
       v2Repo.listLiterature(false),
       v2Repo.listTravel(false),
@@ -92,11 +97,11 @@ export async function handlePublicV2Route(params: {
         activeVersion: summary.activeVersion,
         v2Status: summary.v2Status,
         config: summary.v2Config,
-        literature,
-        travel,
+        literature: rawLiterature.length > 0 ? rawLiterature : SALIKRAM_BUILT_IN_LITERATURE,
+        travel: rawTravel.length > 0 ? rawTravel : SALIKRAM_BUILT_IN_TRAVEL,
         socialPosts,
         guestbook,
-        lifeLately,
+        lifeLately: rawLifeLately.length > 0 ? rawLifeLately : SALIKRAM_BUILT_IN_LIFE_LATELY,
         translations,
       },
     };
@@ -119,7 +124,8 @@ export async function handlePublicV2Route(params: {
   }
 
   if (pathname === '/api/public/literature' && method === 'GET') {
-    return { status: 200, body: await v2Repo.listLiterature(false) };
+    const rows = await v2Repo.listLiterature(false);
+    return { status: 200, body: rows.length > 0 ? rows : SALIKRAM_BUILT_IN_LITERATURE };
   }
 
   if (pathname.startsWith('/api/public/literature/') && pathname.endsWith('/like') && method === 'POST') {
@@ -129,7 +135,8 @@ export async function handlePublicV2Route(params: {
   }
 
   if (pathname === '/api/public/travel' && method === 'GET') {
-    return { status: 200, body: await v2Repo.listTravel(false) };
+    const rows = await v2Repo.listTravel(false);
+    return { status: 200, body: rows.length > 0 ? rows : SALIKRAM_BUILT_IN_TRAVEL };
   }
 
   if (pathname === '/api/public/social-wall' && method === 'GET') {
@@ -137,7 +144,8 @@ export async function handlePublicV2Route(params: {
   }
 
   if (pathname === '/api/public/life-lately' && method === 'GET') {
-    return { status: 200, body: await v2Repo.listLifeLately(false) };
+    const rows = await v2Repo.listLifeLately(false);
+    return { status: 200, body: rows.length > 0 ? rows : SALIKRAM_BUILT_IN_LIFE_LATELY };
   }
 
   if (pathname === '/api/public/guestbook' && method === 'GET') {

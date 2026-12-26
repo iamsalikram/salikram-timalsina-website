@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 const LazyTiptapPageEditor = React.lazy(() =>
   import('../components/editor/TiptapArticleEditor').then((m) => ({ default: m.TiptapArticleEditor }))
 );
@@ -225,7 +226,7 @@ function ArticlesModule({
     quoteAuthor: 'Salikram Timalsina',
     category: 'Lifestyle',
     tags: [],
-    coverImage: '/assets/extracted/featured_article.png',
+    coverImage: SALIKRAM_ASSET_URLS.banners.articles,
     coverCrop: 'center',
     authorName: 'Salikram Timalsina',
     status: 'draft',
@@ -536,10 +537,10 @@ function ArticlesModule({
                   onChange={(e) => setEditing({ ...editing, coverImage: e.target.value })}
                   className={`${INPUT_CLS} mb-1.5`}
                 >
-                  <option value="/assets/extracted/featured_article.png">Himalayan Peaks Cover</option>
-                  <option value="/assets/extracted/article_thumb_1.png">Desk Balance Cover</option>
-                  <option value="/assets/extracted/article_thumb_2.png">Time Management Cover</option>
-                  <option value="/assets/extracted/article_thumb_3.png">Mountain Lake Cover</option>
+                  <option value={SALIKRAM_ASSET_URLS.banners.articles}>Temple Against Blue Sky</option>
+                  <option value={SALIKRAM_ASSET_URLS.banners.about}>Clouds Over Green Valley</option>
+                  <option value={SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk}>Kalinchok Cliff Walk</option>
+                  <option value={SALIKRAM_ASSET_URLS.travel.mustangSnowLine}>Mustang Snow Line</option>
                   {media
                     .filter((m) => m.mimeType.startsWith('image/'))
                     .map((m) => (
@@ -1819,7 +1820,7 @@ function VideosModule({ client, activeTab, onChanged }: { client: AdminApiClient
                 description: '',
                 category: 'Travel',
                 duration: '08:15',
-                thumbnailUrl: '/assets/extracted/gallery_1.png',
+                thumbnailUrl: SALIKRAM_ASSET_URLS.posters.valleyMist,
                 sourceType: 'youtube',
                 sourceUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
                 views: 0,
@@ -1953,7 +1954,7 @@ function GalleryModule({ client, activeTab, onChanged }: { client: AdminApiClien
   const [selectedAlbumId, setSelectedAlbumId] = useState<string>('');
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [newPhotoTitle, setNewPhotoTitle] = useState('');
-  const [newPhotoUrl, setNewPhotoUrl] = useState('/assets/extracted/gallery_1.png');
+  const [newPhotoUrl, setNewPhotoUrl] = useState<string>(SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -1982,7 +1983,7 @@ function GalleryModule({ client, activeTab, onChanged }: { client: AdminApiClien
       title: newAlbumTitle.trim(),
       description: 'Curated photo collection by Salikram Timalsina',
       category: 'Nature',
-      coverImage: '/assets/extracted/gallery_1.png',
+      coverImage: SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk,
       status: 'published',
       publishedAt: 'Dec 16, 2026',
       createdAt: '',
@@ -2081,10 +2082,10 @@ function GalleryModule({ client, activeTab, onChanged }: { client: AdminApiClien
                     onChange={(e) => setNewPhotoUrl(e.target.value)}
                     className="h-8 px-2 rounded-lg border border-[#CBD5E1] dark:border-[#123661] bg-white dark:bg-[#041F3E] text-xs"
                   >
-                    <option value="/assets/extracted/gallery_1.png">Mountain Lake</option>
-                    <option value="/assets/extracted/gallery_2.png">Alpine Meadow</option>
-                    <option value="/assets/extracted/gallery_3.png">Rhododendron Trail</option>
-                    <option value="/assets/extracted/gallery_4.png">Snow Valley</option>
+                    <option value={SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk}>Kalinchok Cliff Walk</option>
+                    <option value={SALIKRAM_ASSET_URLS.travel.kalinchokBronzeBell}>Kalinchok Bronze Bell</option>
+                    <option value={SALIKRAM_ASSET_URLS.travel.mustangSnowLine}>Mustang Snow Line</option>
+                    <option value={SALIKRAM_ASSET_URLS.photography.steps}>Mountain Steps</option>
                   </select>
                   <button type="button" onClick={handleAddPhoto} className={BTN_PRIMARY}>
                     <Plus className="w-3.5 h-3.5" /> Add Photo
@@ -4099,7 +4100,7 @@ function SeoModule({ client }: { client: AdminApiClient }) {
               <input
                 value={seoCfg.defaultOgImage || ''}
                 onChange={(e) => updateSeoCfg({ defaultOgImage: e.target.value })}
-                placeholder="/assets/extracted/hero_right_scene.png"
+                placeholder={SALIKRAM_ASSET_URLS.social.share}
                 className={INPUT_CLS}
               />
             </div>

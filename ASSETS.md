@@ -1,42 +1,44 @@
-# Visual Assets Inventory & Replacement Guide
+# Salikram Timalsina — Digital Space (v1.0.0) Assets
 
-This file documents all images and media assets extracted from the reference design boards, any missing high-resolution or text-free originals, target dimensions, and how to replace them in the Administration Console without modifying code.
+All permanent built-in website media assets are stored inside **`public/assets/salikram/`** (committed to Git and copied into `dist/assets/salikram/` during `npm run build`).
 
-## 1. Clean Extracted Assets (Active in Preview)
+## Directory Structure (`public/assets/salikram/`)
 
-| Asset Path | Pixel Size | Source Board | Usage | Notes / Replacement Target |
-| --- | --- | --- | --- | --- |
-| `/assets/extracted/hero_right_scene.png` | `190×171` | `sample_pages_dashboard.png` | Homepage hero portrait + Himalayan peaks | Cropped clean of overlaid typography; replace with transparent PNG of Salikram Timalsina (`≥ 1000×900`) over standalone Himalayan skyline (`≥ 1600×720`). |
-| `/assets/extracted/about_portrait.png` | `54×58` | `sample_pages_dashboard.png` | Homepage "About Me" card & `/about` profile | Clean headshot crop; replace with high-resolution portrait (`≥ 800×800`, WebP/PNG). |
-| `/assets/extracted/admin_avatar.png` | `32×32` | `sample_admin_dashboard.png` | Admin top bar avatar | Clean circular headshot; replace via Admin profile / Media Library (`≥ 256×256`). |
-| `/assets/extracted/featured_article.png` | `107×55` | `sample_pages_dashboard.png` | Homepage Featured Article & Articles page lead | Himalayan sunrise peaks; replace with `1200×630` cover photo via Admin -> Articles. |
-| `/assets/extracted/article_thumb_1.png` | `52×25` | `sample_pages_dashboard.png` | Article card: "Finding Balance in a Busy Life" | Landscape desk photo; replace with `1200×675` photo via Admin -> Articles. |
-| `/assets/extracted/article_thumb_2.png` | `52×25` | `sample_pages_dashboard.png` | Article card: "Effective Time Management Tips" | Desk & planner photo; replace with `1200×675` photo via Admin -> Articles. |
-| `/assets/extracted/article_thumb_3.png` | `52×24` | `sample_pages_dashboard.png` | Article card: "The Beauty of Travel and Exploration" | Mountain lake photo; replace with `1200×675` photo via Admin -> Articles. |
-| `/assets/extracted/gallery_1.png` | `49×38` | `sample_pages_dashboard.png` | Gallery photo 1 + Video thumbnail 1 | Mountain reflection photo; replace with `1600×1200` RAW export via Admin -> Gallery. |
-| `/assets/extracted/gallery_2.png` | `52×38` | `sample_pages_dashboard.png` | Gallery photo 2 + Video thumbnail 2 | Alpine meadow photo; replace with `1600×1200` export via Admin -> Gallery. |
-| `/assets/extracted/gallery_3.png` | `52×38` | `sample_pages_dashboard.png` | Gallery photo 3 | Rhododendron mountain trail; replace with `1600×1200` export via Admin -> Gallery. |
-| `/assets/extracted/gallery_4.png` | `50×38` | `sample_pages_dashboard.png` | Gallery photo 4 | Snow valley peaks; replace with `1600×1200` export via Admin -> Gallery. |
-| `/assets/extracted/404_illustration.png` | `104×59` | `sample_pages_dashboard.png` | HTTP `404` page scenic "404" wooden signpost | Clean crop matching blue mountain backdrop; optional SVG/PNG upscale (`≥ 800×460`). |
-| `/assets/extracted/st_badge_navy.png` | `51×49` | `sample_pages_dashboard.png` | Reference brand badge | Primary ST monogram renders as crisp scalable vector (`src/client/components/BrandMark.tsx`). |
+- `branding/` (9 PNG files): circular portrait logo, mobile/admin/email logo variants, `favicon.png`, browser icon, Apple touch icon, app icon
+- `welcome/` (3 WebP files): desktop backdrop, mobile backdrop, personal portrait
+- `homepage/` (3 WebP files): hero landscape, personal portrait, newsletter banner
+- `about/` (4 WebP files): main portrait, journey photo, interests photo, contact portrait
+- `banners/` (11 WebP files): dedicated page header banners across all public sections
+- `travel/` (5 WebP files): strictly separated Kalinchok (`kalinchok/`), Mustang (`mustang/`), and landscape (`landscapes/`) frames
+- `photography/` (3 WebP files): personal and nature frames
+- `admin/` (2 WebP files): desktop & mobile login backgrounds
+- `footer/` (1 WebP file): footer valley strip
+- `social/` (1 WebP file): OpenGraph / Twitter social sharing preview (`1200x630`)
+- `videos/` (4 MP4 files): silent ambient clips loaded with `preload="none"`
+- `posters/` (4 WebP files): paired video poster thumbnails
+- `manifest.json`: canonical manifest metadata
 
-## 2. Omitted Overlaid Board Crops (Intentionally Not Extracted)
+Total permanent asset library: **50 unique media files + `manifest.json` = 51 files (17.18 MB / 16.38 MiB)** with zero duplicates and zero AI Studio hash filenames.
 
-The following thumbnails on `sample_pages_dashboard.png` had baked-in white text, play buttons, or view-count badges in the composite board:
-- Hero left fade background (`Salikram Timalsina` headline over clouds)
-- Video thumbnails (`A Short Travel Vlog`, `Nature in 4K`) with overlaid circular play badges
-- Articles hero banner and Gallery hero banner with centered overlaid titles
+## Additional Public Static Files
 
-Instead of flattening UI text into raster images, the application renders real semantic HTML overlays, duration badges, and interactive play buttons over clean landscape photos (`gallery_1.png`, `gallery_2.png`, `featured_article.png`).
+- `public/files/` (3 files, 2.9 KB): downloadable educational templates (kept untouched).
 
-## 3. Downloadable Document Assets (`public/files/`)
+## Excluded / Ignored Directories
 
-- `/files/Life-Productivity-Guide.pdf` (`PDF`, interactive viewer + downloadable)
-- `/files/Study-Planning-Template.docx` (`DOCX`, valid OOXML package)
-- `/files/Presentation-Template.pptx` (`PPTX`, valid OOXML package)
+- `public/uploads/`, `preview-uploads/`, `public/salikram/`, `data/`, `*.db*`, `.env*` remain gitignored and excluded from `dist/`.
+- Legacy folders (`public/assets/aistudio/`, `public/assets/extracted/`, `public/assets/v2/`, `src/assets/images/`) have been removed from the active codebase and excluded in `vite.config.ts` `.assetsignore`.
+- CMS-uploaded custom images and videos are stored in Cloudflare R2 (`MEDIA_BUCKET`) and referenced via D1 without modifying built-in files under `public/assets/salikram/`.
 
-## 4. CMS Replacement Workflow
+## 3-State CMS Asset Precedence
 
-1. Open `/__preview/admin` (dev) or `/admin` -> **Media Library** and upload higher-resolution WebP/PNG/JPG photos or PDF/DOCX/PPTX documents (persisted to `/uploads/...` or Cloudflare R2 in production).
-2. Assign the uploaded image URL in **Home Manager** (Hero Block / About Block), **Articles**, **Videos**, **Gallery**, or **Documents**.
-3. Never commit unverified stock photos or another person's likeness for Salikram Timalsina.
+Every built-in template slot supports three states managed in CMS Site Identity & Website Designer:
+
+1. **Hidden** (`imageFraming[slot].hidden === true`): hides the slot completely on the public site.
+2. **Custom** (non-empty custom non-legacy URL): displays the owner's uploaded or selected R2/Media Library asset while showing a preview of the original template asset for one-click restoration.
+3. **Original Template** (default): automatically serves the canonical `/assets/salikram/...` asset from `src/shared/salikramTemplateAssets.ts`.
+
+## Notes
+
+- No binary `.ico` file was included in the supplied media pack; `GET /favicon.ico` safely serves/redirects to `/assets/salikram/branding/favicon.png`.
+- High-resolution recrop master (`portrait-source_5eaf7cd7.webp`) is excluded from production assets.
