@@ -187,6 +187,10 @@ export function V2ArticleReaderPage({
           <img
             src={identity.authorAvatarUrl}
             alt={article.authorName}
+            width={36}
+            height={36}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={(e) => {
               const el = e.currentTarget;

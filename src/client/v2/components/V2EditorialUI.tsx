@@ -60,12 +60,16 @@ export function V2ResilientImg({
   alt,
   className = '',
   fallbackTitle,
+  loading = 'lazy',
+  decoding = 'async',
 }: {
   src?: string;
   fallbackSrc?: string;
   alt: string;
   className?: string;
   fallbackTitle?: string;
+  loading?: 'lazy' | 'eager';
+  decoding?: 'async' | 'sync' | 'auto';
 }) {
   const [failedPrimary, setFailedPrimary] = useState(false);
   const [failedFallback, setFailedFallback] = useState(false);
@@ -105,6 +109,8 @@ export function V2ResilientImg({
     <img
       src={activeSrc}
       alt={alt}
+      loading={loading}
+      decoding={decoding}
       referrerPolicy="no-referrer"
       onError={() => {
         if (activeSrc === primary && !failedPrimary) {
@@ -121,6 +127,7 @@ export function V2ResilientImg({
 export function V2HeroBanner({
   image,
   fallbackImage,
+  priority = false,
   eyebrow,
   title,
   subtitle,
@@ -133,6 +140,7 @@ export function V2HeroBanner({
 }: {
   image: string;
   fallbackImage?: string;
+  priority?: boolean;
   eyebrow?: string;
   title: string;
   subtitle?: string;
@@ -149,6 +157,8 @@ export function V2HeroBanner({
         src={image}
         fallbackSrc={fallbackImage}
         alt={title}
+        loading={priority ? 'eager' : 'eager'}
+        decoding="async"
         className="absolute inset-0 w-full h-full object-cover"
       />
       <div

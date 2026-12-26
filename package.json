@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "node --import tsx server.ts",
     "start": "NODE_ENV=production node --import tsx server.ts",
-    "build": "vite build",
+    "build": "npm run validate:assets && vite build && npm run validate:dist",
+    "validate:assets": "node scripts/validate-template-assets.mjs --target=source",
+    "validate:dist": "node scripts/validate-template-assets.mjs --target=dist",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"

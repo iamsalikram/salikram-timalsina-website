@@ -1,0 +1,8 @@
+# Ensure permanent binary template assets are always stored as raw binaries
+# (no line-ending normalization, no Git LFS pointers).
+*.png binary
+*.webp binary
+*.mp4 binary
+*.pdf binary
+*.docx binary
+*.pptx binary

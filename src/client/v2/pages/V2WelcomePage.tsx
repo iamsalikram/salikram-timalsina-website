@@ -155,6 +155,8 @@ export function V2WelcomePage({
             <img
               src={identity.welcomeDesktopBackdropUrl}
               alt=""
+              width={1600}
+              height={900}
               loading="eager"
               decoding="async"
               onLoad={() => setImgReady(true)}
@@ -197,6 +199,10 @@ export function V2WelcomePage({
             <img
               src={identity.welcomePortraitUrl}
               alt=""
+              width={960}
+              height={1200}
+              loading="eager"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 const el = e.currentTarget;

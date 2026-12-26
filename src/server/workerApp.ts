@@ -356,23 +356,24 @@ async function serveMediaFromBucket(request: Request, bucket: R2BucketLike | und
   }
 
   const ifNoneMatch = request.headers.get('if-none-match');
-  const obj = await bucket.get(key);
-  if (!obj) {
+  const rangeHeader = request.headers.get('range');
+  const headObj = await bucket.get(key);
+  if (!headObj) {
     return jsonRes({ error: 'Media asset not found' }, 404);
   }
 
-  const etag = obj.httpEtag || `"${obj.etag}"`;
+  const etag = headObj.httpEtag || `"${headObj.etag}"`;
   if (ifNoneMatch && ifNoneMatch === etag) {
     return withHeaders(new Response(null, { status: 304 }), { ETag: etag });
   }
 
-  const contentType = obj.httpMetadata?.contentType || 'application/octet-stream';
-  const cacheControl = obj.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable';
+  const contentType = headObj.httpMetadata?.contentType || 'application/octet-stream';
+  const cacheControl = headObj.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable';
   const headers: Record<string, string> = {
     'Content-Type': contentType,
     'Cache-Control': cacheControl,
     ETag: etag,
-    'Content-Length': String(obj.size),
+    'Content-Length': String(headObj.size),
     'Accept-Ranges': 'bytes',
     'Access-Control-Allow-Origin': '*',
     'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -382,7 +383,32 @@ async function serveMediaFromBucket(request: Request, bucket: R2BucketLike | und
     return withHeaders(new Response(null, { status: 200 }), headers);
   }
 
-  return withHeaders(new Response(obj.body, { status: 200 }), headers);
+  if (rangeHeader && headObj.size > 0) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0;
+      const endRaw = match[2] ? Number(match[2]) : headObj.size - 1;
+      if (Number.isFinite(start) && Number.isFinite(endRaw) && start >= 0 && start <= endRaw && start < headObj.size) {
+        const end = Math.min(endRaw, headObj.size - 1);
+        const length = end - start + 1;
+        const rangedObj = await bucket.get(key, { range: { offset: start, length } });
+        if (rangedObj) {
+          return withHeaders(new Response(rangedObj.body, { status: 206 }), {
+            ...headers,
+            'Content-Length': String(length),
+            'Content-Range': `bytes ${start}-${end}/${headObj.size}`,
+          });
+        }
+      }
+      return withHeaders(new Response('Requested Range Not Satisfiable', { status: 416 }), {
+        ...headers,
+        'Content-Length': '29',
+        'Content-Range': `bytes */${headObj.size}`,
+      });
+    }
+  }
+
+  return withHeaders(new Response(headObj.body, { status: 200 }), headers);
 }
 
 export async function handleWorkerRequest(
@@ -1204,28 +1230,41 @@ export async function handleWorkerRequest(
     pathname.startsWith('/files/') ||
     pathname.startsWith('/uploads/') ||
     /\.(js|css|svg|png|jpg|jpeg|webp|gif|ico|mp4|webm|woff2?|pdf|docx|pptx|xlsx|zip|json|txt)$/i.test(pathname);
-  if (isAssetFile && env.ASSETS) {
-    const assetRes = await env.ASSETS.fetch(request);
-    if (assetRes.status !== 404) {
-      const cacheHeaders = new Headers(assetRes.headers);
-      if (!cacheHeaders.has('Cache-Control')) {
-        const isHashedBundle = /\/assets\/index-[a-z0-9_-]+\.(js|css)$/i.test(pathname);
-        const isPermanentTemplateAsset = pathname.startsWith('/assets/salikram/');
-        cacheHeaders.set(
-          'Cache-Control',
-          isHashedBundle
-            ? 'public, max-age=31536000, immutable'
-            : isPermanentTemplateAsset
-              ? 'public, max-age=604800, stale-while-revalidate=86400'
-              : 'public, max-age=3600'
-        );
+  if (isAssetFile) {
+    if (env.ASSETS) {
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.status !== 404) {
+        const cacheHeaders = new Headers(assetRes.headers);
+        if (!cacheHeaders.has('Content-Type') || cacheHeaders.get('Content-Type') === 'application/octet-stream') {
+          if (/\.webp$/i.test(pathname)) cacheHeaders.set('Content-Type', 'image/webp');
+          else if (/\.png$/i.test(pathname)) cacheHeaders.set('Content-Type', 'image/png');
+          else if (/\.mp4$/i.test(pathname)) cacheHeaders.set('Content-Type', 'video/mp4');
+          else if (/\.svg$/i.test(pathname)) cacheHeaders.set('Content-Type', 'image/svg+xml');
+          else if (/\.json$/i.test(pathname)) cacheHeaders.set('Content-Type', 'application/json; charset=utf-8');
+        }
+        if (!cacheHeaders.has('Cache-Control')) {
+          const isHashedBundle = /\/assets\/index-[a-z0-9_-]+\.(js|css)$/i.test(pathname);
+          const isPermanentTemplateAsset = pathname.startsWith('/assets/salikram/');
+          cacheHeaders.set(
+            'Cache-Control',
+            isHashedBundle
+              ? 'public, max-age=31536000, immutable'
+              : isPermanentTemplateAsset
+                ? 'public, max-age=604800, stale-while-revalidate=86400'
+                : 'public, max-age=3600'
+          );
+        }
+        if (pathname.startsWith('/assets/salikram/')) {
+          cacheHeaders.set('Cross-Origin-Resource-Policy', 'cross-origin');
+          cacheHeaders.set('Access-Control-Allow-Origin', '*');
+        }
+        return withHeaders(new Response(assetRes.body, { status: assetRes.status, headers: cacheHeaders }), {});
       }
-      if (pathname.startsWith('/assets/salikram/')) {
-        cacheHeaders.set('Cross-Origin-Resource-Policy', 'cross-origin');
-        cacheHeaders.set('Access-Control-Allow-Origin', '*');
-      }
-      return withHeaders(new Response(assetRes.body, { status: assetRes.status, headers: cacheHeaders }), {});
     }
+    return new Response('Static asset not found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
   }
 
   // Route check + Maintenance HTTP 503 on public HTML documents (respecting partial scope)

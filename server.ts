@@ -2733,6 +2733,15 @@ async function startServer() {
 
     app.use(async (req, res, next) => {
       if (req.method !== 'GET' || req.originalUrl.startsWith('/api')) return next();
+      const cleanReqPath = (req.path || '/').toLowerCase();
+      if (
+        cleanReqPath.startsWith('/assets/') ||
+        cleanReqPath.startsWith('/files/') ||
+        cleanReqPath.startsWith('/uploads/') ||
+        /\.(png|jpe?g|webp|gif|svg|ico|mp4|webm|woff2?|pdf|docx|pptx|xlsx|zip|map)$/i.test(cleanReqPath)
+      ) {
+        return res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('Static asset not found');
+      }
       try {
         const routeCheck = await checkRouteExists(req.originalUrl);
         if (routeCheck.redirectTo) {
@@ -2754,6 +2763,15 @@ async function startServer() {
     const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath, { index: false }));
     app.use(async (req, res) => {
+      const cleanReqPath = (req.path || '/').toLowerCase();
+      if (
+        cleanReqPath.startsWith('/assets/') ||
+        cleanReqPath.startsWith('/files/') ||
+        cleanReqPath.startsWith('/uploads/') ||
+        /\.(png|jpe?g|webp|gif|svg|ico|mp4|webm|woff2?|pdf|docx|pptx|xlsx|zip|map)$/i.test(cleanReqPath)
+      ) {
+        return res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('Static asset not found');
+      }
       const routeCheck = await checkRouteExists(req.originalUrl);
       if (routeCheck.redirectTo) {
         return res.redirect(routeCheck.status, routeCheck.redirectTo);

@@ -200,3 +200,29 @@ test('buildRouteSeoData emits absolute public OG URLs and workerApp enforces cro
   assert.ok(workerSrc.includes("'Cache-Control': pathname === '/api/public/weather' ? 'public, max-age=300' : 'no-store, no-cache, must-revalidate'"), 'Public V2 bundle must revalidate');
 });
 
+test('Automated validator script passes on source assets and Worker never returns HTML for missing static assets', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const out = execFileSync(process.execPath, ['scripts/validate-template-assets.mjs', '--target=source'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.ok(out.includes('50 verified media files + manifest.json'));
+
+  const { handleWorkerRequest } = await import('../../src/server/workerApp');
+  const fakeRepo = {
+    getSiteSettings: async () => ({ ...(await import('../../src/shared/defaults')).DEFAULT_SITE_SETTINGS }),
+  };
+  const missingImgRes = await handleWorkerRequest(
+    new Request('https://salikramtimalsina.com.np/assets/salikram/missing-photo.webp'),
+    {
+      DB: {} as never,
+      SITE_DOMAIN: 'salikramtimalsina.com.np',
+      ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
+    },
+    fakeRepo as never
+  );
+  assert.equal(missingImgRes.status, 404);
+  assert.equal((missingImgRes.headers.get('content-type') || '').includes('text/html'), false);
+});
+
+
