@@ -3,6 +3,7 @@ import { ExternalLink, Play, Share2 } from 'lucide-react';
 import type { PublicBootstrapData } from '../../api';
 import type { VideoRecord } from '../../../shared/types';
 import type { V2SiteConfig } from '../../../shared/v2Types';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { V2HeroBanner, V2ResilientImg, V2SectionHeading } from '../components/V2EditorialUI';
 
@@ -57,6 +58,7 @@ export function V2VideosPage({
     <div className="bg-[#081B32] text-white min-h-screen">
       <V2HeroBanner
         image={v2Config.assets.videosBanner}
+        fallbackImage={SALIKRAM_ASSET_URLS.banners.videos}
         eyebrow={t('videos.eyebrow')}
         title={t('videos.title')}
         subtitle="Visual stories, travel films and educational talks captured across Nepal."
@@ -104,7 +106,7 @@ export function V2VideosPage({
                 ) : current.sourceType === 'mp4' ? (
                   <video
                     src={current.sourceUrl}
-                    poster={current.thumbnailUrl || undefined}
+                    poster={current.thumbnailUrl || SALIKRAM_ASSET_URLS.banners.videos}
                     controls
                     playsInline
                     preload="none"

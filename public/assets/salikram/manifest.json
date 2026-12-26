@@ -1,0 +1,112 @@
+{
+  "template": "Salikram Timalsina — Digital Space",
+  "version": "1.0.0",
+  "assetsBase": "/assets/salikram",
+  "branding": {
+    "logoPortrait": "/assets/salikram/branding/logo-portrait.png",
+    "logoMobile": "/assets/salikram/branding/logo-mobile.png",
+    "logoAdmin": "/assets/salikram/branding/logo-admin.png",
+    "authorAvatar": "/assets/salikram/branding/author-avatar.png",
+    "logoEmail": "/assets/salikram/branding/logo-email.png",
+    "faviconPng": "/assets/salikram/branding/favicon.png",
+    "browserIcon": "/assets/salikram/branding/browser-icon.png",
+    "appleTouchIcon": "/assets/salikram/branding/apple-touch-icon.png",
+    "appIcon": "/assets/salikram/branding/app-icon.png"
+  },
+  "welcome": {
+    "desktop": "/assets/salikram/welcome/welcome-desktop.webp",
+    "mobile": "/assets/salikram/welcome/welcome-mobile.webp",
+    "portrait": "/assets/salikram/welcome/welcome-portrait.webp"
+  },
+  "homepage": {
+    "hero": "/assets/salikram/homepage/homepage-hero.webp",
+    "portrait": "/assets/salikram/homepage/homepage-portrait.webp",
+    "travelFeature": "/assets/salikram/banners/travel.webp",
+    "newsletter": "/assets/salikram/homepage/homepage-newsletter.webp"
+  },
+  "about": {
+    "main": "/assets/salikram/about/about-main.webp",
+    "journey": "/assets/salikram/about/about-journey.webp",
+    "interests": "/assets/salikram/about/about-interests.webp",
+    "contact": "/assets/salikram/about/about-contact.webp"
+  },
+  "banners": {
+    "about": "/assets/salikram/banners/about.webp",
+    "articles": "/assets/salikram/banners/articles.webp",
+    "literature": "/assets/salikram/banners/literature.webp",
+    "travel": "/assets/salikram/banners/travel.webp",
+    "photography": "/assets/salikram/banners/photography.webp",
+    "videos": "/assets/salikram/banners/videos.webp",
+    "education": "/assets/salikram/banners/education.webp",
+    "downloads": "/assets/salikram/banners/downloads.webp",
+    "socialWall": "/assets/salikram/banners/social-wall.webp",
+    "personalSpace": "/assets/salikram/banners/personal-space.webp",
+    "contact": "/assets/salikram/banners/contact.webp"
+  },
+  "travel": {
+    "kalinchok": [
+      "/assets/salikram/travel/kalinchok/cliff-walk.webp",
+      "/assets/salikram/travel/kalinchok/bronze-bell.webp"
+    ],
+    "mustang": [
+      "/assets/salikram/travel/mustang/snow-line.webp"
+    ],
+    "landscapes": [
+      "/assets/salikram/travel/landscapes/panorama.webp",
+      "/assets/salikram/travel/landscapes/lake.webp"
+    ]
+  },
+  "photography": {
+    "personal": [
+      "/assets/salikram/photography/personal/puppy.webp",
+      "/assets/salikram/photography/personal/winter-chair.webp"
+    ],
+    "nature": [
+      "/assets/salikram/photography/nature/steps.webp"
+    ]
+  },
+  "admin": {
+    "loginDesktop": "/assets/salikram/admin/login-desktop.webp",
+    "loginMobile": "/assets/salikram/admin/login-mobile.webp"
+  },
+  "footer": {
+    "landscape": "/assets/salikram/footer/landscape.webp"
+  },
+  "social": {
+    "share": "/assets/salikram/social/social-share.webp"
+  },
+  "videos": [
+    {
+      "id": 163,
+      "title": "Mist between ridges",
+      "url": "/assets/salikram/videos/valley-mist.mp4",
+      "poster": "/assets/salikram/posters/valley-mist.webp",
+      "seconds": 12,
+      "orientation": "landscape"
+    },
+    {
+      "id": 164,
+      "title": "A trail into the clouds",
+      "url": "/assets/salikram/videos/cloud-trail.mp4",
+      "poster": "/assets/salikram/posters/cloud-trail.webp",
+      "seconds": 12,
+      "orientation": "portrait"
+    },
+    {
+      "id": 165,
+      "title": "Houses on a green hillside",
+      "url": "/assets/salikram/videos/hillside-homes.mp4",
+      "poster": "/assets/salikram/posters/hillside-homes.webp",
+      "seconds": 12,
+      "orientation": "landscape"
+    },
+    {
+      "id": 166,
+      "title": "Above the clouds",
+      "url": "/assets/salikram/videos/above-the-clouds.mp4",
+      "poster": "/assets/salikram/posters/above-the-clouds.webp",
+      "seconds": 12,
+      "orientation": "landscape"
+    }
+  ]
+}

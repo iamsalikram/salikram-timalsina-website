@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, Download, FileText, Play } from 'lucide-react';
 import type { PublicBootstrapData } from '../../api';
 import type { LiteratureWorkRecord, V2HomeSectionConfig, V2SiteConfig } from '../../../shared/v2Types';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
@@ -43,6 +44,7 @@ export function V2HomePage({
           <V2HeroBanner
             key={sec.id}
             image={v2Config.assets.homepageHero}
+            fallbackImage={SALIKRAM_ASSET_URLS.homepage.hero}
             eyebrow={locale === 'ne' ? 'व्यक्तिगत डिजिटल स्पेस' : 'PERSONAL DIGITAL SPACE'}
             title={identity.displayPersonalName}
             subtitle={
@@ -298,7 +300,13 @@ export function V2HomePage({
                         objectPosition: `${v2Config.imageFraming?.newsletterBanner?.focalX ?? 50}% ${v2Config.imageFraming?.newsletterBanner?.focalY ?? 50}%`,
                       }}
                       onError={(e) => {
-                        e.currentTarget.style.display = 'none';
+                        const el = e.currentTarget;
+                        if (el.dataset.fb !== '1' && identity.newsletterBannerUrl !== SALIKRAM_ASSET_URLS.homepage.newsletter) {
+                          el.dataset.fb = '1';
+                          el.src = SALIKRAM_ASSET_URLS.homepage.newsletter;
+                          return;
+                        }
+                        el.style.display = 'none';
                       }}
                     />
                     <div

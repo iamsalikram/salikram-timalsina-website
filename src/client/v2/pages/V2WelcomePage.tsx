@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Calendar, Clock, MapPin, Moon, Pause, Play, Sun } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import type { V2SiteConfig } from '../../../shared/v2Types';
 import { useDeviceClock } from '../../hooks/useDeviceClock';
@@ -157,7 +158,14 @@ export function V2WelcomePage({
               loading="eager"
               decoding="async"
               onLoad={() => setImgReady(true)}
-              onError={() => {
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (el.dataset.fb !== '1' && identity.welcomeDesktopBackdropUrl !== SALIKRAM_ASSET_URLS.welcome.desktop) {
+                  el.dataset.fb = '1';
+                  el.src = SALIKRAM_ASSET_URLS.welcome.desktop;
+                  setImgReady(true);
+                  return;
+                }
                 setImgError(true);
                 setImgReady(true);
               }}
@@ -190,6 +198,15 @@ export function V2WelcomePage({
               src={identity.welcomePortraitUrl}
               alt=""
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (el.dataset.fb !== '1' && identity.welcomePortraitUrl !== SALIKRAM_ASSET_URLS.welcome.portrait) {
+                  el.dataset.fb = '1';
+                  el.src = SALIKRAM_ASSET_URLS.welcome.portrait;
+                  return;
+                }
+                el.style.display = 'none';
+              }}
               className="w-full h-full object-cover object-top"
             />
             <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#081B32]/80 to-transparent" />

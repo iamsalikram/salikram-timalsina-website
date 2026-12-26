@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Maximize2, X } from 'lucide-react';
 import type { PublicBootstrapData } from '../../api';
 import type { V2SiteConfig } from '../../../shared/v2Types';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
 import { V2HeroBanner, V2ResilientImg, V2SectionHeading } from '../components/V2EditorialUI';
@@ -75,6 +76,7 @@ export function V2PhotographyPage({
     <div className="bg-[#081B32] sm:bg-[#FCFBF9] sm:dark:bg-[#071526] text-white sm:text-[#0B1930] sm:dark:text-slate-100">
       <V2HeroBanner
         image={v2Config.assets.photographyBanner}
+        fallbackImage={SALIKRAM_ASSET_URLS.banners.photography}
         eyebrow="PHOTOGRAPHY"
         title={t('photos.title')}
         subtitle="Light, landscapes, portraits and everyday moments across Nepal."
@@ -246,6 +248,13 @@ export function V2PhotographyPage({
               src={activePhoto.imageUrl}
               alt={activePhoto.title}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (el.dataset.fb !== '1') {
+                  el.dataset.fb = '1';
+                  el.src = SALIKRAM_ASSET_URLS.banners.photography;
+                }
+              }}
               className="max-h-full max-w-full object-contain rounded-lg"
             />
             <button

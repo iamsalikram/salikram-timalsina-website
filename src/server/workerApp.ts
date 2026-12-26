@@ -374,6 +374,8 @@ async function serveMediaFromBucket(request: Request, bucket: R2BucketLike | und
     ETag: etag,
     'Content-Length': String(obj.size),
     'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
   };
 
   if (request.method === 'HEAD') {
@@ -713,7 +715,11 @@ export async function handleWorkerRequest(
         }),
     });
     if (v2PubRes) {
-      return jsonRes(v2PubRes.body, v2PubRes.status, v2PubRes.headers || {});
+      const pubHeaders: Record<string, string> = {
+        'Cache-Control': pathname === '/api/public/weather' ? 'public, max-age=300' : 'no-store, no-cache, must-revalidate',
+        ...(v2PubRes.headers || {}),
+      };
+      return jsonRes(v2PubRes.body, v2PubRes.status, pubHeaders);
     }
   }
 
@@ -758,22 +764,26 @@ export async function handleWorkerRequest(
       repo.listCategories(),
       repo.listPages(false),
     ]);
-    return jsonRes({
-      previewEnabled: false,
-      serverNowIso: new Date().toISOString(),
-      turnstileSiteKey,
-      homeLayout,
-      settings: serializePublicSiteSettings(settings),
-      announcements,
-      articles: articles.length > 0 ? articles : SALIKRAM_BUILT_IN_ARTICLES,
-      videos: videos.length > 0 ? videos : SALIKRAM_BUILT_IN_VIDEOS,
-      albums: albums.length > 0 ? albums : SALIKRAM_BUILT_IN_ALBUMS,
-      documents,
-      adSlots: adSlots.filter((a) => a.enabled),
-      adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
-      categories: categories.filter((c) => c.enabled),
-      pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
-    });
+    return jsonRes(
+      {
+        previewEnabled: false,
+        serverNowIso: new Date().toISOString(),
+        turnstileSiteKey,
+        homeLayout,
+        settings: serializePublicSiteSettings(settings),
+        announcements,
+        articles: articles.length > 0 ? articles : SALIKRAM_BUILT_IN_ARTICLES,
+        videos: videos.length > 0 ? videos : SALIKRAM_BUILT_IN_VIDEOS,
+        albums: albums.length > 0 ? albums : SALIKRAM_BUILT_IN_ALBUMS,
+        documents,
+        adSlots: adSlots.filter((a) => a.enabled),
+        adItems: adItems.filter((a) => a.status === 'active' || a.status === 'scheduled'),
+        categories: categories.filter((c) => c.enabled),
+        pages: pages.map((p) => ({ id: p.id, slug: p.slug, title: p.title, template: p.template, showInSitemap: p.showInSitemap })),
+      },
+      200,
+      { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
+    );
   }
 
   // Maintenance gate on public content & interactive endpoints -> HTTP 503 + Retry-After (respects partial scope)
@@ -1209,6 +1219,10 @@ export async function handleWorkerRequest(
               ? 'public, max-age=604800, stale-while-revalidate=86400'
               : 'public, max-age=3600'
         );
+      }
+      if (pathname.startsWith('/assets/salikram/')) {
+        cacheHeaders.set('Cross-Origin-Resource-Policy', 'cross-origin');
+        cacheHeaders.set('Access-Control-Allow-Origin', '*');
       }
       return withHeaders(new Response(assetRes.body, { status: assetRes.status, headers: cacheHeaders }), {});
     }

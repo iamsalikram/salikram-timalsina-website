@@ -34,16 +34,16 @@ export default defineConfig(() => {
             fs.writeFileSync(
               path.join(distDir, '.assetsignore'),
               [
-                'assets/aistudio/',
-                'assets/aistudio/*',
-                'assets/extracted/',
-                'assets/extracted/*',
-                'assets/v2/',
-                'assets/v2/*',
-                'uploads/',
-                'uploads/*',
-                'salikram/',
-                'salikram/*',
+                '/assets/aistudio/',
+                '/assets/aistudio/*',
+                '/assets/extracted/',
+                '/assets/extracted/*',
+                '/assets/v2/',
+                '/assets/v2/*',
+                '/uploads/',
+                '/uploads/*',
+                '/salikram/',
+                '/salikram/*',
               ].join('\n') + '\n'
             );
           }

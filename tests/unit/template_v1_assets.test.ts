@@ -152,3 +152,51 @@ test('isGenericSocialUrl and getConfiguredVisibleSocialLinks hide unconfigured p
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].platform, 'youtube');
 });
+
+test('manifest.json, .gitignore, and vite.config.ts preserve all 50 bundled assets for GitHub and production', () => {
+  const manifestPath = path.resolve(process.cwd(), 'public/assets/salikram/manifest.json');
+  assert.equal(fs.existsSync(manifestPath), true, 'manifest.json must exist');
+  const manifestText = fs.readFileSync(manifestPath, 'utf8');
+  const manifestRefs = [...new Set(manifestText.match(/\/assets\/salikram\/[A-Za-z0-9._\-/]+/g) || [])];
+  assert.equal(manifestRefs.length, 50, 'manifest.json must reference all 50 official media assets');
+  for (const ref of manifestRefs) {
+    assert.equal(
+      fs.existsSync(path.resolve(process.cwd(), 'public', ref.replace(/^\/+/, ''))),
+      true,
+      `Missing asset referenced by manifest.json: ${ref}`
+    );
+  }
+
+  const gitignoreLines = fs.readFileSync(path.resolve(process.cwd(), '.gitignore'), 'utf8').split(/\r?\n/).map((l) => l.trim());
+  assert.equal(gitignoreLines.includes('salikram/'), false, '.gitignore must not contain unanchored salikram/');
+  assert.equal(gitignoreLines.includes('/salikram/'), true, '.gitignore must anchor /salikram/');
+  assert.equal(gitignoreLines.includes('public/salikram/'), true, '.gitignore must keep public/salikram/ ignored');
+
+  const viteCfg = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.ok(viteCfg.includes("'/salikram/'"), 'vite.config.ts .assetsignore must anchor /salikram/');
+  assert.equal(viteCfg.includes("'salikram/'"), false, 'vite.config.ts .assetsignore must not contain unanchored salikram/');
+});
+
+test('buildRouteSeoData emits absolute public OG URLs and workerApp enforces cross-origin media & no-store CMS payloads', async () => {
+  const { buildRouteSeoData } = await import('../../src/shared/seoServer');
+  const { DEFAULT_SITE_SETTINGS } = await import('../../src/shared/defaults');
+
+  const seo = buildRouteSeoData({
+    pathname: '/',
+    settings: {
+      ...DEFAULT_SITE_SETTINGS,
+      domain: 'salikramtimalsina.com.np',
+      seoConfig: {
+        ...DEFAULT_SITE_SETTINGS.seoConfig,
+        defaultOgImage: '',
+      },
+    },
+  });
+  assert.equal(seo.ogImage, `https://salikramtimalsina.com.np${SALIKRAM_ASSET_URLS.social.share}`);
+
+  const workerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/server/workerApp.ts'), 'utf8');
+  assert.ok(workerSrc.includes("'Access-Control-Allow-Origin': '*'"), 'Public media must expose CORS header');
+  assert.ok(workerSrc.includes("'Cross-Origin-Resource-Policy': 'cross-origin'"), 'Public media must expose CORP header');
+  assert.ok(workerSrc.includes("'Cache-Control': pathname === '/api/public/weather' ? 'public, max-age=300' : 'no-store, no-cache, must-revalidate'"), 'Public V2 bundle must revalidate');
+});
+

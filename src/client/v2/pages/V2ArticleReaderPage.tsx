@@ -13,6 +13,7 @@ import { fetchPublicArticle, submitComment, type PublicBootstrapData } from '../
 import { extractHeadingsAndInjectIds } from '../../../shared/htmlSanitizer';
 import type { ArticleRecord, CommentRecord } from '../../../shared/types';
 import type { V2SiteConfig } from '../../../shared/v2Types';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { resolveSiteIdentity } from '../../../shared/v2Identity';
 import { useV2I18n } from '../../i18n/v2I18n';
 import { Link } from '../../router';
@@ -184,9 +185,18 @@ export function V2ArticleReaderPage({
         )}
         <div className="flex flex-wrap items-center gap-3 pt-2 text-xs text-[#64748B] dark:text-slate-400">
           <img
-            src={v2Config.assets.authorAvatar}
+            src={identity.authorAvatarUrl}
             alt={article.authorName}
             referrerPolicy="no-referrer"
+            onError={(e) => {
+              const el = e.currentTarget;
+              if (el.dataset.fb !== '1' && identity.authorAvatarUrl !== SALIKRAM_ASSET_URLS.branding.authorAvatar) {
+                el.dataset.fb = '1';
+                el.src = SALIKRAM_ASSET_URLS.branding.authorAvatar;
+                return;
+              }
+              el.style.display = 'none';
+            }}
             className="w-9 h-9 rounded-full object-cover object-top"
           />
           <div>
@@ -410,6 +420,15 @@ export function V2ArticleReaderPage({
                 src={identity.authorAvatarUrl}
                 alt={identity.displayPersonalName}
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const el = e.currentTarget;
+                  if (el.dataset.fb !== '1' && identity.authorAvatarUrl !== SALIKRAM_ASSET_URLS.branding.authorAvatar) {
+                    el.dataset.fb = '1';
+                    el.src = SALIKRAM_ASSET_URLS.branding.authorAvatar;
+                    return;
+                  }
+                  el.style.display = 'none';
+                }}
                 className="w-14 h-14 rounded-full object-cover object-top shrink-0"
               />
               <div>

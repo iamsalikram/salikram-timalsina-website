@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Mountain } from 'lucide-react';
 import { subscribeNewsletter } from '../../api';
 import { TurnstileWidget } from '../../components/TurnstileWidget';
@@ -56,18 +56,39 @@ export function V2SectionHeading({
 
 export function V2ResilientImg({
   src,
+  fallbackSrc,
   alt,
   className = '',
   fallbackTitle,
 }: {
   src?: string;
+  fallbackSrc?: string;
   alt: string;
   className?: string;
   fallbackTitle?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedPrimary, setFailedPrimary] = useState(false);
+  const [failedFallback, setFailedFallback] = useState(false);
 
-  if (!src || failed) {
+  const primary = typeof src === 'string' ? src.trim() : '';
+  const fallback = typeof fallbackSrc === 'string' ? fallbackSrc.trim() : '';
+
+  useEffect(() => {
+    setFailedPrimary(false);
+  }, [primary]);
+
+  useEffect(() => {
+    setFailedFallback(false);
+  }, [fallback]);
+
+  const activeSrc =
+    primary && !failedPrimary
+      ? primary
+      : fallback && !failedFallback
+        ? fallback
+        : '';
+
+  if (!activeSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#0D223B] via-[#122D4F] to-[#1D3E66] text-white/80 p-4 text-center ${className}`}
@@ -82,10 +103,16 @@ export function V2ResilientImg({
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (activeSrc === primary && !failedPrimary) {
+          setFailedPrimary(true);
+        } else {
+          setFailedFallback(true);
+        }
+      }}
       className={className}
     />
   );
@@ -93,6 +120,7 @@ export function V2ResilientImg({
 
 export function V2HeroBanner({
   image,
+  fallbackImage,
   eyebrow,
   title,
   subtitle,
@@ -104,6 +132,7 @@ export function V2HeroBanner({
   children,
 }: {
   image: string;
+  fallbackImage?: string;
   eyebrow?: string;
   title: string;
   subtitle?: string;
@@ -118,6 +147,7 @@ export function V2HeroBanner({
     <section className={`relative w-full overflow-hidden flex items-center ${heightClass}`}>
       <V2ResilientImg
         src={image}
+        fallbackSrc={fallbackImage}
         alt={title}
         className="absolute inset-0 w-full h-full object-cover"
       />

@@ -102,6 +102,7 @@ export function VisualImageField({
   const [mediaQuery, setMediaQuery] = useState('');
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [fileSizeBytes, setFileSizeBytes] = useState<number>(0);
+  const [confirmRestore, setConfirmRestore] = useState(false);
 
   const openLibrary = async () => {
     setPickerOpen(true);
@@ -165,7 +166,8 @@ export function VisualImageField({
     }
     setNaturalSize(null);
     setFileSizeBytes(0);
-    flash('ok', `Restored original template image for "${label}". Save Draft and Publish to apply live.`);
+    setConfirmRestore(false);
+    flash('ok', `Restored default template image for "${label}". Save Draft and Publish to apply live.`);
   };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -337,15 +339,34 @@ export function VisualImageField({
                 <span>{isHidden ? 'Unhide' : 'Hide'}</span>
               </button>
             )}
-            {originalUrl && (isCustom || isHidden) && (
+            {originalUrl && (isCustom || isHidden) && !confirmRestore && (
               <button
                 type="button"
-                onClick={handleRestoreOriginal}
+                onClick={() => setConfirmRestore(true)}
                 className={CMS_BTN_SECONDARY}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restore Original</span>
+                <span>Restore Default</span>
               </button>
+            )}
+            {originalUrl && (isCustom || isHidden) && confirmRestore && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFF1E5] dark:bg-[#FF7000]/15 border border-[#FF7000]/40 text-[12px] font-medium text-[#081B32] dark:text-white">
+                <span>Restore default?</span>
+                <button
+                  type="button"
+                  onClick={handleRestoreOriginal}
+                  className="px-2 py-0.5 rounded bg-[#FF7000] hover:bg-[#DE5800] text-white font-semibold cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRestore(false)}
+                  className="px-1.5 py-0.5 rounded text-[#59636E] dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </span>
             )}
             {value && !originalUrl && (
               <button

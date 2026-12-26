@@ -15,6 +15,7 @@ import {
   type AdminLoginAppearance,
 } from '../../shared/adminAuth';
 import { getPublicSiteUrl } from '../api';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import { STLogoMark } from '../components/BrandMark';
 
 export type AuthScreenView = 'login' | 'forgot-password' | 'reset-password';
@@ -198,6 +199,15 @@ export function AdminAuthShell({
             src={appearance.desktopBackgroundUrl}
             alt=""
             aria-hidden="true"
+            onError={(e) => {
+              const el = e.currentTarget;
+              if (el.dataset.fb !== '1' && appearance.desktopBackgroundUrl !== SALIKRAM_ASSET_URLS.admin.loginDesktop) {
+                el.dataset.fb = '1';
+                el.src = SALIKRAM_ASSET_URLS.admin.loginDesktop;
+                return;
+              }
+              el.style.display = 'none';
+            }}
             className="absolute inset-0 w-full h-full object-cover"
             style={{ objectPosition: appearance.backgroundFocalPoint || '50% 42%' }}
           />
@@ -215,6 +225,13 @@ export function AdminAuthShell({
             <img
               src={appearance.logoUrl}
               alt={displayName}
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (el.dataset.fb !== '1' && appearance.logoUrl !== SALIKRAM_ASSET_URLS.branding.logoAdmin) {
+                  el.dataset.fb = '1';
+                  el.src = SALIKRAM_ASSET_URLS.branding.logoAdmin;
+                }
+              }}
               className="w-11 h-11 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50 bg-[#081B32]"
             />
           ) : (
@@ -283,6 +300,15 @@ export function AdminAuthShell({
             src={appearance.mobileBackgroundUrl || appearance.desktopBackgroundUrl}
             alt=""
             aria-hidden="true"
+            onError={(e) => {
+              const el = e.currentTarget;
+              if (el.dataset.fb !== '1') {
+                el.dataset.fb = '1';
+                el.src = SALIKRAM_ASSET_URLS.admin.loginMobile;
+                return;
+              }
+              el.style.display = 'none';
+            }}
             className="absolute inset-0 w-full h-full object-cover"
             style={{ objectPosition: appearance.backgroundFocalPoint || '50% 42%' }}
           />
@@ -301,6 +327,13 @@ export function AdminAuthShell({
               <img
                 src={appearance.logoUrl}
                 alt={displayName}
+                onError={(e) => {
+                  const el = e.currentTarget;
+                  if (el.dataset.fb !== '1' && appearance.logoUrl !== SALIKRAM_ASSET_URLS.branding.logoAdmin) {
+                    el.dataset.fb = '1';
+                    el.src = SALIKRAM_ASSET_URLS.branding.logoAdmin;
+                  }
+                }}
                 className="w-10 h-10 rounded-full object-cover object-top ring-1 ring-[#FF7000]/50 bg-[#081B32] shrink-0"
               />
             ) : (

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 
 /**
  * Circular portrait brand mark (Salikram's face) paired with editable serif name once only.
@@ -28,10 +29,12 @@ export function V2BrandLogo({
   className?: string;
 }) {
   const [desktopErr, setDesktopErr] = useState(false);
+  const [desktopFallbackErr, setDesktopFallbackErr] = useState(false);
   const [mobileErr, setMobileErr] = useState(false);
+  const [mobileFallbackErr, setMobileFallbackErr] = useState(false);
 
-  const safeLogo = String(logoUrl || '').trim();
-  const safeMobileLogo = String(mobileLogoUrl || '').trim() || safeLogo;
+  const safeLogo = String(logoUrl || '').trim() || SALIKRAM_ASSET_URLS.branding.logoPortrait;
+  const safeMobileLogo = String(mobileLogoUrl || '').trim() || safeLogo || SALIKRAM_ASSET_URLS.branding.logoMobile;
 
   useEffect(() => {
     setDesktopErr(false);
@@ -41,22 +44,39 @@ export function V2BrandLogo({
     setMobileErr(false);
   }, [safeMobileLogo]);
 
+  const activeDesktop = !desktopErr
+    ? safeLogo
+    : !desktopFallbackErr
+      ? SALIKRAM_ASSET_URLS.branding.logoPortrait
+      : '';
+  const activeMobile = !mobileErr
+    ? safeMobileLogo
+    : !mobileFallbackErr
+      ? SALIKRAM_ASSET_URLS.branding.logoMobile
+      : '';
+
   const textColor = variant === 'dark' ? 'text-white' : 'text-[#081B32] dark:text-white';
   const resolvedDesktopSize = sizePx ?? (compact ? 32 : 42);
   const resolvedMobileSize = mobileSizePx ?? (compact ? 32 : 36);
-  const showDesktopImg = Boolean(safeLogo && !desktopErr);
-  const showMobileImg = Boolean(safeMobileLogo && !mobileErr);
+  const showDesktopImg = Boolean(activeDesktop);
+  const showMobileImg = Boolean(activeMobile);
   const hasAnyImg = showDesktopImg || showMobileImg;
 
   return (
     <span className={`inline-flex items-center gap-3 shrink-0 select-none ${className}`}>
       {showMobileImg && (
         <img
-          src={safeMobileLogo}
+          src={activeMobile}
           alt={name}
           width={resolvedMobileSize}
           height={resolvedMobileSize}
-          onError={() => setMobileErr(true)}
+          onError={() => {
+            if (!mobileErr && safeMobileLogo !== SALIKRAM_ASSET_URLS.branding.logoMobile) {
+              setMobileErr(true);
+            } else {
+              setMobileFallbackErr(true);
+            }
+          }}
           referrerPolicy="no-referrer"
           className="sm:hidden rounded-full aspect-square object-cover object-top ring-1 ring-[#FF7000]/50 shadow-sm shrink-0 bg-[#0D223B]"
           style={{ width: resolvedMobileSize, height: resolvedMobileSize }}
@@ -64,11 +84,17 @@ export function V2BrandLogo({
       )}
       {showDesktopImg && (
         <img
-          src={safeLogo}
+          src={activeDesktop}
           alt={name}
           width={resolvedDesktopSize}
           height={resolvedDesktopSize}
-          onError={() => setDesktopErr(true)}
+          onError={() => {
+            if (!desktopErr && safeLogo !== SALIKRAM_ASSET_URLS.branding.logoPortrait) {
+              setDesktopErr(true);
+            } else {
+              setDesktopFallbackErr(true);
+            }
+          }}
           referrerPolicy="no-referrer"
           className="hidden sm:block rounded-full aspect-square object-cover object-top ring-1 ring-[#FF7000]/50 shadow-sm shrink-0 bg-[#0D223B]"
           style={{ width: resolvedDesktopSize, height: resolvedDesktopSize }}

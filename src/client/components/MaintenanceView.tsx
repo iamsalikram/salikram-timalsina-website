@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { MaintenanceConfig, SiteSettings } from '../../shared/types';
 import { formatKathmanduDateTime, getDefaultMaintenanceConfig } from '../../shared/maintenance';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 import { STLogoMark, SocialIcon } from './BrandMark';
 
 interface MaintenanceViewProps {
@@ -79,8 +80,10 @@ export function MaintenanceView({
     maint.expectedReturnText?.trim() ||
     (maint.endsAtIso ? formatKathmanduDateTime(maint.endsAtIso) : '');
 
-  const bgColor = maint.backgroundColor || '#012040';
-  const hasBgImage = Boolean(maint.backgroundImageUrl && maint.backgroundImageUrl.trim().length > 0);
+  const bgColor = maint.backgroundColor || '#081B32';
+  const effectiveBgImage =
+    (maint.backgroundImageUrl && maint.backgroundImageUrl.trim()) ||
+    SALIKRAM_ASSET_URLS.welcome.desktop;
   const showDevRecovery = import.meta.env.DEV && previewEnabled && !isInlinePreview;
 
   return (
@@ -88,9 +91,7 @@ export function MaintenanceView({
       className="relative min-h-screen flex flex-col items-center justify-center text-white px-4 py-10 overflow-hidden"
       style={{
         backgroundColor: bgColor,
-        backgroundImage: hasBgImage
-          ? `linear-gradient(180deg, rgba(1,32,64,0.82), rgba(1,19,44,0.94)), url(${maint.backgroundImageUrl})`
-          : 'radial-gradient(circle at top right, rgba(6,103,253,0.28), transparent 45%), radial-gradient(circle at bottom left, rgba(56,189,248,0.18), transparent 40%)',
+        backgroundImage: `linear-gradient(180deg, rgba(8,27,50,0.82), rgba(8,27,50,0.94)), url(${effectiveBgImage})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}
@@ -121,7 +122,14 @@ export function MaintenanceView({
             <img
               src={maint.customLogoUrl}
               alt={settings.siteName}
-              className="h-16 w-16 object-cover object-top rounded-full ring-1 ring-[#FF7000]/50 shadow-md"
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (el.dataset.fb !== '1') {
+                  el.dataset.fb = '1';
+                  el.src = SALIKRAM_ASSET_URLS.branding.logoPortrait;
+                }
+              }}
+              className="h-16 w-16 object-cover object-top rounded-full ring-1 ring-[#FF7000]/50 shadow-md bg-[#081B32]"
             />
           ) : (
             <STLogoMark

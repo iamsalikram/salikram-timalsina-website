@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 
 export function STLogoMark({
   variant = 'navy',
@@ -15,20 +16,33 @@ export function STLogoMark({
   name?: string;
 }) {
   const [imgError, setImgError] = useState(false);
-  const safeUrl = String(logoUrl || '').trim();
+  const [fallbackError, setFallbackError] = useState(false);
+  const safeUrl = String(logoUrl || '').trim() || SALIKRAM_ASSET_URLS.branding.logoPortrait;
 
   useEffect(() => {
     setImgError(false);
   }, [safeUrl]);
 
-  if (safeUrl && !imgError) {
+  const activeUrl = !imgError
+    ? safeUrl
+    : !fallbackError
+      ? SALIKRAM_ASSET_URLS.branding.logoPortrait
+      : '';
+
+  if (activeUrl) {
     return (
       <img
-        src={safeUrl}
+        src={activeUrl}
         alt={name}
         width={size}
         height={size}
-        onError={() => setImgError(true)}
+        onError={() => {
+          if (!imgError && safeUrl !== SALIKRAM_ASSET_URLS.branding.logoPortrait) {
+            setImgError(true);
+          } else {
+            setFallbackError(true);
+          }
+        }}
         referrerPolicy="no-referrer"
         className={`rounded-full aspect-square object-cover object-top ring-1 ring-[#FF7000]/50 shadow-sm shrink-0 bg-[#0D223B] ${className}`}
         style={{ width: size, height: size }}

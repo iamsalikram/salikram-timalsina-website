@@ -378,6 +378,7 @@ async function startServer() {
       const resolvedVideos = videos.length > 0 ? videos : SALIKRAM_BUILT_IN_VIDEOS;
       const resolvedAlbums = albums.length > 0 ? albums : SALIKRAM_BUILT_IN_ALBUMS;
 
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.json({
         previewEnabled: ALLOW_PREVIEW_ADMIN,
         serverNowIso: new Date().toISOString(),
@@ -436,6 +437,12 @@ async function startServer() {
         }),
     });
     if (v2Res) {
+      if (!v2Res.headers?.['Cache-Control']) {
+        res.setHeader(
+          'Cache-Control',
+          req.path === '/weather' ? 'public, max-age=300' : 'no-store, no-cache, must-revalidate'
+        );
+      }
       if (v2Res.headers) {
         for (const [k, v] of Object.entries(v2Res.headers)) res.setHeader(k, v);
       }
