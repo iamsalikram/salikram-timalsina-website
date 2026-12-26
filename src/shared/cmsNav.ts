@@ -17,17 +17,36 @@ export interface CmsNavGroup {
   iconName:
     | 'dashboard'
     | 'website'
-    | 'content'
+    | 'articles'
+    | 'literature'
+    | 'travel'
+    | 'photos'
+    | 'videos'
     | 'media'
+    | 'social'
+    | 'inbox'
+    | 'settings'
+    | 'content'
     | 'messages'
-    | 'analytics'
-    | 'settings';
+    | 'analytics';
+  standaloneKey?: AdminModuleKey;
+  badgeKey?: 'pendingComments' | 'unreadMessages' | 'pendingReviewArticles';
   items: CmsNavItem[];
 }
 
 /**
- * Simplified 7 top-level CMS navigation groups.
- * Preserves every existing module and route without Simple/Advanced hiding.
+ * Exact 11 clean primary CMS sidebar items:
+ * 1. Dashboard
+ * 2. Website (expandable: 11 subpages)
+ * 3. Articles
+ * 4. Literature
+ * 5. Travel
+ * 6. Photos
+ * 7. Videos
+ * 8. Media Library
+ * 9. Social Media
+ * 10. Inbox
+ * 11. Settings
  */
 export const CMS_NAV_GROUPS: CmsNavGroup[] = [
   {
@@ -35,12 +54,8 @@ export const CMS_NAV_GROUPS: CmsNavGroup[] = [
     title: 'Dashboard',
     titleNe: 'ड्यासबोर्ड',
     iconName: 'dashboard',
-    items: [
-      { id: 'dash-overview', key: 'overview', label: 'Overview', labelNe: 'सारांश', tab: 'overview' },
-      { id: 'dash-activity', key: 'overview', label: 'Recent Activity', labelNe: 'हालैका गतिविधि', tab: 'recent-activity' },
-      { id: 'dash-notifs', key: 'overview', label: 'Notifications', labelNe: 'सूचनाहरू', action: 'notifications' },
-      { id: 'dash-checklist', key: 'overview', label: 'Setup Checklist', labelNe: 'सेटअप सूची', action: 'checklist' },
-    ],
+    standaloneKey: 'overview',
+    items: [{ id: 'dash-overview', key: 'overview', label: 'Dashboard', labelNe: 'ड्यासबोर्ड' }],
   },
   {
     id: 'website',
@@ -49,97 +64,91 @@ export const CMS_NAV_GROUPS: CmsNavGroup[] = [
     iconName: 'website',
     items: [
       { id: 'web-identity', key: 'site-identity', label: 'Site Identity', labelNe: 'साइट पहिचान' },
-      { id: 'web-welcome', key: 'welcome-page', label: 'Welcome Page', labelNe: 'स्वागत पृष्ठ' },
-      { id: 'web-home', key: 'home-manager', label: 'Home', labelNe: 'गृहपृष्ठ' },
-      { id: 'web-banners', key: 'site-identity', label: 'Page Banners', labelNe: 'पृष्ठ ब्यानरहरू', tab: 'banners' },
-      { id: 'web-nav', key: 'template-editor', label: 'Navigation & Footer', labelNe: 'मेनु र फुटर', tab: 'navigation' },
-      { id: 'web-footer', key: 'template-editor', label: 'Footer Links', labelNe: 'फुटर लिङ्क', tab: 'footer' },
-      { id: 'web-designer', key: 'website-designer', label: 'Website Designer', labelNe: 'भिजुअल डिजाइनर' },
-      { id: 'web-colors', key: 'template-editor', label: 'Colours & Typography', labelNe: 'रङ र फन्ट', tab: 'colors' },
-      { id: 'web-layout', key: 'template-editor', label: 'Sidebar & Mobile Layout', labelNe: 'साइडबार र मोबाइल', tab: 'layout' },
-      { id: 'web-langs', key: 'languages', label: 'Languages', labelNe: 'भाषाहरू' },
-      { id: 'web-clock', key: 'welcome-page', label: 'Clock & Weather', labelNe: 'घडी र मौसम', tab: 'information' },
-      { id: 'web-login-app', key: 'login-appearance', label: 'Login Appearance', labelNe: 'लगइन पृष्ठ डिजाइन' },
+      { id: 'web-welcome', key: 'welcome-page', label: 'Welcome Screen', labelNe: 'स्वागत स्क्रिन' },
+      { id: 'web-home', key: 'home-manager', label: 'Homepage', labelNe: 'गृहपृष्ठ' },
+      { id: 'web-header', key: 'website-designer', label: 'Header & Menu', labelNe: 'हेडर र मेनु', tab: 'header-menu' },
+      { id: 'web-left-sidebar', key: 'website-designer', label: 'Left Sidebar', labelNe: 'बायाँ साइडबार', tab: 'left-sidebar' },
+      { id: 'web-right-sidebar', key: 'website-designer', label: 'Right Sidebar', labelNe: 'दायाँ साइडबार', tab: 'right-sidebar' },
+      { id: 'web-about', key: 'about-manager', label: 'About Me', labelNe: 'मेरो बारेमा' },
+      { id: 'web-contact', key: 'website-designer', label: 'Contact', labelNe: 'सम्पर्क', tab: 'contact' },
+      { id: 'web-footer', key: 'website-designer', label: 'Footer', labelNe: 'फुटर', tab: 'footer' },
+      { id: 'web-legal', key: 'website-designer', label: 'Legal Pages', labelNe: 'कानुनी पृष्ठहरू', tab: 'legal' },
+      { id: 'web-colors', key: 'template-editor', label: 'Colours & Fonts', labelNe: 'रङ र फन्ट', tab: 'colors' },
     ],
   },
   {
-    id: 'content',
-    title: 'Content',
-    titleNe: 'सामग्री',
-    iconName: 'content',
-    items: [
-      { id: 'cnt-articles', key: 'articles', label: 'Articles', labelNe: 'लेखहरू', tab: 'all', badgeKey: 'pendingReviewArticles' },
-      { id: 'cnt-lit', key: 'literature', label: 'Nepali Literature', labelNe: 'नेपाली साहित्य' },
-      { id: 'cnt-travel', key: 'travel', label: 'Travel Diaries', labelNe: 'यात्रा डायरी' },
-      { id: 'cnt-pages', key: 'pages', label: 'Pages', labelNe: 'पृष्ठहरू' },
-      { id: 'cnt-cats', key: 'articles', label: 'Categories & Tags', labelNe: 'श्रेणी र ट्याग', tab: 'categories' },
-      { id: 'cnt-drafts', key: 'articles', label: 'Drafts & Scheduled', labelNe: 'ड्राफ्ट र तालिकाबद्ध', tab: 'drafts' },
-      { id: 'cnt-arch', key: 'articles', label: 'Archived & Trash', labelNe: 'अभिलेख र रद्दी', tab: 'archived' },
-      { id: 'cnt-edu', key: 'documents', label: 'Education & Downloads', labelNe: 'शिक्षा र डाउनलोड' },
-      { id: 'cnt-about', key: 'about-manager', label: 'About Me', labelNe: 'मेरो बारेमा' },
-      { id: 'cnt-profile', key: 'profile', label: 'Personal Profile', labelNe: 'व्यक्तिगत प्रोफाइल' },
-      { id: 'cnt-life', key: 'life-lately', label: 'Personal Space / Life Lately', labelNe: 'हालैको जीवन' },
-      { id: 'cnt-social', key: 'social-wall', label: 'Social Wall', labelNe: 'सामाजिक भित्ता' },
-      { id: 'cnt-social-links', key: 'template-editor', label: 'Social Profiles', labelNe: 'सामाजिक प्रोफाइल', tab: 'social' },
-    ],
+    id: 'articles',
+    title: 'Articles',
+    titleNe: 'लेखहरू',
+    iconName: 'articles',
+    standaloneKey: 'articles',
+    badgeKey: 'pendingReviewArticles',
+    items: [{ id: 'cnt-articles', key: 'articles', label: 'Articles', labelNe: 'लेखहरू', badgeKey: 'pendingReviewArticles' }],
+  },
+  {
+    id: 'literature',
+    title: 'Literature',
+    titleNe: 'साहित्य',
+    iconName: 'literature',
+    standaloneKey: 'literature',
+    items: [{ id: 'cnt-lit', key: 'literature', label: 'Literature', labelNe: 'साहित्य' }],
+  },
+  {
+    id: 'travel',
+    title: 'Travel',
+    titleNe: 'यात्रा',
+    iconName: 'travel',
+    standaloneKey: 'travel',
+    items: [{ id: 'cnt-travel', key: 'travel', label: 'Travel', labelNe: 'यात्रा' }],
+  },
+  {
+    id: 'gallery',
+    title: 'Photos',
+    titleNe: 'तस्बिरहरू',
+    iconName: 'photos',
+    standaloneKey: 'gallery',
+    items: [{ id: 'med-photos', key: 'gallery', label: 'Photos', labelNe: 'तस्बिरहरू' }],
+  },
+  {
+    id: 'videos',
+    title: 'Videos',
+    titleNe: 'भिडियोहरू',
+    iconName: 'videos',
+    standaloneKey: 'videos',
+    items: [{ id: 'med-videos', key: 'videos', label: 'Videos', labelNe: 'भिडियोहरू' }],
   },
   {
     id: 'media',
-    title: 'Media',
-    titleNe: 'मिडिया',
+    title: 'Media Library',
+    titleNe: 'मिडिया लाइब्रेरी',
     iconName: 'media',
-    items: [
-      { id: 'med-lib', key: 'media', label: 'Media Library', labelNe: 'मिडिया लाइब्रेरी' },
-      { id: 'med-import', key: 'media', label: 'Bulk Asset Import', labelNe: 'बल्क इम्पोर्ट', tab: 'import' },
-      { id: 'med-upload', key: 'media', label: 'Upload Media', labelNe: 'मिडिया अपलोड', action: 'upload-media' },
-      { id: 'med-photos', key: 'gallery', label: 'Photography & Albums', labelNe: 'फोटोग्राफी र एल्बम' },
-      { id: 'med-videos', key: 'videos', label: 'Videos & Playlists', labelNe: 'भिडियो र प्लेलिस्ट' },
-    ],
+    standaloneKey: 'media',
+    items: [{ id: 'med-lib', key: 'media', label: 'Media Library', labelNe: 'मिडिया लाइब्रेरी' }],
+  },
+  {
+    id: 'social-wall',
+    title: 'Social Media',
+    titleNe: 'सामाजिक सञ्जाल',
+    iconName: 'social',
+    standaloneKey: 'social-wall',
+    items: [{ id: 'cnt-social', key: 'social-wall', label: 'Social Media', labelNe: 'सामाजिक सञ्जाल' }],
   },
   {
     id: 'messages',
-    title: 'Messages',
-    titleNe: 'सन्देशहरू',
-    iconName: 'messages',
-    items: [
-      { id: 'msg-inbox', key: 'messages', label: 'Inbox & Contact', labelNe: 'इनबक्स र सम्पर्क', badgeKey: 'unreadMessages' },
-      { id: 'msg-guestbook', key: 'guestbook', label: 'Guestbook', labelNe: 'अतिथि पुस्तिका' },
-      { id: 'msg-comments', key: 'comments', label: 'Comments & Moderation', labelNe: 'प्रतिक्रियाहरू', badgeKey: 'pendingComments' },
-      { id: 'msg-news', key: 'newsletter', label: 'Newsletter & Subscribers', labelNe: 'न्यूजलेटर र सदस्यहरू' },
-      { id: 'msg-camp', key: 'newsletter', label: 'Email Campaigns', labelNe: 'इमेल अभियान', tab: 'campaigns' },
-      { id: 'msg-tpl', key: 'messages', label: 'Email Templates & Auto-Reply', labelNe: 'टेम्प्लेट र स्वचालित जवाफ', tab: 'templates' },
-      { id: 'msg-logs', key: 'messages', label: 'Delivery Logs', labelNe: 'डेलिभरी लग', tab: 'outbox' },
-      { id: 'msg-ann', key: 'announcements', label: 'Announcements', labelNe: 'घोषणाहरू' },
-    ],
-  },
-  {
-    id: 'analytics',
-    title: 'Analytics',
-    titleNe: 'विश्लेषण',
-    iconName: 'analytics',
-    items: [
-      { id: 'an-ov', key: 'analytics', label: 'Traffic & Reports', labelNe: 'ट्राफिक र प्रतिवेदन' },
-      { id: 'an-seo', key: 'seo', label: 'SEO & Sitemap', labelNe: 'SEO र साइटम्याप' },
-      { id: 'an-ads', key: 'ads', label: 'Monetisation & Ads', labelNe: 'आम्दानी र विज्ञापन', tab: 'overview' },
-      { id: 'an-spons', key: 'ads', label: 'Sponsors & Earnings', labelNe: 'प्रायोजक र आम्दानी', tab: 'earnings' },
-      { id: 'an-adsense', key: 'ads', label: 'AdSense & Payments', labelNe: 'AdSense र भुक्तानी', tab: 'settings' },
-    ],
+    title: 'Inbox',
+    titleNe: 'इनबक्स',
+    iconName: 'inbox',
+    standaloneKey: 'messages',
+    badgeKey: 'unreadMessages',
+    items: [{ id: 'msg-inbox', key: 'messages', label: 'Inbox', labelNe: 'इनबक्स', badgeKey: 'unreadMessages' }],
   },
   {
     id: 'settings',
     title: 'Settings',
     titleNe: 'सेटिङहरू',
     iconName: 'settings',
-    items: [
-      { id: 'set-gen', key: 'settings', label: 'General Settings', labelNe: 'सामान्य सेटिङ' },
-      { id: 'set-maint', key: 'maintenance', label: 'Maintenance Centre', labelNe: 'मर्मत केन्द्र' },
-      { id: 'set-account', key: 'account', label: 'My Account & Security', labelNe: 'मेरो खाता र सुरक्षा' },
-      { id: 'set-int', key: 'integrations', label: 'Integrations', labelNe: 'इन्टिग्रेसनहरू' },
-      { id: 'set-bak', key: 'backup', label: 'Backup & Restore', labelNe: 'ब्याकअप र पुनर्स्थापना' },
-      { id: 'set-logs', key: 'activity-logs', label: 'Activity Logs', labelNe: 'गतिविधि लग' },
-      { id: 'set-health', key: 'overview', label: 'Website Health', labelNe: 'वेबसाइट स्वास्थ्य', tab: 'website-health' },
-      { id: 'set-help', key: 'help', label: 'Help Centre', labelNe: 'सहायता केन्द्र' },
-    ],
+    standaloneKey: 'settings',
+    items: [{ id: 'set-gen', key: 'settings', label: 'Settings', labelNe: 'सेटिङहरू' }],
   },
 ];
 
@@ -187,16 +196,31 @@ export function resolveCmsRouteAlias(rawSegment: string): { module: AdminModuleK
   const seg = (rawSegment || '').trim().toLowerCase();
   if (!seg || seg === 'dashboard') return { module: 'overview' };
   if (seg === 'designer' || seg === 'visual-designer' || seg === 'page-designer') return { module: 'website-designer' };
-  if (seg === 'v2-welcome' || seg === 'welcome') return { module: 'welcome-page' };
+  if (seg === 'header-nav' || seg === 'navigation' || seg === 'header-menu') {
+    return { module: 'website-designer', defaultTab: 'header-menu' };
+  }
+  if (seg === 'left-sidebar') return { module: 'website-designer', defaultTab: 'left-sidebar' };
+  if (seg === 'right-sidebar') return { module: 'website-designer', defaultTab: 'right-sidebar' };
+  if (seg === 'contact') return { module: 'website-designer', defaultTab: 'contact' };
+  if (seg === 'footer') return { module: 'website-designer', defaultTab: 'footer' };
+  if (seg === 'legal' || seg === 'legal-pages') return { module: 'website-designer', defaultTab: 'legal' };
+  if (seg === 'v2-welcome' || seg === 'welcome' || seg === 'welcome-screen') return { module: 'welcome-page' };
   if (seg === 'version-manager' || seg === 'homepage') return { module: 'home-manager' };
   if (seg === 'about') return { module: 'about-manager' };
   if (seg === 'identity' || seg === 'branding') return { module: 'site-identity' };
-  if (seg === 'downloads' || seg === 'resources' || seg === 'education') return { module: 'documents' };
+  if (seg === 'photos') return { module: 'gallery' };
+  if (seg === 'social' || seg === 'social-media') return { module: 'social-wall' };
+  if (seg === 'inbox') return { module: 'messages', defaultTab: 'messages' };
+  if (seg === 'comments') return { module: 'messages', defaultTab: 'comments' };
+  if (seg === 'guestbook') return { module: 'messages', defaultTab: 'guestbook' };
+  if (seg === 'newsletter') return { module: 'messages', defaultTab: 'newsletter' };
+  if (seg === 'documents' || seg === 'downloads' || seg === 'resources' || seg === 'education' || seg === 'archived') {
+    return { module: 'settings', defaultTab: 'archived' };
+  }
+  if (seg === 'maintenance') return { module: 'settings', defaultTab: 'maintenance' };
+  if (seg === 'backup') return { module: 'settings', defaultTab: 'backup' };
   if (seg === 'layout') return { module: 'template-editor', defaultTab: 'layout' };
   if (seg === 'appearance' || seg === 'colors') return { module: 'template-editor', defaultTab: 'colors' };
-  if (seg === 'header-nav' || seg === 'navigation') return { module: 'template-editor', defaultTab: 'navigation' };
-  if (seg === 'footer') return { module: 'template-editor', defaultTab: 'footer' };
-  if (seg === 'social') return { module: 'template-editor', defaultTab: 'social' };
   if (seg === 'docs' || seg === 'guide' || seg === 'documentation') return { module: 'help' };
   if (seg === 'my-account' || seg === 'users' || seg === 'roles' || seg === 'permissions') return { module: 'account' };
   if (seg === 'security') return { module: 'account', defaultTab: 'security' };
@@ -210,7 +234,35 @@ export function resolveCmsRouteAlias(rawSegment: string): { module: AdminModuleK
 
 export function findGroupForModule(moduleKey: AdminModuleKey): string {
   for (const grp of CMS_NAV_GROUPS) {
-    if (grp.items.some((i) => i.key === moduleKey)) return grp.id;
+    if (grp.standaloneKey === moduleKey || grp.items.some((i) => i.key === moduleKey)) {
+      return grp.id;
+    }
+  }
+  if (moduleKey === 'comments' || moduleKey === 'guestbook' || moduleKey === 'newsletter') {
+    return 'messages';
+  }
+  if (
+    moduleKey === 'documents' ||
+    moduleKey === 'maintenance' ||
+    moduleKey === 'backup' ||
+    moduleKey === 'integrations' ||
+    moduleKey === 'activity-logs' ||
+    moduleKey === 'security' ||
+    moduleKey === 'ads' ||
+    moduleKey === 'analytics' ||
+    moduleKey === 'seo' ||
+    moduleKey === 'help'
+  ) {
+    return 'settings';
+  }
+  if (
+    moduleKey === 'pages' ||
+    moduleKey === 'languages' ||
+    moduleKey === 'login-appearance' ||
+    moduleKey === 'template-editor' ||
+    moduleKey === 'website-designer'
+  ) {
+    return 'website';
   }
   return 'dashboard';
 }
@@ -220,39 +272,36 @@ export interface DesignerPageDefinition {
   number: string;
   name: string;
   path: string;
-  editorKind: 'welcome' | 'home' | 'about' | 'banner';
+  editorKind: 'welcome' | 'home' | 'about' | 'banner' | 'sidebar' | 'navigation' | 'footer' | 'legal' | 'contact';
   bannerAssetKey?:
     | 'homepageHero'
     | 'literatureBanner'
     | 'travelBanner'
     | 'photographyBanner'
     | 'videosBanner'
-    | 'resourcesBanner'
-    | 'downloadsBanner'
-    | 'socialBanner'
-    | 'contactBanner'
-    | 'lifeLatelyBanner';
+    | 'contactBanner';
   description: string;
-  previewLayout: 'welcome' | 'home' | 'about' | 'grid' | 'reader' | 'map' | 'video' | 'split';
+  previewLayout: 'welcome' | 'home' | 'about' | 'grid' | 'reader' | 'video' | 'split';
   hasVisibilityToggle?: boolean;
   openModule?: AdminModuleKey;
+  tab?: string;
 }
 
 export const DESIGNER_PAGES: DesignerPageDefinition[] = [
-  { id: 'welcome', number: '01', name: 'Welcome Page', path: '/welcome', editorKind: 'welcome', description: 'Full-screen opening cover with greeting, portrait, clock, Nepali date and weather.', previewLayout: 'welcome', hasVisibilityToggle: true, openModule: 'welcome-page' },
-  { id: 'homepage', number: '02', name: 'Homepage', path: '/', editorKind: 'home', description: 'Main magazine front page with hero, publications, literature, travel and newsletter.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'home-manager' },
-  { id: 'about', number: '03', name: 'About Me', path: '/about', editorKind: 'about', description: 'Personal story, portrait, skills, passions, journey timeline and CV download.', previewLayout: 'about', hasVisibilityToggle: true, openModule: 'about-manager' },
-  { id: 'articles', number: '04', name: 'Articles', path: '/articles', editorKind: 'banner', bannerAssetKey: 'homepageHero', description: 'Browse essays and blog articles with category filters and featured header.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'articles' },
-  { id: 'article-reader', number: '05', name: 'Article Reader', path: '/articles', editorKind: 'banner', bannerAssetKey: 'homepageHero', description: 'Reading layout for individual articles with cover banner and related stories.', previewLayout: 'reader', hasVisibilityToggle: false, openModule: 'articles' },
-  { id: 'literature', number: '06', name: 'Nepali Literature', path: '/literature', editorKind: 'banner', bannerAssetKey: 'literatureBanner', description: 'Poems, ghazals, stories, essays and reflections in Nepali and English.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'literature' },
-  { id: 'travel', number: '07', name: 'Travel Diaries', path: '/travel', editorKind: 'banner', bannerAssetKey: 'travelBanner', description: 'Interactive destination map, Himalayan itineraries, budgets and field notes.', previewLayout: 'map', hasVisibilityToggle: true, openModule: 'travel' },
-  { id: 'photography', number: '08', name: 'Photography', path: '/gallery', editorKind: 'banner', bannerAssetKey: 'photographyBanner', description: 'Curated photo albums and full-screen gallery viewer.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'gallery' },
-  { id: 'videos', number: '09', name: 'Videos', path: '/videos', editorKind: 'banner', bannerAssetKey: 'videosBanner', description: 'Dark cinema-style video showcase and playlists.', previewLayout: 'video', hasVisibilityToggle: true, openModule: 'videos' },
-  { id: 'resources', number: '10', name: 'Learning Resources', path: '/resources', editorKind: 'banner', bannerAssetKey: 'resourcesBanner', description: 'Grades, subjects, study notes, presentations and worksheets.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'documents' },
-  { id: 'downloads', number: '11', name: 'Download Centre', path: '/downloads', editorKind: 'banner', bannerAssetKey: 'downloadsBanner', description: 'Public downloadable PDFs, guides and educational handouts.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'documents' },
-  { id: 'social', number: '12', name: 'Social Wall', path: '/social', editorKind: 'banner', bannerAssetKey: 'socialBanner', description: 'Curated updates from Instagram, YouTube, TikTok, X, Facebook and LinkedIn.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'social-wall' },
-  { id: 'contact', number: '13', name: 'Contact and Guestbook', path: '/contact', editorKind: 'banner', bannerAssetKey: 'contactBanner', description: 'Direct contact form, FAQs and moderated visitor guestbook notes.', previewLayout: 'split', hasVisibilityToggle: true, openModule: 'messages' },
-  { id: 'life-lately', number: '14', name: 'Life Lately', path: '/life-lately', editorKind: 'banner', bannerAssetKey: 'lifeLatelyBanner', description: 'Reading desk, music, quotes, memories and favourite places.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'life-lately' },
+  { id: 'welcome', number: '01', name: 'Welcome Screen', path: '/welcome', editorKind: 'welcome', description: 'Seamless twilight opening screen with unframed portrait and visitor local clock.', previewLayout: 'welcome', hasVisibilityToggle: true, openModule: 'welcome-page' },
+  { id: 'homepage', number: '02', name: 'Homepage', path: '/', editorKind: 'home', description: 'Three-column digital magazine with Personal Corner, Main Content, and Social Media.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'home-manager' },
+  { id: 'header-menu', number: '03', name: 'Header & Menu', path: '/', editorKind: 'navigation', description: 'Configure the 6 top navigation links, order, and bilingual labels.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'website-designer', tab: 'header-menu' },
+  { id: 'left-sidebar', number: '04', name: 'Left Sidebar', path: '/', editorKind: 'sidebar', description: 'Manage Author Box, Thought of the Day, Editor’s Picks, Photo of the Day, and Reading.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'website-designer', tab: 'left-sidebar' },
+  { id: 'right-sidebar', number: '05', name: 'Right Sidebar', path: '/', editorKind: 'sidebar', description: 'Manage Connect With Me handles and curated Social Media embed feed.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'website-designer', tab: 'right-sidebar' },
+  { id: 'about', number: '06', name: 'About Me', path: '/about', editorKind: 'about', description: 'Personal story, portrait, skills, passions, journey timeline and CV.', previewLayout: 'about', hasVisibilityToggle: true, openModule: 'about-manager' },
+  { id: 'articles', number: '07', name: 'Articles', path: '/articles', editorKind: 'banner', bannerAssetKey: 'homepageHero', description: 'Essays and articles index with featured story and topic filters.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'articles' },
+  { id: 'literature', number: '08', name: 'Literature', path: '/literature', editorKind: 'banner', bannerAssetKey: 'literatureBanner', description: 'Poems, ghazals, stories, essays and reflections in Nepali and English.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'literature' },
+  { id: 'travel', number: '09', name: 'Travel', path: '/travel', editorKind: 'banner', bannerAssetKey: 'travelBanner', description: 'Photographic travel journal with itineraries, highlights, and field notes.', previewLayout: 'split', hasVisibilityToggle: true, openModule: 'travel' },
+  { id: 'photography', number: '10', name: 'Photos', path: '/gallery', editorKind: 'banner', bannerAssetKey: 'photographyBanner', description: 'Curated photo albums and full-screen photography viewer.', previewLayout: 'grid', hasVisibilityToggle: true, openModule: 'gallery' },
+  { id: 'videos', number: '11', name: 'Videos', path: '/videos', editorKind: 'banner', bannerAssetKey: 'videosBanner', description: 'Cinema-style video showcase and playlists.', previewLayout: 'video', hasVisibilityToggle: true, openModule: 'videos' },
+  { id: 'contact', number: '12', name: 'Contact', path: '/contact', editorKind: 'contact', bannerAssetKey: 'contactBanner', description: 'Contact form, official email display, and moderated guestbook.', previewLayout: 'split', hasVisibilityToggle: true, openModule: 'website-designer', tab: 'contact' },
+  { id: 'footer', number: '13', name: 'Footer', path: '/', editorKind: 'footer', description: 'Official identity, footer tagline, info links, and auto-updating copyright.', previewLayout: 'home', hasVisibilityToggle: false, openModule: 'website-designer', tab: 'footer' },
+  { id: 'legal', number: '14', name: 'Legal Pages', path: '/privacy-policy', editorKind: 'legal', description: 'Privacy Policy, Terms of Use, and Disclaimer content.', previewLayout: 'reader', hasVisibilityToggle: false, openModule: 'website-designer', tab: 'legal' },
 ];
 
 export interface HistoryState<T> {
@@ -302,7 +351,7 @@ export function moveArrayItem<T>(items: T[], fromIndex: number, toIndex: number)
 export const MEDIA_COLLECTIONS: Array<{ id: string; label: string }> = [
   { id: 'all', label: 'All Files' },
   { id: 'branding', label: 'Branding' },
-  { id: 'welcome', label: 'Welcome Page' },
+  { id: 'welcome', label: 'Welcome Screen' },
   { id: 'backgrounds', label: 'Backgrounds' },
   { id: 'personal', label: 'Personal Photos' },
   { id: 'articles', label: 'Articles' },
@@ -310,7 +359,6 @@ export const MEDIA_COLLECTIONS: Array<{ id: string; label: string }> = [
   { id: 'travel', label: 'Travel' },
   { id: 'photography', label: 'Photography' },
   { id: 'videos', label: 'Videos' },
-  { id: 'education', label: 'Educational Resources' },
   { id: 'documents', label: 'Documents' },
   { id: 'email', label: 'Email Assets' },
 ];

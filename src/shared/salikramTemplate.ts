@@ -96,8 +96,104 @@ export const DEFAULT_SALIKRAM_V2_CONFIG: V2SiteConfig = {
     { id: 'hs-lit-about', key: 'literature_about', label: 'Literature & About Me', visible: true, order: 3 },
     { id: 'hs-travel', key: 'travel_banner', label: 'Travel Diaries', visible: true, order: 4 },
     { id: 'hs-lens', key: 'through_my_lens', label: 'Through My Lens', visible: true, order: 5 },
-    { id: 'hs-res-news', key: 'resources_newsletter', label: 'Learning Resources & Newsletter', visible: true, order: 6 },
+    { id: 'hs-res-news', key: 'resources_newsletter', label: 'Newsletter', visible: true, order: 6 },
   ],
+  homeMainSections: [
+    { id: 'hms-featured', key: 'featured_story', label: 'Featured Story', labelNe: 'विशेष सामग्री', visible: true, order: 1 },
+    { id: 'hms-articles', key: 'latest_articles', label: 'Latest Articles', labelNe: 'ताजा लेखहरू', visible: true, order: 2 },
+    { id: 'hms-literature', key: 'literature', label: 'Literature', labelNe: 'साहित्य', visible: true, order: 3 },
+    { id: 'hms-travel', key: 'travel_diaries', label: 'Travel Diaries', labelNe: 'यात्रा डायरी', visible: true, order: 4 },
+    { id: 'hms-lens', key: 'through_my_lens', label: 'Through My Lens', labelNe: 'मेरो लेन्सबाट', visible: true, order: 5 },
+    { id: 'hms-videos', key: 'latest_videos', label: 'Latest Videos', labelNe: 'पछिल्ला भिडियोहरू', visible: true, order: 6 },
+    { id: 'hms-newsletter', key: 'newsletter', label: 'Newsletter', labelNe: 'पत्रिका सदस्यता', visible: true, order: 7 },
+  ],
+  leftSidebar: {
+    enabled: true,
+    sections: [
+      { id: 'ls-about', key: 'about_author', label: 'About the Author', labelNe: 'लेखकको परिचय', visible: true, order: 1 },
+      { id: 'ls-thought', key: 'thought_of_the_day', label: 'Thought of the Day', labelNe: 'आजको विचार', visible: true, order: 2 },
+      { id: 'ls-picks', key: 'editors_picks', label: "Editor's Picks", labelNe: 'सम्पादकको रोजाइ', visible: true, order: 3 },
+      { id: 'ls-photo', key: 'photo_of_the_day', label: 'Photo of the Day', labelNe: 'आजको तस्बिर', visible: true, order: 4 },
+      { id: 'ls-reading', key: 'currently_reading', label: 'Currently Reading', labelNe: 'हाल पढिरहेको', visible: true, order: 5 },
+    ],
+    aboutSummary: "I'm an educator, writer and photographer from Nepal sharing essays, Nepali literature, travel stories and quiet everyday frames.",
+    aboutSummaryNe: 'म नेपालबाट एक शिक्षक, लेखक र फोटोग्राफर हुँ। यहाँ म निबन्ध, नेपाली साहित्य, यात्रा अनुभव र तस्बिरहरू साझा गर्दछु।',
+    showSignature: false,
+    thoughtsMode: 'daily',
+    activeThoughtId: 'th-1',
+    thoughts: [
+      {
+        id: 'th-1',
+        text: 'Words give shape to passing days; photographs keep the light alive long after we walk down the ridge.',
+        textNe: 'शब्दले बित्दै गरेका दिनलाई आकार दिन्छन्, र तस्बिरले उकालो झरिसकेपछि पनि उज्यालो जोगाइराख्छन्।',
+        author: 'Salikram Timalsina',
+        active: true,
+      },
+      {
+        id: 'th-2',
+        text: 'Curiosity begins the moment we slow down enough to notice the ordinary.',
+        textNe: 'साधारण कुराहरूमा ध्यान दिन थालेकै क्षणबाट जिज्ञासाको सुरुवात हुन्छ।',
+        author: 'Salikram Timalsina',
+        active: true,
+      },
+      {
+        id: 'th-3',
+        text: 'Every classroom, trail and poem asks the same quiet question: what did we truly pay attention to today?',
+        textNe: 'हरेक कक्षा, गोरेटो र कविताले एउटै प्रश्न सोध्छ — आज हामीले साँच्चिकै केमा ध्यान दियौँ?',
+        author: 'Salikram Timalsina',
+        active: true,
+      },
+    ],
+    editorsPicksIds: [],
+    photoOfTheDay: {
+      imageUrl: SALIKRAM_ASSET_URLS.travel.kalinchokCliffWalk,
+      caption: 'Morning light along the high trail — Kalinchok.',
+      captionNe: 'कालिन्चोकको उच्च गोरेटोमा बिहानीको उज्यालो।',
+      href: '/gallery',
+    },
+    currentlyReading: {
+      title: '',
+      author: '',
+      coverUrl: '',
+      note: '',
+      visible: false,
+    },
+  },
+  rightSidebar: {
+    enabled: true,
+    connectTitle: 'Connect With Me',
+    connectTitleNe: 'मसँग जोडिनुहोस्',
+    latestTitle: 'Latest From My Socials',
+    latestTitleNe: 'सामाजिक सञ्जालबाट',
+    maxPosts: 4,
+    featuredPostIds: [],
+  },
+  headerNav: [
+    { id: 'nav-home', label: 'Home', labelNe: 'गृहपृष्ठ', href: '/', visible: true, order: 1 },
+    { id: 'nav-articles', label: 'Articles', labelNe: 'लेखहरू', href: '/articles', visible: true, order: 2 },
+    { id: 'nav-literature', label: 'Literature', labelNe: 'साहित्य', href: '/literature', visible: true, order: 3 },
+    { id: 'nav-travel', label: 'Travel', labelNe: 'यात्रा', href: '/travel', visible: true, order: 4 },
+    { id: 'nav-photos', label: 'Photos', labelNe: 'तस्बिरहरू', href: '/gallery', visible: true, order: 5 },
+    { id: 'nav-videos', label: 'Videos', labelNe: 'भिडियोहरू', href: '/videos', visible: true, order: 6 },
+  ],
+  footerConfig: {
+    tagline: SALIKRAM_TEMPLATE_IDENTITY.tagline,
+    taglineNe: SALIKRAM_TEMPLATE_IDENTITY.taglineNe,
+    showEmail: true,
+    showSocials: true,
+    copyrightTemplate: '© {year} Salikram Timalsina. All Rights Reserved.',
+  },
+  legalContent: {
+    privacyHtml: '',
+    termsHtml: '',
+    disclaimerHtml: '',
+  },
+  contactPageConfig: {
+    intro: 'Have a thought about an article, collaboration idea, or question? Send a message directly below.',
+    introNe: 'कुनै लेख, सहकार्य वा प्रश्नका लागि तलको फारममार्फत सिधै सन्देश पठाउनुहोस्।',
+    showGuestbook: true,
+    emailLabel: 'Official Email',
+  },
   about: {
     bannerImage: SALIKRAM_ASSET_URLS.banners.about,
     profileImage: SALIKRAM_ASSET_URLS.about.main,
@@ -187,13 +283,26 @@ export const DEFAULT_SALIKRAM_V2_CONFIG: V2SiteConfig = {
   introduction: SALIKRAM_TEMPLATE_IDENTITY.introduction,
   websiteDescription: SALIKRAM_TEMPLATE_IDENTITY.websiteDescription,
   publicLocation: SALIKRAM_TEMPLATE_IDENTITY.location,
-  copyrightText: '© {year} Salikram Timalsina. All rights reserved.',
+  copyrightText: '© {year} Salikram Timalsina. All Rights Reserved.',
   accentColor: SALIKRAM_TEMPLATE_IDENTITY.accentColor,
   navyColor: SALIKRAM_TEMPLATE_IDENTITY.primaryColor,
   headingFont: SALIKRAM_TEMPLATE_IDENTITY.headingFont,
   bodyFont: SALIKRAM_TEMPLATE_IDENTITY.bodyFont,
   imageFraming: {},
-  pageVisibility: {},
+  pageVisibility: {
+    welcome: true,
+    about: true,
+    articles: true,
+    literature: true,
+    travel: true,
+    photography: true,
+    videos: true,
+    contact: true,
+    resources: false,
+    downloads: false,
+    social: false,
+    'life-lately': false,
+  },
   pageUpdatedAt: {},
   emptyStates: {
     articles: 'No articles published yet.',
@@ -350,6 +459,51 @@ export function migrateLegacyConfigToTemplateV1(raw?: Partial<V2SiteConfig> | nu
       Array.isArray(raw.worldClocks) && raw.worldClocks.length > 0 ? raw.worldClocks : d.worldClocks,
     homeSections:
       Array.isArray(raw.homeSections) && raw.homeSections.length > 0 ? raw.homeSections : d.homeSections,
+    homeMainSections:
+      Array.isArray(raw.homeMainSections) && raw.homeMainSections.length > 0
+        ? raw.homeMainSections
+        : d.homeMainSections,
+    leftSidebar: {
+      ...d.leftSidebar!,
+      ...(raw.leftSidebar || {}),
+      sections:
+        Array.isArray(raw.leftSidebar?.sections) && raw.leftSidebar!.sections.length > 0
+          ? raw.leftSidebar!.sections
+          : d.leftSidebar!.sections,
+      thoughts:
+        Array.isArray(raw.leftSidebar?.thoughts) && raw.leftSidebar!.thoughts.length > 0
+          ? raw.leftSidebar!.thoughts
+          : d.leftSidebar!.thoughts,
+      editorsPicksIds: Array.isArray(raw.leftSidebar?.editorsPicksIds)
+        ? raw.leftSidebar!.editorsPicksIds
+        : d.leftSidebar!.editorsPicksIds,
+      photoOfTheDay: {
+        ...d.leftSidebar!.photoOfTheDay,
+        ...(raw.leftSidebar?.photoOfTheDay || {}),
+      },
+      currentlyReading: {
+        ...d.leftSidebar!.currentlyReading!,
+        ...(raw.leftSidebar?.currentlyReading || {}),
+      },
+    },
+    rightSidebar: {
+      ...d.rightSidebar!,
+      ...(raw.rightSidebar || {}),
+    },
+    headerNav:
+      Array.isArray(raw.headerNav) && raw.headerNav.length > 0 ? raw.headerNav : d.headerNav,
+    footerConfig: {
+      ...d.footerConfig,
+      ...(raw.footerConfig || {}),
+    },
+    legalContent: {
+      ...d.legalContent,
+      ...(raw.legalContent || {}),
+    },
+    contactPageConfig: {
+      ...d.contactPageConfig,
+      ...(raw.contactPageConfig || {}),
+    },
     about: {
       ...d.about,
       ...rawAbout,
@@ -367,7 +521,10 @@ export function migrateLegacyConfigToTemplateV1(raw?: Partial<V2SiteConfig> | nu
     },
     assets: nextAssets,
     imageFraming: framing,
-    pageVisibility: { ...(raw.pageVisibility || {}) },
+    pageVisibility: {
+      ...d.pageVisibility,
+      ...(raw.pageVisibility || {}),
+    },
     pageUpdatedAt: { ...(raw.pageUpdatedAt || {}) },
     emptyStates: {
       ...d.emptyStates,

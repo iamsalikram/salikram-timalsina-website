@@ -139,15 +139,6 @@ export function PasswordStrengthMeter({ password, locale = 'en' }: { password: s
   );
 }
 
-function useLocalClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
-}
-
 export function AdminAuthShell({
   appearance,
   locale,
@@ -159,34 +150,9 @@ export function AdminAuthShell({
   onToggleLocale: (next: 'en' | 'ne') => void;
   children: React.ReactNode;
 }) {
-  const now = useLocalClock();
   const displayName = locale === 'ne' ? appearance.displayNameNe : appearance.displayName;
   const quote = locale === 'ne' ? appearance.quoteNe : appearance.quote;
   const accent = appearance.accentColor || '#FF7000';
-
-  const formattedTime = useMemo(() => {
-    try {
-      return now.toLocaleTimeString(locale === 'ne' ? 'ne-NP' : 'en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return now.toTimeString().slice(0, 5);
-    }
-  }, [now, locale]);
-
-  const formattedDate = useMemo(() => {
-    try {
-      return now.toLocaleDateString(locale === 'ne' ? 'ne-NP' : 'en-US', {
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-      });
-    } catch {
-      return now.toDateString();
-    }
-  }, [now, locale]);
 
   const overlayRgba = `rgba(8, 27, 50, ${Math.min(0.92, Math.max(0.15, appearance.overlayOpacity))})`;
 
@@ -276,17 +242,7 @@ export function AdminAuthShell({
           )}
         </div>
 
-        <div className="relative z-10 flex items-end justify-between gap-4 border-t border-white/15 pt-5">
-          {appearance.showClockDate ? (
-            <div>
-              <div className="text-[26px] font-light tabular-nums tracking-tight leading-none text-white">
-                {formattedTime}
-              </div>
-              <div className="text-[13px] text-white/75 mt-1">{formattedDate}</div>
-            </div>
-          ) : (
-            <div />
-          )}
+        <div className="relative z-10 flex items-center justify-end border-t border-white/15 pt-5">
           <div className="text-[12px] text-white/60 text-right">
             salikramtimalsina.com.np
           </div>
@@ -361,12 +317,6 @@ export function AdminAuthShell({
             </button>
           )}
         </div>
-        {appearance.showClockDate && (
-          <div className="relative z-10 mt-4 pt-3 border-t border-white/15 flex items-baseline justify-between gap-3 text-white/85">
-            <span className="text-[18px] font-light tabular-nums">{formattedTime}</span>
-            <span className="text-[12px] truncate">{formattedDate}</span>
-          </div>
-        )}
       </div>
 
       {/* Right Authentication Form Panel */}

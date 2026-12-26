@@ -45,6 +45,7 @@ import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../shared/v2Defaul
 import type { V2HomeSectionConfig, V2ImageFraming, V2SiteConfig } from '../../shared/v2Types';
 import { createV2AdminClient } from '../v2Api';
 import { VisualImageField } from './VisualImageField';
+import { isWebsiteSectionTab, WebsiteSectionSplitEditor } from './WebsiteSectionSplitEditor';
 import {
   CMS_BTN_PRIMARY,
   CMS_BTN_SECONDARY,
@@ -55,7 +56,7 @@ import {
   CmsPageHeader,
 } from '../components/admin/CmsUi';
 
-type InspectorTab = 'content' | 'media' | 'appearance' | 'visibility' | 'advanced';
+type InspectorTab = 'content' | 'media' | 'appearance' | 'visibility';
 type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
 type MobileEditorPane = 'sections' | 'preview' | 'settings';
 
@@ -198,7 +199,7 @@ function PageMiniaturePreview({ page, config }: { page: DesignerPageDefinition; 
             <div className="h-1.5 w-full rounded bg-[#E4E7EC]" />
             <div className="h-1.5 w-2/3 rounded bg-[#E4E7EC]" />
           </div>
-        ) : page.previewLayout === 'map' ? (
+        ) : (page.previewLayout as string) === 'split' ? (
           <div className="grid grid-cols-12 gap-2 h-full">
             <div className="col-span-7 rounded-md bg-[#DBEAFE] border border-[#BFDBFE] flex items-center justify-center">
               <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accent }} />
@@ -229,12 +230,16 @@ function PageMiniaturePreview({ page, config }: { page: DesignerPageDefinition; 
 export function WebsiteDesignerPage({
   previewDemo,
   token,
+  activeTab,
+  onTabChange,
   onNavigateModule,
   onOpenPreview,
   onDataChanged,
 }: {
   previewDemo: boolean;
   token?: string | null;
+  activeTab?: string;
+  onTabChange?: (tab: string) => void;
   onNavigateModule: (mod: AdminModuleKey, opts?: { tab?: string }) => void;
   onOpenPreview: () => void;
   onDataChanged: () => Promise<void> | void;
@@ -461,6 +466,32 @@ export function WebsiteDesignerPage({
         <div className="w-7 h-7 border-2 border-[#FF7000] border-t-transparent rounded-full animate-spin" />
         <span>Loading Website Designer...</span>
       </div>
+    );
+  }
+
+  // Dedicated 50/50 split editor for Website subpages (Header & Menu, Sidebars, Contact, Footer, Legal)
+  if (!selectedPage && isWebsiteSectionTab(activeTab)) {
+    return (
+      <WebsiteSectionSplitEditor
+        sectionTab={activeTab}
+        draft={draft}
+        isDirty={isDirty}
+        canUndo={Boolean(history && history.past.length > 0)}
+        canRedo={Boolean(history && history.future.length > 0)}
+        saving={saving}
+        publishing={publishing}
+        banner={banner}
+        api={api}
+        flash={flash}
+        onUndo={() => setHistory((h) => (h ? undoHistory(h) : h))}
+        onRedo={() => setHistory((h) => (h ? redoHistory(h) : h))}
+        onBackToOverview={() => onTabChange?.('overview')}
+        onUpdateDraft={updateDraft}
+        onSaveDraft={handleSaveDraft}
+        onPublish={handlePublish}
+        onOpenPreview={onOpenPreview}
+        onNavigateModule={onNavigateModule}
+      />
     );
   }
 
@@ -927,7 +958,7 @@ export function WebsiteDesignerPage({
           </h2>
         </div>
 
-        {/* 5 Standard Inspector Tabs */}
+        {/* 4 Clean Inspector Tabs */}
         <div className="flex overflow-x-auto border-b border-[#E5E9EE] dark:border-[#1E3552] bg-[#F6F8FA] dark:bg-[#081B32] px-1.5 pt-1.5 gap-0.5">
           {(
             [
@@ -935,7 +966,6 @@ export function WebsiteDesignerPage({
               ['media', 'Media'],
               ['appearance', 'Appearance'],
               ['visibility', 'Visibility'],
-              ['advanced', 'Advanced'],
             ] as Array<[InspectorTab, string]>
           ).map(([id, label]) => (
             <button
@@ -1324,34 +1354,6 @@ export function WebsiteDesignerPage({
             </div>
           )}
 
-          {inspectorTab === 'advanced' && (
-            <div className="space-y-3">
-              <div className="rounded-lg bg-[#F6F8FA] dark:bg-[#081B32] border border-[#D1D9E0]/80 dark:border-[#1E3552] p-3 text-[13px] space-y-1 text-[#59636E] dark:text-slate-300">
-                <p><strong className="font-medium text-[#1F2328] dark:text-white">Route:</strong> {selectedPage.path}</p>
-                <p><strong className="font-medium text-[#1F2328] dark:text-white">Last Updated:</strong> {formatShortDate(draft.pageUpdatedAt?.[selectedPage.id])}</p>
-                <p><strong className="font-medium text-[#1F2328] dark:text-white">Status:</strong> {isDirty ? 'Unsaved changes' : 'Saved in draft'}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (liveSnapshot) {
-                    setHistory({ past: [], present: liveSnapshot, future: [] });
-                    flash('ok', 'Reverted editor to currently published settings.');
-                  }
-                }}
-                className={`${CMS_BTN_SECONDARY} w-full`}
-              >
-                Discard Unsaved Draft Edits
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateModule('site-identity')}
-                className={`${CMS_BTN_SECONDARY} w-full`}
-              >
-                Open Site Identity &amp; Logos
-              </button>
-            </div>
-          )}
         </div>
       </div>
     );
@@ -1662,6 +1664,10 @@ export function WebsiteDesignerPage({
                   <button
                     type="button"
                     onClick={() => {
+                      if (page.tab && isWebsiteSectionTab(page.tab)) {
+                        onTabChange?.(page.tab);
+                        return;
+                      }
                       setSelectedPageId(page.id);
                       setSelectedSectionId(page.editorKind === 'home' ? draft.homeSections[0]?.id || 'hero' : 'background');
                       setInspectorTab('content');
@@ -1698,18 +1704,21 @@ export function WebsiteDesignerPage({
       </section>
 
       {/* Global Website Settings Section */}
-      <CmsCard title="Global Website Settings" subtitle="Adjust site-wide appearance, identity, menus, footer, and languages in one place.">
+      <CmsCard title="Website Sections & Global Styling" subtitle="Jump straight to any section editor or visual styling panel.">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: 'Site Identity & Logos', desc: 'Logo, favicon, personal photos & signature', icon: ImageIcon, target: 'site-identity' as AdminModuleKey },
-            { label: 'Header & Navigation', desc: 'Top menu items and mobile drawer', icon: LayoutTemplate, target: 'template-editor' as AdminModuleKey, tab: 'navigation' },
-            { label: 'Colours & Typography', desc: 'Brand palette and font choices', icon: Palette, target: 'template-editor' as AdminModuleKey, tab: 'colors' },
-            { label: 'Footer', desc: 'Copyright, quick links & social icons', icon: Layers, target: 'template-editor' as AdminModuleKey, tab: 'footer' },
+            { label: 'Site Identity', desc: 'Logo, favicon, personal photos & signature', icon: ImageIcon, target: 'site-identity' as AdminModuleKey },
+            { label: 'Welcome Screen', desc: 'Opening cover, clock & entrance motion', icon: Globe, target: 'welcome-page' as AdminModuleKey },
+            { label: 'Homepage', desc: 'Manage 3-column front page sections', icon: Type, target: 'home-manager' as AdminModuleKey },
+            { label: 'Header & Menu', desc: 'Edit the 6 top navigation items', icon: LayoutTemplate, target: 'website-designer' as AdminModuleKey, tab: 'header-menu' },
+            { label: 'Left Sidebar', desc: 'Author box, Thought of the Day, Editor’s Picks', icon: Layers, target: 'website-designer' as AdminModuleKey, tab: 'left-sidebar' },
+            { label: 'Right Sidebar', desc: 'Connect box & social embed feed', icon: Layers, target: 'website-designer' as AdminModuleKey, tab: 'right-sidebar' },
+            { label: 'Footer', desc: 'Footer tagline, links & copyright year', icon: Layers, target: 'website-designer' as AdminModuleKey, tab: 'footer' },
+            { label: 'Legal Pages', desc: 'Privacy Policy, Terms of Use & Disclaimer', icon: Layers, target: 'website-designer' as AdminModuleKey, tab: 'legal' },
+            { label: 'Colours & Fonts', desc: 'Brand palette and typography choices', icon: Palette, target: 'template-editor' as AdminModuleKey, tab: 'colors' },
             { label: 'Languages', desc: 'English & Nepali interface labels', icon: Languages, target: 'languages' as AdminModuleKey },
-            { label: 'Welcome Page', desc: 'Opening cover, clock & entrance motion', icon: Globe, target: 'welcome-page' as AdminModuleKey },
-            { label: 'Homepage Sections', desc: 'Order & toggle front page blocks', icon: Type, target: 'home-manager' as AdminModuleKey },
-            { label: 'Admin Login Appearance', desc: 'Customise sign-in screen title, hero & theme', icon: Lock, target: 'login-appearance' as AdminModuleKey },
-            { label: 'General Settings', desc: 'Site timezone, SEO & preferences', icon: Settings, target: 'settings' as AdminModuleKey },
+            { label: 'Admin Login Design', desc: 'Customise sign-in screen appearance', icon: Lock, target: 'login-appearance' as AdminModuleKey },
+            { label: 'Settings', desc: 'Email, security, backups & archive', icon: Settings, target: 'settings' as AdminModuleKey },
           ].map((item) => (
             <button
               key={item.label}

@@ -324,3 +324,13 @@ export const ALL_PERMANENT_TEMPLATE_ASSET_URLS: readonly string[] = Array.from(
     ...Object.values(SALIKRAM_ASSET_URLS.posters),
   ])
 );
+
+/**
+ * Protects permanent built-in template media files from deletion in the CMS & API.
+ */
+export function isProtectedBuiltInMedia(url?: string | null): boolean {
+  const clean = String(url || '').trim().toLowerCase();
+  if (!clean) return false;
+  return clean.startsWith('/assets/salikram/') || ALL_PERMANENT_TEMPLATE_ASSET_URLS.some((u) => u.toLowerCase() === clean);
+}
+

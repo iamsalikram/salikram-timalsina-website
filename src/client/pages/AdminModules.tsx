@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
-import { SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
+import { isProtectedBuiltInMedia, SALIKRAM_ASSET_URLS } from '../../shared/salikramTemplateAssets';
 const LazyTiptapPageEditor = React.lazy(() =>
   import('../components/editor/TiptapArticleEditor').then((m) => ({ default: m.TiptapArticleEditor }))
 );
@@ -93,6 +93,8 @@ import type { createAdminClient } from '../api';
 import type { AdminModuleKey } from '../components/AdminShell';
 import { FileTypeBadge } from '../components/BrandMark';
 import { MaintenanceManagerCard } from '../components/MaintenanceManagerCard';
+import { ModuleTabs } from '../components/admin/CmsUi';
+import type { V2SiteConfig } from '../../shared/v2Types';
 import { ActivityLogsModule, ProfileModule, SecurityModule } from './SecurityActivityProfileModules';
 
 const LazyMessagesEmailPage = React.lazy(() =>
@@ -106,6 +108,12 @@ const LazyNewsletterCenterPage = React.lazy(() =>
 );
 const LazyEmailIntegrationsSection = React.lazy(() =>
   import('./EmailIntegrationsSection').then((m) => ({ default: m.EmailIntegrationsSection }))
+);
+const LazyMaintenanceCenterPage = React.lazy(() =>
+  import('./MaintenanceCenterPage').then((m) => ({ default: m.MaintenanceCenterPage }))
+);
+const LazyV2AdminModuleView = React.lazy(() =>
+  import('../v2/admin/V2AdminModules').then((m) => ({ default: m.V2AdminModuleView }))
 );
 
 export type AdminApiClient = ReturnType<typeof createAdminClient>;
@@ -2930,14 +2938,16 @@ function MediaModule({
         </div>
       )}
 
-      <SalikramAssetImporter
-        v2Client={v2Client}
-        defaultExpanded={activeTab === 'import'}
-        onCompleted={async () => {
-          await load();
-          await onChanged?.();
-        }}
-      />
+      {activeTab === 'import' && (
+        <SalikramAssetImporter
+          v2Client={v2Client}
+          defaultExpanded
+          onCompleted={async () => {
+            await load();
+            await onChanged?.();
+          }}
+        />
+      )}
 
       {/* Drag-and-Drop Upload Zone */}
       <div
@@ -3093,9 +3103,15 @@ function MediaModule({
                         Replace
                         <input type="file" accept="image/*,.svg,.ico,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e, m.id)} />
                       </label>
-                      <button type="button" onClick={() => handleRequestDelete(m)} className="text-[14px] font-semibold text-[#DC2626] hover:underline">
-                        Delete
-                      </button>
+                      {isProtectedBuiltInMedia(m.url) ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          <Lock className="w-3 h-3" /> Built-in
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => handleRequestDelete(m)} className="text-[14px] font-semibold text-[#DC2626] hover:underline">
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -3133,14 +3149,23 @@ function MediaModule({
                       Replace
                       <input type="file" accept="image/*,.svg,.ico,.pdf,.docx,.pptx" className="hidden" onChange={(e) => handleUpload(e, m.id)} />
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => handleRequestDelete(m)}
-                      aria-label={`Delete ${m.fileName}`}
-                      className="text-[#DC2626] p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {isProtectedBuiltInMedia(m.url) ? (
+                      <span
+                        title="Official built-in template asset cannot be deleted"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                      >
+                        <Lock className="w-3 h-3" /> Protected
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestDelete(m)}
+                        aria-label={`Delete ${m.fileName}`}
+                        className="text-[#DC2626] p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -5172,11 +5197,102 @@ function BackupModule({ client, onChanged }: { client: AdminApiClient; onChanged
   );
 }
 
+/* ================= ARCHIVED CONTENT SETTINGS PANEL ================= */
+function ArchivedContentSettingsTab({
+  client,
+  v2Client,
+  onChanged,
+}: {
+  client: AdminApiClient;
+  v2Client?: ReturnType<typeof createV2AdminClient>;
+  onChanged?: () => Promise<void> | void;
+}) {
+  const [config, setConfig] = useState<V2SiteConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!v2Client) return;
+    v2Client.getSiteConfig().then((res) => setConfig(res.draftConfig || res.liveConfig)).catch(() => {});
+  }, [v2Client]);
+
+  const toggleSection = async (key: 'resources' | 'downloads' | 'social' | 'life-lately', nextVisible: boolean) => {
+    if (!v2Client || !config) return;
+    setSaving(true);
+    try {
+      const updated: V2SiteConfig = {
+        ...config,
+        pageVisibility: {
+          ...config.pageVisibility,
+          [key]: nextVisible,
+        },
+      };
+      const published = await v2Client.publishSiteConfig(updated, `Toggle archived section ${key}`);
+      setConfig(published.draftConfig || published.liveConfig);
+      await onChanged?.();
+      setMsg({ type: 'ok', text: `Updated "${key}" visibility to ${nextVisible ? 'visible' : 'archived (hidden)'}.` });
+    } catch (e) {
+      setMsg({ type: 'err', text: (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <StatusBanner msg={msg} onClose={() => setMsg(null)} />
+      <Card
+        title="Archived Public Sections"
+        subtitle="These legacy sections remain archived from your main navigation, homepage, and search to keep your magazine clean. Enable any section only if needed."
+      >
+        {!config ? (
+          <p className="text-xs text-slate-500">Loading section visibility controls...</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {(
+              [
+                ['resources', 'Educational Resources'],
+                ['downloads', 'Download Centre & Documents'],
+                ['social', 'Full Social Wall Page (/social)'],
+                ['life-lately', 'Life Lately Journal (/life-lately)'],
+              ] as const
+            ).map(([key, label]) => {
+              const visible = config.pageVisibility?.[key] === true;
+              return (
+                <label
+                  key={key}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] cursor-pointer"
+                >
+                  <div>
+                    <div className="font-semibold text-[#0F172A] dark:text-white">{label}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {visible ? 'Currently visible in public routes' : 'Archived (hidden from nav, homepage & search)'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={saving}
+                    checked={visible}
+                    onChange={(e) => toggleSection(key, e.target.checked)}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      <DocumentsModule client={client} onChanged={onChanged} />
+    </div>
+  );
+}
+
 /* ================= MAIN MODULE ROUTER ================= */
 export function AdminModuleContent({
   moduleKey,
   activeTab,
   onTabChange,
+  onNavigateModule,
   client,
   overview,
   startCreatingArticle,
@@ -5185,11 +5301,13 @@ export function AdminModuleContent({
   fromHomeManager,
   onDataChanged,
   v2Client,
+  token,
   previewDemo,
 }: {
   moduleKey: AdminModuleKey;
   activeTab?: string;
   onTabChange?: (tab: string) => void;
+  onNavigateModule?: (mod: AdminModuleKey, opts?: { tab?: string }) => void;
   client: AdminApiClient;
   overview: AdminOverviewData;
   startCreatingArticle: boolean;
@@ -5198,6 +5316,7 @@ export function AdminModuleContent({
   fromHomeManager?: boolean;
   onDataChanged?: () => Promise<void> | void;
   v2Client?: ReturnType<typeof createV2AdminClient>;
+  token?: string | null;
   previewDemo?: boolean;
 }) {
   const modStr = moduleKey as string;
@@ -5239,15 +5358,49 @@ export function AdminModuleContent({
     if (modStr === 'ads') return <AdsModule client={client} onChanged={onDataChanged} />;
     if (modStr === 'seo') return <SeoModule client={client} />;
     if (modStr === 'messages') {
+      const inboxTab = ['comments', 'guestbook', 'newsletter'].includes(activeTab || '') ? activeTab! : 'messages';
       return (
-        <Suspense fallback={phase3Fallback}>
-          <LazyMessagesEmailPage
-            client={client}
-            activeTab={activeTab}
-            onTabChange={onTabChange}
-            onChanged={onDataChanged}
+        <div className="space-y-4">
+          <ModuleTabs
+            tabs={[
+              { id: 'messages', label: 'Messages' },
+              { id: 'comments', label: 'Comments' },
+              { id: 'guestbook', label: 'Guestbook' },
+              { id: 'newsletter', label: 'Subscribers' },
+            ]}
+            activeTab={inboxTab}
+            onChange={(next) => onTabChange?.(next)}
           />
-        </Suspense>
+          {inboxTab === 'comments' ? (
+            <CommentsModule client={client} />
+          ) : inboxTab === 'guestbook' ? (
+            <Suspense fallback={phase3Fallback}>
+              <LazyV2AdminModuleView
+                moduleKey="guestbook"
+                embedded
+                previewDemo={Boolean(previewDemo)}
+                token={token}
+                onPreviewV2={() => {}}
+                onDataChanged={() => {
+                  onDataChanged?.();
+                }}
+              />
+            </Suspense>
+          ) : inboxTab === 'newsletter' ? (
+            <Suspense fallback={phase3Fallback}>
+              <LazyNewsletterCenterPage client={client} />
+            </Suspense>
+          ) : (
+            <Suspense fallback={phase3Fallback}>
+              <LazyMessagesEmailPage
+                client={client}
+                activeTab={activeTab}
+                onTabChange={onTabChange}
+                onChanged={onDataChanged}
+              />
+            </Suspense>
+          )}
+        </div>
       );
     }
     if (modStr === 'newsletter') {
@@ -5748,189 +5901,244 @@ export function AdminModuleContent({
           );
         }
 
-        // General Settings fallback
+        // Unified Settings Workspace with Clean Owner Tabs
+        const settingsTab = ['email', 'privacy', 'maintenance', 'backup', 'archived'].includes(activeTab || '')
+          ? activeTab!
+          : 'general';
+
         return (
           <div className="space-y-4">
-            <Card
-              title="General Website Settings"
-              subtitle="Site identity, domain, Asia/Kathmandu timezone, and scheduled publishing"
-              actions={
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const r = await client.runScheduledPublish();
-                        await onDataChanged?.();
-                        setMsg({
-                          type: 'ok',
-                          text: `Scheduled check complete: ${r.articlesPublished} due article(s) published${r.homePublished ? ' and scheduled Home layout promoted live' : ''}.`,
-                        });
-                      } catch (e) {
-                        setMsg({ type: 'err', text: (e as Error).message });
-                      }
-                    }}
-                    className={BTN_SECONDARY}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Run Scheduled Publisher
-                  </button>
-                  <button type="button" onClick={() => save()} className={BTN_PRIMARY}>
-                    <Save className="w-3.5 h-3.5" /> Save Settings
-                  </button>
-                </div>
-              }
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">Website Name</label>
-                  <input value={settings.siteName} onChange={(e) => setSettings({ ...settings, siteName: e.target.value })} className={INPUT_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">Primary Domain</label>
-                  <input value={settings.domain} onChange={(e) => setSettings({ ...settings, domain: e.target.value })} className={INPUT_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">Location</label>
-                  <input value={settings.location} onChange={(e) => setSettings({ ...settings, location: e.target.value })} className={INPUT_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold mb-1">Timezone</label>
-                  <input value={settings.timezone} onChange={(e) => setSettings({ ...settings, timezone: e.target.value })} className={INPUT_CLS} />
-                </div>
-                <label className="flex items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={settings.demoAdPlaceholders}
-                    onChange={(e) => setSettings({ ...settings, demoAdPlaceholders: e.target.checked })}
-                  />
-                  Show Neutral Reference Ad Placeholders (Demo Mode)
-                </label>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-500">Public Status:</span>
-                  <strong className={settings.maintenanceMode ? 'text-amber-600' : 'text-emerald-600'}>
-                    {settings.maintenanceMode ? 'Website Under Maintenance' : 'Website Online'}
-                  </strong>
-                </div>
-              </div>
-            </Card>
-
-            <Card
-              title="Analytics Providers & Visitor Privacy Controls"
-              subtitle="Configure optional Google Analytics 4, Cloudflare Web Analytics, Do Not Track, and Cookie Consent"
-              actions={
-                <button type="button" onClick={() => save()} className={BTN_PRIMARY}>
-                  <Save className="w-3.5 h-3.5" /> Save Analytics Settings
-                </button>
-              }
-            >
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
-                  <label className="flex items-center gap-2 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.analyticsConfig?.ga4Enabled)}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          analyticsConfig: { ...settings.analyticsConfig, ga4Enabled: e.target.checked },
-                        })
-                      }
-                    />
-                    Enable Google Analytics 4 (GA4)
-                  </label>
-                  <input
-                    value={settings.analyticsConfig?.ga4MeasurementId || ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        analyticsConfig: { ...settings.analyticsConfig, ga4MeasurementId: e.target.value },
-                      })
-                    }
-                    placeholder="G-XXXXXXXXXX"
-                    className={`${INPUT_CLS} font-mono`}
-                  />
-                </div>
-                <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
-                  <label className="flex items-center gap-2 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.analyticsConfig?.cfWebAnalyticsEnabled)}
-                      onChange={(e) =>
-                        setSettings({
-                          ...settings,
-                          analyticsConfig: { ...settings.analyticsConfig, cfWebAnalyticsEnabled: e.target.checked },
-                        })
-                      }
-                    />
-                    Enable Cloudflare Web Analytics
-                  </label>
-                  <input
-                    value={settings.analyticsConfig?.cfAnalyticsToken || ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        analyticsConfig: { ...settings.analyticsConfig, cfAnalyticsToken: e.target.value },
-                      })
-                    }
-                    placeholder="Cloudflare Web Analytics Beacon Token"
-                    className={`${INPUT_CLS} font-mono`}
-                  />
-                </div>
-                <label className="flex items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={settings.analyticsConfig?.respectDoNotTrack !== false}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        analyticsConfig: { ...settings.analyticsConfig, respectDoNotTrack: e.target.checked },
-                      })
-                    }
-                  />
-                  Respect Browser Do Not Track (DNT)
-                </label>
-                <label className="flex items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.analyticsConfig?.requireConsentBanner)}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        analyticsConfig: { ...settings.analyticsConfig, requireConsentBanner: e.target.checked },
-                      })
-                    }
-                  />
-                  Require Analytics Consent Banner on Public Website
-                </label>
-                <div className="md:col-span-2">
-                  <label className="block text-[11px] font-semibold mb-1">Consent Banner Text</label>
-                  <input
-                    value={settings.analyticsConfig?.consentBannerText || ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        analyticsConfig: { ...settings.analyticsConfig, consentBannerText: e.target.value },
-                      })
-                    }
-                    placeholder="This website uses privacy-respecting analytics to improve educational resources."
-                    className={INPUT_CLS}
-                  />
-                </div>
-              </div>
-            </Card>
-
-            <MaintenanceManagerCard
-              settings={settings}
-              setSettings={setSettings}
-              client={client}
-              onChanged={onDataChanged}
+            <ModuleTabs
+              tabs={[
+                { id: 'general', label: 'General' },
+                { id: 'email', label: 'Email & Alerts' },
+                { id: 'privacy', label: 'Privacy & Security' },
+                { id: 'maintenance', label: 'Maintenance' },
+                { id: 'backup', label: 'Backups' },
+                { id: 'archived', label: 'Archived Content' },
+              ]}
+              activeTab={settingsTab}
+              onChange={(next) => onTabChange?.(next)}
             />
 
-            {import.meta.env.DEV && (
-              <DevPreviewCleanupCard
-                previewDemo={Boolean(previewDemo)}
+            {settingsTab === 'email' ? (
+              <Suspense fallback={phase3Fallback}>
+                <LazyEmailIntegrationsSection client={client} />
+              </Suspense>
+            ) : settingsTab === 'privacy' ? (
+              <div className="space-y-4">
+                <Card
+                  title="Analytics & Visitor Privacy"
+                  subtitle="Configure optional Google Analytics 4, Cloudflare Web Analytics, Do Not Track, and Cookie Consent"
+                  actions={
+                    <button type="button" onClick={() => save()} className={BTN_PRIMARY}>
+                      <Save className="w-3.5 h-3.5" /> Save Privacy Settings
+                    </button>
+                  }
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                      <label className="flex items-center gap-2 font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings.analyticsConfig?.ga4Enabled)}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              analyticsConfig: { ...settings.analyticsConfig, ga4Enabled: e.target.checked },
+                            })
+                          }
+                        />
+                        Enable Google Analytics 4 (GA4)
+                      </label>
+                      <input
+                        value={settings.analyticsConfig?.ga4MeasurementId || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            analyticsConfig: { ...settings.analyticsConfig, ga4MeasurementId: e.target.value },
+                          })
+                        }
+                        placeholder="G-XXXXXXXXXX"
+                        className={`${INPUT_CLS} font-mono`}
+                      />
+                    </div>
+                    <div className="p-3 rounded-xl border border-[#E2E8F0] dark:border-[#123661] space-y-2">
+                      <label className="flex items-center gap-2 font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings.analyticsConfig?.cfWebAnalyticsEnabled)}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              analyticsConfig: { ...settings.analyticsConfig, cfWebAnalyticsEnabled: e.target.checked },
+                            })
+                          }
+                        />
+                        Enable Cloudflare Web Analytics
+                      </label>
+                      <input
+                        value={settings.analyticsConfig?.cfAnalyticsToken || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            analyticsConfig: { ...settings.analyticsConfig, cfAnalyticsToken: e.target.value },
+                          })
+                        }
+                        placeholder="Cloudflare Web Analytics Beacon Token"
+                        className={`${INPUT_CLS} font-mono`}
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={settings.analyticsConfig?.respectDoNotTrack !== false}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            analyticsConfig: { ...settings.analyticsConfig, respectDoNotTrack: e.target.checked },
+                          })
+                        }
+                      />
+                      Respect Browser Do Not Track (DNT)
+                    </label>
+                    <label className="flex items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.analyticsConfig?.requireConsentBanner)}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            analyticsConfig: { ...settings.analyticsConfig, requireConsentBanner: e.target.checked },
+                          })
+                        }
+                      />
+                      Require Analytics Consent Banner on Public Website
+                    </label>
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] font-semibold mb-1">Consent Banner Text</label>
+                      <input
+                        value={settings.analyticsConfig?.consentBannerText || ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            analyticsConfig: { ...settings.analyticsConfig, consentBannerText: e.target.value },
+                          })
+                        }
+                        placeholder="This website uses privacy-respecting analytics."
+                        className={INPUT_CLS}
+                      />
+                    </div>
+                  </div>
+                </Card>
+
+                <Card
+                  title="Account Security, 2FA & Sessions"
+                  subtitle="Manage password, two-factor authentication, recovery email, and active devices"
+                  actions={
+                    <button
+                      type="button"
+                      onClick={() => onNavigateModule?.('account', { tab: 'security' })}
+                      className={BTN_PRIMARY}
+                    >
+                      <Shield className="w-3.5 h-3.5" /> Open Account Security
+                    </button>
+                  }
+                >
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Your password, authenticator 2FA, and active session controls are available in My Account → Security.
+                  </p>
+                </Card>
+              </div>
+            ) : settingsTab === 'maintenance' ? (
+              <Suspense fallback={phase3Fallback}>
+                <LazyMaintenanceCenterPage
+                  client={client}
+                  onSettingsSynced={async () => {
+                    await onDataChanged?.();
+                  }}
+                />
+              </Suspense>
+            ) : settingsTab === 'backup' ? (
+              <div className="space-y-4">
+                <BackupModule client={client} onChanged={onDataChanged} />
+                {import.meta.env.DEV && (
+                  <DevPreviewCleanupCard
+                    previewDemo={Boolean(previewDemo)}
+                    onChanged={onDataChanged}
+                  />
+                )}
+              </div>
+            ) : settingsTab === 'archived' ? (
+              <ArchivedContentSettingsTab
+                client={client}
+                v2Client={v2Client}
                 onChanged={onDataChanged}
               />
+            ) : (
+              <div className="space-y-4">
+                <Card
+                  title="General Website Settings"
+                  subtitle="Site identity, domain, Asia/Kathmandu timezone, and scheduled publishing"
+                  actions={
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const r = await client.runScheduledPublish();
+                            await onDataChanged?.();
+                            setMsg({
+                              type: 'ok',
+                              text: `Scheduled check complete: ${r.articlesPublished} due article(s) published${r.homePublished ? ' and scheduled Home layout promoted live' : ''}.`,
+                            });
+                          } catch (e) {
+                            setMsg({ type: 'err', text: (e as Error).message });
+                          }
+                        }}
+                        className={BTN_SECONDARY}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Run Scheduled Publisher
+                      </button>
+                      <button type="button" onClick={() => save()} className={BTN_PRIMARY}>
+                        <Save className="w-3.5 h-3.5" /> Save Settings
+                      </button>
+                    </div>
+                  }
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">Website Name</label>
+                      <input value={settings.siteName} onChange={(e) => setSettings({ ...settings, siteName: e.target.value })} className={INPUT_CLS} />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">Primary Domain</label>
+                      <input value={settings.domain} onChange={(e) => setSettings({ ...settings, domain: e.target.value })} className={INPUT_CLS} />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">Location</label>
+                      <input value={settings.location} onChange={(e) => setSettings({ ...settings, location: e.target.value })} className={INPUT_CLS} />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">Timezone</label>
+                      <input value={settings.timezone} onChange={(e) => setSettings({ ...settings, timezone: e.target.value })} className={INPUT_CLS} />
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-slate-500">Public Status:</span>
+                      <strong className={settings.maintenanceMode ? 'text-amber-600' : 'text-emerald-600'}>
+                        {settings.maintenanceMode ? 'Website Under Maintenance' : 'Website Online'}
+                      </strong>
+                    </div>
+                  </div>
+                </Card>
+
+                <MaintenanceManagerCard
+                  settings={settings}
+                  setSettings={setSettings}
+                  client={client}
+                  onChanged={onDataChanged}
+                />
+              </div>
             )}
           </div>
         );

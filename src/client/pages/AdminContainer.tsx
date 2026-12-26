@@ -484,7 +484,7 @@ export function AdminContainer({
           selectModule('gallery');
           break;
         case 'document':
-          selectModule('documents');
+          selectModule('settings', { tab: 'archived' });
           break;
         case 'media':
           selectModule('media');
@@ -812,6 +812,8 @@ export function AdminContainer({
           <WebsiteDesignerPage
             previewDemo={previewDemo}
             token={token}
+            activeTab={activeTab || undefined}
+            onTabChange={handleTabChange}
             onNavigateModule={selectModule}
             onOpenPreview={() => setAuthSitePreview(true)}
             onDataChanged={async () => {
@@ -945,6 +947,9 @@ export function AdminContainer({
         <Suspense fallback={moduleSuspenseFallback}>
           <V2AdminModuleView
             moduleKey={activeModule}
+            activeTab={activeTab || undefined}
+            onTabChange={handleTabChange}
+            client={client}
             previewDemo={previewDemo}
             token={token}
             onPreviewV2={() => navigate(previewDemo ? '/__preview/site' : '/admin/preview/site')}
@@ -959,8 +964,10 @@ export function AdminContainer({
           moduleKey={activeModule}
           activeTab={activeTab}
           onTabChange={handleTabChange}
+          onNavigateModule={(m, opts) => selectModule(m, opts)}
           client={client}
           v2Client={v2Client}
+          token={token}
           overview={overview}
           startCreatingArticle={startCreatingArticle}
           onClearCreatingArticle={() => setStartCreatingArticle(false)}

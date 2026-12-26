@@ -318,6 +318,7 @@ export function DigitalSpaceApp({
         data={data}
         v2Config={v2Config}
         literature={literature}
+        socialPosts={socialPosts}
         previewBlocked={previewBlocked}
       />
     );
@@ -386,11 +387,13 @@ export function DigitalSpaceApp({
   } else if (normalizedPath === '/search') {
     content = <SearchPage data={data} />;
   } else if (normalizedPath === '/privacy-policy') {
-    content = <LegalPage data={data} slug="privacy-policy" />;
+    content = <LegalPage data={data} slug="privacy-policy" customHtml={v2Config.legalContent?.privacyHtml} />;
   } else if (normalizedPath === '/terms-of-service') {
-    content = <LegalPage data={data} slug="terms-of-service" />;
+    content = <LegalPage data={data} slug="terms-of-service" customHtml={v2Config.legalContent?.termsHtml} />;
+  } else if (normalizedPath === '/disclaimer') {
+    content = <LegalPage data={data} slug="disclaimer" customHtml={v2Config.legalContent?.disclaimerHtml} />;
   } else if (normalizedPath === '/sitemap') {
-    content = <SitemapPage data={data} />;
+    content = <SitemapPage data={data} pageVisibility={v2Config.pageVisibility} />;
   } else if (normalizedPath === '/rss') {
     content = <RssFeedPage data={data} />;
   } else if (normalizedPath === '/newsletter/confirm') {

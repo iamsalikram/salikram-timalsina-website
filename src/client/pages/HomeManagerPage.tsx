@@ -141,8 +141,7 @@ export function HomeManagerView({
     }
   }, [activeTabSlug]);
   const [selectedId, setSelectedId] = useState<string>('blk-hero');
-  const [inspectorTab, setInspectorTab] = useState<'Content' | 'Layout' | 'Style' | 'Advanced'>('Content');
-  const [lockLevel, setLockLevel] = useState<'content' | 'design' | 'advanced'>('content');
+  const [inspectorTab, setInspectorTab] = useState<'Content' | 'Layout' | 'Style'>('Content');
   const [viewportMode, setViewportMode] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [zoomMode, setZoomMode] = useState<'fit' | 50 | 75 | 90 | 100>('fit');
   const [canvasWidth, setCanvasWidth] = useState<number>(640);
@@ -749,7 +748,7 @@ export function HomeManagerView({
             <div className="flex items-center justify-between gap-1.5 border-b border-[#E2E8F0] dark:border-[#123661] pb-2">
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold text-[#155EEF] uppercase">
-                  Scope: {selectedBlock?.advanced?.scope || 'page'}
+                  Homepage Section
                 </div>
                 <div className="font-display font-bold text-xs truncate">{selectedBlock?.label}</div>
               </div>
@@ -764,21 +763,11 @@ export function HomeManagerView({
                     <RotateCcw className="w-3 h-3" />
                   </button>
                 )}
-                <select
-                  value={lockLevel}
-                  onChange={(e) => setLockLevel(e.target.value as 'content' | 'design' | 'advanced')}
-                  aria-label="Editing lock level"
-                  className="text-[10px] px-1.5 py-1 rounded border border-[#E2E8F0] dark:border-[#123661] bg-transparent"
-                >
-                  <option value="content">Content Only</option>
-                  <option value="design">Design Editing</option>
-                  <option value="advanced">Advanced Layout</option>
-                </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-1 bg-[#F1F5F9] dark:bg-[#0A2547] p-0.5 rounded-lg text-[10.5px]">
-              {(['Content', 'Layout', 'Style', 'Advanced'] as const).map((t) => (
+            <div className="grid grid-cols-3 gap-1 bg-[#F1F5F9] dark:bg-[#0A2547] p-0.5 rounded-lg text-[10.5px]">
+              {(['Content', 'Layout', 'Style'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -904,7 +893,6 @@ export function HomeManagerView({
                     <span>{lbl}</span>
                     <input
                       type="checkbox"
-                      disabled={lockLevel === 'content'}
                       checked={selectedBlock[field]}
                       onChange={(e) => updateBlock(selectedBlock.id, { [field]: e.target.checked })}
                     />
@@ -914,11 +902,10 @@ export function HomeManagerView({
                   <label className="text-[10.5px] font-semibold text-slate-500">Padding Vertical (e.g. 16px)</label>
                   <input
                     type="text"
-                    disabled={lockLevel === 'content'}
                     value={selectedBlock.layout.paddingY || ''}
                     onChange={(e) => updateBlock(selectedBlock.id, { layout: { ...selectedBlock.layout, paddingY: e.target.value } })}
                     placeholder="default"
-                    className="w-full mt-1 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                    className="w-full mt-1 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                   />
                 </div>
                 {(['hero', 'about_me', 'featured_article', 'custom_section'].includes(selectedBlock.type)) && (
@@ -935,10 +922,9 @@ export function HomeManagerView({
                         <div key={field}>
                           <label className="text-[10px] font-semibold text-slate-500">{lbl}</label>
                           <select
-                            disabled={lockLevel === 'content'}
                             value={selectedBlock.style[field] || ''}
                             onChange={(e) => updateBlockStyle(selectedBlock.id, { [field]: e.target.value || undefined })}
-                            className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] disabled:opacity-50"
+                            className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D]"
                           >
                             <option value="">Default</option>
                             <option value="center top">Top / Face</option>
@@ -952,10 +938,9 @@ export function HomeManagerView({
                       <div>
                         <label className="text-[10px] font-semibold text-slate-500">Image Fit</label>
                         <select
-                          disabled={lockLevel === 'content'}
                           value={selectedBlock.style.imageFit || 'cover'}
                           onChange={(e) => updateBlockStyle(selectedBlock.id, { imageFit: e.target.value as 'cover' | 'contain' })}
-                          className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] disabled:opacity-50"
+                          className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D]"
                         >
                           <option value="cover">Cover (Fill)</option>
                           <option value="contain">Contain (No Crop)</option>
@@ -963,9 +948,6 @@ export function HomeManagerView({
                       </div>
                     </div>
                   </div>
-                )}
-                {lockLevel === 'content' && (
-                  <p className="text-[10px] text-amber-600">Switch lock level to Design Editing or Advanced Layout to edit layout/styles.</p>
                 )}
               </div>
             )}
@@ -983,7 +965,7 @@ export function HomeManagerView({
                   </button>
                   <button
                     type="button"
-                    disabled={!copiedStyle || lockLevel === 'content'}
+                    disabled={!copiedStyle}
                     onClick={() => copiedStyle && updateBlock(selectedBlock.id, { style: copiedStyle })}
                     className="flex-1 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] text-[10.5px] font-semibold disabled:opacity-40"
                   >
@@ -991,62 +973,53 @@ export function HomeManagerView({
                   </button>
                   <button
                     type="button"
-                    disabled={lockLevel === 'content'}
                     onClick={() => updateBlock(selectedBlock.id, { style: {} })}
-                    className="px-2 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] text-[10.5px] disabled:opacity-40"
+                    className="px-2 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] text-[10.5px]"
                     title="Reset Style"
                   >
                     Reset
                   </button>
                 </div>
 
-                {lockLevel === 'content' && (
-                  <p className="text-[10px] text-amber-600">Select Design Editing above to unlock style tokens.</p>
-                )}
-
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Light Background</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.backgroundColor || ''}
                       placeholder="#FFFFFF"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { backgroundColor: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Dark Background</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.darkBackgroundColor || ''}
                       placeholder="#041F3E"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { darkBackgroundColor: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Light Text Color</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.textColor || ''}
                       placeholder="#0F172A"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { textColor: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Dark Text Color</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.darkTextColor || ''}
                       placeholder="#F8FAFC"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { darkTextColor: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                 </div>
@@ -1055,10 +1028,9 @@ export function HomeManagerView({
                   <label className="text-[10.5px] font-semibold text-slate-500">Accent Color</label>
                   <input
                     type="color"
-                    disabled={lockLevel === 'content'}
                     value={selectedBlock.style.accentColor || '#0667FD'}
                     onChange={(e) => updateBlockStyle(selectedBlock.id, { accentColor: e.target.value })}
-                    className="w-full h-8 mt-0.5 rounded border border-[#CBD5E1] disabled:opacity-50"
+                    className="w-full h-8 mt-0.5 rounded border border-[#CBD5E1]"
                   />
                 </div>
 
@@ -1067,20 +1039,18 @@ export function HomeManagerView({
                     <label className="text-[10px] font-semibold text-slate-500">Font Size</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.fontSize || ''}
                       placeholder="14px"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { fontSize: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Text Align</label>
                     <select
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.textAlign || ''}
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { textAlign: (e.target.value || undefined) as 'left' | 'center' | 'right' | undefined })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D] disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-white dark:bg-[#03162D]"
                     >
                       <option value="">Default</option>
                       <option value="left">Left</option>
@@ -1092,84 +1062,42 @@ export function HomeManagerView({
                     <label className="text-[10px] font-semibold text-slate-500">Border Radius</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.borderRadius || ''}
                       placeholder="12px"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { borderRadius: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Border Width</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.borderWidth || ''}
                       placeholder="1px"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { borderWidth: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Padding</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.padding || ''}
                       placeholder="16px"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { padding: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-semibold text-slate-500">Margin</label>
                     <input
                       type="text"
-                      disabled={lockLevel === 'content'}
                       value={selectedBlock.style.margin || ''}
                       placeholder="0px"
                       onChange={(e) => updateBlockStyle(selectedBlock.id, { margin: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent disabled:opacity-50"
+                      className="w-full mt-0.5 px-2 py-1 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
                     />
                   </div>
-                </div>
-              </div>
-            )}
-
-            {selectedBlock && inspectorTab === 'Advanced' && (
-              <div className="space-y-2.5 text-xs">
-                <div>
-                  <label className="text-[10.5px] font-semibold text-slate-500">Anchor ID</label>
-                  <input
-                    type="text"
-                    disabled={lockLevel !== 'advanced'}
-                    value={selectedBlock.advanced.anchorId || ''}
-                    onChange={(e) =>
-                      updateBlock(selectedBlock.id, { advanced: { ...selectedBlock.advanced, anchorId: e.target.value } })
-                    }
-                    className="w-full mt-1 px-2.5 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] bg-transparent"
-                  />
-                </div>
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => updateBlock(selectedBlock.id, { locked: !selectedBlock.locked })}
-                    className="flex-1 py-1.5 rounded border border-[#CBD5E1] dark:border-[#183E6B] text-[11px] font-semibold inline-flex items-center justify-center gap-1"
-                  >
-                    {selectedBlock.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    <span>{selectedBlock.locked ? 'Unlock' : 'Lock'}</span>
-                  </button>
-                  {selectedBlock.type === 'custom_section' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        mutateDraft((prev) => ({ ...prev, blocks: prev.blocks.filter((b) => b.id !== selectedBlock.id) }))
-                      }
-                      className="px-2.5 py-1.5 rounded bg-red-50 text-red-600 text-[11px] font-semibold"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
               </div>
             )}

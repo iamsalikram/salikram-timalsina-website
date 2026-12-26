@@ -15,17 +15,21 @@ import {
 import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../src/shared/v2Defaults';
 import { getDefaultAdminUiPreferences } from '../../src/shared/templateDefaults';
 
-test('CMS defines exactly 7 primary navigation groups with Site Identity first under Website', () => {
-  assert.equal(CMS_NAV_GROUPS.length, 7);
+test('CMS defines exactly 11 primary navigation groups with Site Identity first under Website', () => {
+  assert.equal(CMS_NAV_GROUPS.length, 11);
   assert.deepEqual(
     CMS_NAV_GROUPS.map((g) => g.title),
     [
       'Dashboard',
       'Website',
-      'Content',
-      'Media',
-      'Messages',
-      'Analytics',
+      'Articles',
+      'Literature',
+      'Travel',
+      'Photos',
+      'Videos',
+      'Media Library',
+      'Social Media',
+      'Inbox',
       'Settings',
     ]
   );
@@ -45,25 +49,25 @@ test('CMS v1.1.0 resolves existing and new route aliases cleanly', () => {
   assert.deepEqual(resolveCmsRouteAlias('welcome'), { module: 'welcome-page' });
   assert.deepEqual(resolveCmsRouteAlias('branding'), { module: 'site-identity' });
   assert.deepEqual(resolveCmsRouteAlias('identity'), { module: 'site-identity' });
-  assert.deepEqual(resolveCmsRouteAlias('resources'), { module: 'documents' });
+  assert.deepEqual(resolveCmsRouteAlias('resources'), { module: 'settings', defaultTab: 'archived' });
   assert.deepEqual(resolveCmsRouteAlias('guide'), { module: 'help' });
   assert.equal(resolveCmsRouteAlias('nonexistent-xyz'), null);
   assert.ok(ALL_VALID_ADMIN_MODULES.has('website-designer'));
   assert.ok(ALL_VALID_ADMIN_MODULES.has('help'));
 });
 
-test('findGroupForModule maps modules to one of the 7 groups', () => {
+test('findGroupForModule maps modules correctly', () => {
   assert.equal(findGroupForModule('site-identity'), 'website');
   assert.equal(findGroupForModule('welcome-page'), 'website');
   assert.equal(findGroupForModule('website-designer'), 'website');
-  assert.equal(findGroupForModule('articles'), 'content');
-  assert.equal(findGroupForModule('literature'), 'content');
-  assert.equal(findGroupForModule('documents'), 'content');
-  assert.equal(findGroupForModule('about-manager'), 'content');
+  assert.equal(findGroupForModule('articles'), 'articles');
+  assert.equal(findGroupForModule('literature'), 'literature');
+  assert.equal(findGroupForModule('travel'), 'travel');
+  assert.equal(findGroupForModule('about-manager'), 'website');
   assert.equal(findGroupForModule('media'), 'media');
   assert.equal(findGroupForModule('messages'), 'messages');
-  assert.equal(findGroupForModule('analytics'), 'analytics');
-  assert.equal(findGroupForModule('ads'), 'analytics');
+  assert.equal(findGroupForModule('analytics'), 'settings');
+  assert.equal(findGroupForModule('ads'), 'settings');
   assert.equal(findGroupForModule('backup'), 'settings');
   assert.equal(findGroupForModule('help'), 'settings');
 });
@@ -73,16 +77,16 @@ test('Website Designer includes all 14 public pages', () => {
   assert.equal(DESIGNER_PAGES[0].number, '01');
   assert.equal(DESIGNER_PAGES[0].id, 'welcome');
   assert.equal(DESIGNER_PAGES[13].number, '14');
-  assert.equal(DESIGNER_PAGES[13].id, 'life-lately');
+  assert.equal(DESIGNER_PAGES[13].id, 'legal');
   const ids = new Set(DESIGNER_PAGES.map((p) => p.id));
   assert.equal(ids.size, 14);
 });
 
-test('Media Library includes All Files plus 12 collections', () => {
-  assert.equal(MEDIA_COLLECTIONS.length, 13);
+test('Media Library includes All Files plus 11 collections', () => {
+  assert.equal(MEDIA_COLLECTIONS.length, 12);
   assert.equal(MEDIA_COLLECTIONS[0].id, 'all');
   const colIds = MEDIA_COLLECTIONS.slice(1).map((c) => c.id);
-  for (const required of ['branding', 'welcome', 'backgrounds', 'personal', 'articles', 'literature', 'travel', 'photography', 'videos', 'education', 'documents', 'email']) {
+  for (const required of ['branding', 'welcome', 'backgrounds', 'personal', 'articles', 'literature', 'travel', 'photography', 'videos', 'documents', 'email']) {
     assert.ok(colIds.includes(required), `Missing collection ${required}`);
   }
 });

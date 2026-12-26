@@ -287,6 +287,18 @@
   }
 }
 
+/* Seamless feathered blending mask for the unframed Welcome portrait */
+.ds-welcome-portrait-mask {
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.72) 18%, black 38%, rgba(0, 0, 0, 0.88) 84%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, black 10%, black 76%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.72) 18%, black 38%, rgba(0, 0, 0, 0.88) 84%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, black 10%, black 76%, transparent 100%);
+  mask-composite: intersect;
+}
+
 /* Seamless infinite latest updates ticker */
 @keyframes ticker-scroll-rtl {
   0% { transform: translate3d(0, 0, 0); }

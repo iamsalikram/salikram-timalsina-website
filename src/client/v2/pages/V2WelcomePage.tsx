@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Calendar, Clock, MapPin, Moon, Pause, Play, Sun } from 'lucide-react';
+import { ArrowRight, Clock, Moon, Pause, Play, Sun } from 'lucide-react';
 import type { SiteSettings } from '../../../shared/types';
 import { SALIKRAM_ASSET_URLS } from '../../../shared/salikramTemplateAssets';
 import { resolveSiteIdentity } from '../../../shared/v2Identity';
@@ -25,7 +25,11 @@ export function V2WelcomePage({
 }) {
   const { locale, setLocale, t } = useV2I18n();
   const { resolved: themeMode, toggleLightDark } = useTheme();
-  const clock = useDeviceClock(v2Config.clockWeather, locale, v2Config.enableNepaliNumerals);
+  const clock = useDeviceClock(
+    { ...v2Config.clockWeather, mode: 'device' },
+    locale,
+    v2Config.enableNepaliNumerals
+  );
 
   const w = v2Config.welcome;
   const identity = resolveSiteIdentity(v2Config, settings, locale);
@@ -46,13 +50,6 @@ export function V2WelcomePage({
   const autoEntryAllowed = w.autoEntryEnabled !== false && !reducedMotion && !exiting;
   const showPauseResume = w.showPauseResume !== false && autoEntryAllowed;
   const showProgressBar = w.showProgressBar !== false && autoEntryAllowed;
-
-  const weatherTemp =
-    clock.weather?.available && clock.weather.tempC !== undefined
-      ? v2Config.clockWeather.weatherUnit === 'F'
-        ? `${clock.weather.tempF}°F`
-        : `${clock.weather.tempC}°C`
-      : null;
 
   useEffect(() => {
     skipNextRef.current = skipNext;
@@ -75,14 +72,12 @@ export function V2WelcomePage({
     [exiting, onEnter]
   );
 
-  // Bounded image wait so slow/missing backdrops never trap visitors on Welcome
   useEffect(() => {
     if (imgReady || imgError) return;
     const cap = window.setTimeout(() => setImgReady(true), IMAGE_WAIT_CAP_MS);
     return () => window.clearTimeout(cap);
   }, [imgReady, imgError]);
 
-  // Pause auto-entry whenever tab becomes hidden
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
@@ -93,7 +88,6 @@ export function V2WelcomePage({
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
-  // Controlled 3s auto-entry timer with clean pause/resume, pure state updates, and Skip next time support
   useEffect(() => {
     if (!autoEntryAllowed || !imgReady || paused || enteredRef.current) return;
     let lastTick = performance.now();
@@ -124,15 +118,15 @@ export function V2WelcomePage({
 
   const progressPct = Math.min(100, Math.max(0, (elapsedMs / autoDurationMs) * 100));
   const eyebrowText =
-    locale === 'ne' ? w.eyebrowNe || 'नमस्ते, म' : w.eyebrow || 'Namaste, I’m';
+    locale === 'ne' ? w.eyebrowNe || 'नमस्ते, म' : w.eyebrow || "Namaste, I'm";
   const headlineText =
     locale === 'ne' ? identity.welcomeHeadlineNe : identity.welcomeHeadline;
   const subtitleText =
     locale === 'ne' ? identity.welcomeSubtitleNe : identity.welcomeSubtitle;
   const ctaText =
-    locale === 'ne' ? w.ctaLabelNe || 'वेबसाइट प्रवेश गर्नुहोस्' : w.ctaLabel || 'Enter website';
+    locale === 'ne' ? w.ctaLabelNe || 'वेबसाइट प्रवेश गर्नुहोस्' : w.ctaLabel || 'Enter Website';
 
-  const shouldRenderOptionalPortrait =
+  const shouldRenderPortrait =
     identity.showMainPortrait && Boolean(identity.welcomePortraitUrl);
 
   return (
@@ -141,7 +135,7 @@ export function V2WelcomePage({
         exiting ? 'ds-welcome-exit pointer-events-none' : ''
       }`}
     >
-      {/* Responsive ridge backdrop with perspective depth-zoom on exit */}
+      {/* Full-viewport scenic backdrop */}
       <div
         className={`absolute inset-0 ds-welcome-bg bg-[#081B32] ${exiting ? 'ds-welcome-bg-exit' : ''}`}
         aria-hidden="true"
@@ -177,25 +171,25 @@ export function V2WelcomePage({
         )}
       </div>
 
-      {/* Subtle navy gradient scrim for legible foreground copy */}
+      {/* Atmospheric twilight navy gradient overlay blending sky, ridge & foreground copy */}
       <div
-        className="absolute inset-0 bg-gradient-to-r from-[#081B32]/88 via-[#081B32]/52 to-[#081B32]/22"
+        className="absolute inset-0 bg-gradient-to-r from-[#081B32]/90 via-[#081B32]/58 to-[#081B32]/30"
         aria-hidden="true"
       />
       <div
-        className="absolute inset-0 bg-gradient-to-t from-[#081B32]/88 via-transparent to-[#081B32]/42"
+        className="absolute inset-0 bg-gradient-to-t from-[#081B32]/90 via-[#081B32]/15 to-[#081B32]/45"
         aria-hidden="true"
       />
 
-      {/* Optional Main Portrait — OFF by default to keep face logo singular */}
-      {shouldRenderOptionalPortrait && (
+      {/* Seamless Unframed Desktop Portrait integrated directly into the twilight right edge */}
+      {shouldRenderPortrait && (
         <div
-          className={`hidden lg:flex items-end absolute right-10 xl:right-16 bottom-24 w-[26%] max-w-[310px] pointer-events-none select-none z-10 ds-welcome-content ${
+          className={`hidden lg:flex items-end justify-end absolute right-2 xl:right-12 bottom-0 w-[38%] max-w-[490px] h-[82vh] max-h-[700px] pointer-events-none select-none z-10 ds-welcome-content ${
             exiting ? 'ds-welcome-content-exit' : ''
           }`}
           aria-hidden="true"
         >
-          <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-[#0D223B]">
+          <div className="relative w-full h-full">
             <img
               src={identity.welcomePortraitUrl}
               alt=""
@@ -213,23 +207,23 @@ export function V2WelcomePage({
                 }
                 el.style.display = 'none';
               }}
-              className="w-full h-full object-cover object-top"
+              className="w-full h-full object-cover object-top ds-welcome-portrait-mask opacity-95"
             />
-            <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#081B32]/80 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#081B32] via-[#081B32]/45 to-transparent" />
           </div>
         </div>
       )}
 
       {/* Top Welcome Bar */}
       <header
-        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between gap-4 ds-welcome-content ${
+        className={`relative z-20 max-w-7xl w-full mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between gap-4 ds-welcome-content ${
           exiting ? 'ds-welcome-content-exit' : ''
         }`}
       >
         <V2BrandLogo
           variant="dark"
-          sizePx={52}
-          mobileSizePx={42}
+          sizePx={48}
+          mobileSizePx={40}
           logoUrl={identity.welcomeLogoUrl}
           mobileLogoUrl={identity.mobileLogoUrl}
           name={identity.displayPersonalName}
@@ -278,9 +272,9 @@ export function V2WelcomePage({
         </div>
       </header>
 
-      {/* Center Editorial Copy */}
+      {/* Center Editorial Copy + Mobile Unframed Portrait */}
       <main
-        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 lg:py-8 flex flex-col justify-center ds-welcome-content ${
+        className={`relative z-20 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 lg:py-8 flex flex-col justify-center ds-welcome-content ${
           exiting ? 'ds-welcome-content-exit' : ''
         }`}
       >
@@ -315,7 +309,7 @@ export function V2WelcomePage({
             {subtitleText}
           </p>
 
-          <div className="pt-4 flex flex-wrap items-center gap-4" onFocus={pauseOnInteraction}>
+          <div className="pt-3 flex flex-wrap items-center gap-3.5 sm:gap-4" onFocus={pauseOnInteraction}>
             <button
               type="button"
               onClick={() => handleEnter()}
@@ -329,13 +323,7 @@ export function V2WelcomePage({
             {showPauseResume && (
               <button
                 type="button"
-                onClick={() => {
-                  if (paused) {
-                    setPaused(false);
-                  } else {
-                    setPaused(true);
-                  }
-                }}
+                onClick={() => setPaused((p) => !p)}
                 aria-label={paused ? 'Resume auto-entry' : 'Pause auto-entry'}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/25 bg-[#081B32]/45 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
               >
@@ -364,47 +352,38 @@ export function V2WelcomePage({
             )}
           </div>
         </div>
+
+        {shouldRenderPortrait && (
+          <div className="lg:hidden mt-6 flex justify-center pointer-events-none select-none" aria-hidden="true">
+            <div className="w-56 sm:w-64 h-64 sm:h-72 relative">
+              <img
+                src={identity.welcomeMobilePortraitUrl || identity.welcomePortraitUrl}
+                alt=""
+                width={640}
+                height={760}
+                loading="eager"
+                decoding="async"
+                className="w-full h-full object-cover object-top ds-welcome-portrait-mask"
+              />
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* Bottom Device-Local Clock, Optional Weather & Social Links */}
+      {/* Bottom Bar: Visitor Device-Local Time ONLY + Social Links */}
       <div
         role="contentinfo"
-        className={`relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pb-6 pt-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-t border-white/15 bg-transparent ds-welcome-content ${
+        className={`relative z-20 max-w-7xl w-full mx-auto px-5 sm:px-8 pb-6 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-white/15 bg-transparent ds-welcome-content ${
           exiting ? 'ds-welcome-content-exit' : ''
         }`}
       >
-        {w.showClock && (
-          <div className="space-y-1.5 tabular-nums">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xl sm:text-3xl font-v2-serif font-semibold text-white">
-              <span className="inline-flex items-center gap-2">
-                <Clock className="w-5 h-5 text-[#FF7000]" />
-                <span>{clock.timeText}</span>
-              </span>
-              {weatherTemp && w.showWeather && (
-                <span className="inline-flex items-center gap-1.5 text-lg text-slate-200 font-v2-sans font-medium">
-                  <Sun className="w-4 h-4 text-[#FF9E44]" />
-                  <span>{weatherTemp}</span>
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-slate-300">
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-[#FF7000]" />
-                <span>{clock.locationLabel}</span>
-              </span>
-              <span aria-hidden="true" className="text-[#FF7000]">|</span>
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{clock.gregorianText}</span>
-              </span>
-              {w.showBsDate && clock.bsText && (
-                <>
-                  <span aria-hidden="true" className="text-[#FF7000]">|</span>
-                  <span className="font-medium text-white">{clock.bsText}</span>
-                </>
-              )}
-            </div>
+        {w.showClock ? (
+          <div className="tabular-nums flex items-center gap-2.5 text-2xl sm:text-3xl font-v2-serif font-semibold text-white">
+            <Clock className="w-5 h-5 text-[#FF7000] shrink-0" />
+            <span>{clock.timeText}</span>
           </div>
+        ) : (
+          <div />
         )}
 
         {w.showSocials && <V2SocialLinksRow links={settings.socialLinks} dark />}

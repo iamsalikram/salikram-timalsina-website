@@ -6,11 +6,10 @@ import {
   ChevronDown,
   ChevronRight,
   Coins,
+  Compass,
   ExternalLink,
   FileText,
   FolderOpen,
-  GraduationCap,
-  HelpCircle,
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
@@ -24,8 +23,8 @@ import {
   Plus,
   Search,
   Settings,
+  Share2,
   Shield,
-  SlidersHorizontal,
   Sun,
   User,
   UserCheck,
@@ -66,15 +65,28 @@ function GroupIcon({ name, className = 'w-5 h-5' }: { name: CmsNavGroup['iconNam
       return <LayoutDashboard className={className} />;
     case 'website':
       return <Palette className={className} />;
+    case 'articles':
+      return <FileText className={className} />;
+    case 'literature':
     case 'content':
       return <BookOpen className={className} />;
-    case 'media':
+    case 'travel':
+      return <Compass className={className} />;
+    case 'photos':
       return <ImageIcon className={className} />;
+    case 'videos':
+      return <Video className={className} />;
+    case 'media':
+      return <Layers className={className} />;
+    case 'social':
+      return <Share2 className={className} />;
+    case 'inbox':
     case 'messages':
       return <MessageSquare className={className} />;
     case 'analytics':
       return <BarChart3 className={className} />;
     case 'settings':
+    default:
       return <Settings className={className} />;
   }
 }
@@ -182,21 +194,39 @@ export function AdminShell({
   );
 
   const activeGroup = CMS_NAV_GROUPS.find((g) => g.id === activeGroupId);
+  const activeTabItem = activeTabLabel
+    ? flatItems.find(
+        (i) => i.key === activeModule && i.tab && i.tab.toLowerCase() === activeTabLabel.toLowerCase()
+      )
+    : undefined;
   const activeItem =
+    activeTabItem ||
     flatItems.find((i) => i.key === activeModule && (!activeTabLabel || i.label === activeTabLabel)) ||
     flatItems.find((i) => i.key === activeModule);
   const activeLabel =
-    activeModule === 'website-designer'
-      ? isNe ? 'वेबसाइट डिजाइनर' : 'Website Designer'
+    activeTabItem
+      ? isNe
+        ? activeTabItem.labelNe
+        : activeTabItem.label
+      : activeModule === 'website-designer'
+      ? isNe
+        ? 'वेबसाइट डिजाइनर'
+        : 'Website Designer'
       : activeModule === 'account' || activeModule === 'profile'
-      ? isNe ? 'मेरो खाता' : 'My Account'
+      ? isNe
+        ? 'मेरो खाता'
+        : 'My Account'
       : activeModule === 'login-appearance'
-      ? isNe ? 'लगइन पृष्ठ डिजाइन' : 'Admin Login Appearance'
-      : activeModule === 'help'
-      ? isNe ? 'सहयोग र गाइड' : 'Help & Documentation'
+      ? isNe
+        ? 'लगइन पृष्ठ डिजाइन'
+        : 'Admin Login Appearance'
       : activeItem
-      ? isNe ? activeItem.labelNe : activeItem.label
-      : isNe ? 'ड्यासबोर्ड' : 'Dashboard';
+      ? isNe
+        ? activeItem.labelNe
+        : activeItem.label
+      : isNe
+      ? 'ड्यासबोर्ड'
+      : 'Dashboard';
 
   const matchingItems = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -345,14 +375,15 @@ export function AdminShell({
         )}
       </div>
 
-      {/* 7 Collapsible Navigation Groups */}
+      {/* 11 Primary CMS Navigation Items */}
       <nav
         aria-label="Administration Console navigation"
         className="cms-sidebar-scroll flex-1 overflow-y-auto px-2 py-2.5 space-y-0.5"
       >
         {CMS_NAV_GROUPS.map((grp) => {
           const isGroupActive = grp.id === activeGroupId;
-          const isOpen = !compact && expandedGroups.includes(grp.id);
+          const isStandalone = Boolean(grp.standaloneKey);
+          const isOpen = !compact && !isStandalone && expandedGroups.includes(grp.id);
           const visibleItems = grp.items;
           const groupBadge = grp.items.reduce((sum, item) => sum + getBadgeValue(item.badgeKey), 0);
 
@@ -381,13 +412,49 @@ export function AdminShell({
             );
           }
 
+          if (isStandalone && grp.standaloneKey) {
+            const targetKey = grp.standaloneKey;
+            return (
+              <button
+                key={grp.id}
+                type="button"
+                onClick={() => {
+                  onSelectModule(targetKey);
+                  setMobileOpen(false);
+                }}
+                className={`w-full min-h-[38px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-[14px] font-medium transition-colors text-left cursor-pointer ${
+                  isGroupActive
+                    ? 'bg-[#FF7000] text-white'
+                    : 'text-slate-200 hover:bg-white/8 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <GroupIcon
+                    name={grp.iconName}
+                    className={`w-4 h-4 shrink-0 ${isGroupActive ? 'text-white' : 'text-slate-400'}`}
+                  />
+                  <span className="truncate">{isNe ? grp.titleNe : grp.title}</span>
+                </span>
+                {groupBadge > 0 && (
+                  <span
+                    className={`cms-badge-count px-1.5 py-0.5 rounded font-semibold tabular-nums shrink-0 ${
+                      isGroupActive ? 'bg-white/25 text-white' : 'bg-[#FF7000] text-white'
+                    }`}
+                  >
+                    {groupBadge}
+                  </span>
+                )}
+              </button>
+            );
+          }
+
           return (
             <div key={grp.id} className="space-y-0.5">
               <button
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => onToggleGroup(grp.id)}
-                className={`w-full min-h-[36px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-[14px] font-medium transition-colors text-left cursor-pointer ${
+                className={`w-full min-h-[38px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-[14px] font-medium transition-colors text-left cursor-pointer ${
                   isGroupActive
                     ? 'bg-white/10 text-white font-semibold'
                     : 'text-slate-200 hover:bg-white/7 hover:text-white'
@@ -400,18 +467,11 @@ export function AdminShell({
                   />
                   <span className="truncate">{isNe ? grp.titleNe : grp.title}</span>
                 </span>
-                <span className="flex items-center gap-1 shrink-0">
-                  {groupBadge > 0 && (
-                    <span className="cms-badge-count px-1.5 py-0.5 rounded bg-[#FF7000] text-white font-semibold tabular-nums">
-                      {groupBadge}
-                    </span>
-                  )}
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
-                      isOpen ? '' : '-rotate-90'
-                    }`}
-                  />
-                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                    isOpen ? '' : '-rotate-90'
+                  }`}
+                />
               </button>
 
               {isOpen && (
@@ -433,30 +493,22 @@ export function AdminShell({
                       (hasExactTabMatch
                         ? item.tab?.toLowerCase() === normalizedTab
                         : !normalizedTab || normalizedTab === 'overview'
-                          ? isFirstForModule
-                          : item.label.toLowerCase() === normalizedTab || (isFirstForModule && !visibleItems.some((o) => o.key === activeModule && o.label.toLowerCase() === normalizedTab)));
-                    const badge = getBadgeValue(item.badgeKey);
+                          ? isFirstForModule && !item.tab
+                          : item.label.toLowerCase() === normalizedTab ||
+                            (isFirstForModule &&
+                              !visibleItems.some((o) => o.key === activeModule && o.label.toLowerCase() === normalizedTab)));
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => handleNavItemClick(item)}
-                        className={`w-full min-h-[32px] px-2.5 rounded-md flex items-center justify-between gap-2 text-[14px] transition-colors text-left cursor-pointer ${
+                        className={`w-full min-h-[32px] px-2.5 rounded-md flex items-center justify-between gap-2 text-[13.5px] transition-colors text-left cursor-pointer ${
                           isActive
                             ? 'bg-[#FF7000] text-white font-medium'
                             : 'text-slate-300 font-normal hover:bg-white/8 hover:text-white'
                         }`}
                       >
                         <span className="truncate">{isNe ? item.labelNe : item.label}</span>
-                        {badge > 0 && (
-                          <span
-                            className={`cms-badge-count px-1.5 py-0.5 rounded font-medium tabular-nums shrink-0 ${
-                              isActive ? 'bg-white/25 text-white' : 'bg-[#FF7000]/25 text-[#FFB578]'
-                            }`}
-                          >
-                            {badge}
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -465,23 +517,9 @@ export function AdminShell({
             </div>
           );
         })}
-
-        {!compact && onToggleKeepMultipleGroups && (
-          <div className="pt-2 px-2">
-            <label className="flex items-center gap-2 text-[12px] text-slate-400 hover:text-slate-200 cursor-pointer py-1">
-              <input
-                type="checkbox"
-                checked={keepMultipleGroupsOpen}
-                onChange={onToggleKeepMultipleGroups}
-                className="w-3.5 h-3.5 accent-[#FF7000] rounded"
-              />
-              <span>{isNe ? 'धेरै समूह खुला राख्नुहोस्' : 'Keep multiple open'}</span>
-            </label>
-          </div>
-        )}
       </nav>
 
-      {/* Sidebar Footer */}
+      {/* Clean Sidebar Footer */}
       <div className="p-2 border-t border-white/12 bg-[#081B32] space-y-0.5">
         <button
           type="button"
@@ -510,20 +548,6 @@ export function AdminShell({
         </button>
         <button
           type="button"
-          title={compact ? 'Help and Documentation' : undefined}
-          onClick={() => {
-            onSelectModule('help');
-            setMobileOpen(false);
-          }}
-          className={`w-full min-h-[34px] flex items-center ${
-            compact ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-          } rounded-md text-[14px] font-normal text-slate-300 hover:bg-white/8 hover:text-white text-left cursor-pointer`}
-        >
-          <HelpCircle className="w-4 h-4 shrink-0" />
-          {!compact && <span className="truncate">{isNe ? 'सहयोग र गाइड' : 'Help and Documentation'}</span>}
-        </button>
-        <button
-          type="button"
           title={compact ? 'Sign Out' : undefined}
           onClick={onSignOut}
           className={`w-full min-h-[34px] flex items-center ${
@@ -534,8 +558,8 @@ export function AdminShell({
           {!compact && <span className="truncate">{isNe ? 'साइन आउट' : 'Sign Out'}</span>}
         </button>
         {!compact && (
-          <div className="pt-1.5 mt-1 border-t border-white/10 px-2.5 text-[12px] text-slate-400">
-            IAMSALIKRAM · v1.1.0
+          <div className="pt-1.5 mt-1 border-t border-white/10 px-2.5 text-[11.5px] text-slate-400">
+            Salikram Timalsina · v1.0.0
           </div>
         )}
       </div>

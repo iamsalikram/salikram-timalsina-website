@@ -49,7 +49,7 @@ import {
   buildPersonalisedTravel,
 } from '../shared/salikramPersonalisation';
 import type { V2SiteConfig } from '../shared/v2Types';
-import { SALIKRAM_ASSET_URLS } from '../shared/salikramTemplateAssets';
+import { isProtectedBuiltInMedia, SALIKRAM_ASSET_URLS } from '../shared/salikramTemplateAssets';
 import {
   SALIKRAM_BUILT_IN_ALBUMS,
   SALIKRAM_BUILT_IN_ARTICLES,
@@ -316,6 +316,7 @@ async function checkPublicRouteExists(repo: CmsRepository, pathname: string): Pr
     '/search',
     '/privacy-policy',
     '/terms-of-service',
+    '/disclaimer',
     '/sitemap',
     '/rss',
     '/newsletter/confirm',
@@ -926,18 +927,40 @@ export async function handleWorkerRequest(
     const q = rawQ.toLocaleLowerCase();
     const type = url.searchParams.get('type') || 'all';
     if (!q) return jsonRes({ query: '', results: [] });
-    const [articles, videos, albums, documents, pages] = await Promise.all([
+
+    const v2Repo = env.DB ? new V2Repository(createD1SqlDb(env.DB)) : null;
+    const summary = v2Repo ? await v2Repo.getActiveVersionSummary().catch(() => null) : null;
+    const vis = summary?.v2Config.pageVisibility || {};
+    const includeResources = vis.resources === true || vis.downloads === true;
+
+    const [articles, videos, albums, documents, pages, literature, travel] = await Promise.all([
       repo.listArticles({ status: 'published' }),
       repo.listVideos(false),
       repo.listGalleryAlbums(false),
-      repo.listDocuments(false),
+      includeResources ? repo.listDocuments(false) : Promise.resolve([]),
       repo.listPages(false),
+      v2Repo ? v2Repo.listLiterature(false).catch(() => []) : Promise.resolve([]),
+      v2Repo ? v2Repo.listTravel(false).catch(() => []) : Promise.resolve([]),
     ]);
     const results: Array<{ id: string; type: string; title: string; excerpt: string; href: string; thumbnail?: string; meta: string }> = [];
     if (type === 'all' || type === 'articles') {
       for (const a of articles) {
         if (`${a.title} ${a.excerpt} ${a.category} ${a.tags.join(' ')}`.toLocaleLowerCase().includes(q)) {
           results.push({ id: a.id, type: 'Article', title: a.title, excerpt: a.excerpt, href: `/articles/${a.slug}`, thumbnail: a.coverImage, meta: `${a.category} · ${a.publishedAt || ''}` });
+        }
+      }
+    }
+    if (type === 'all' || type === 'literature') {
+      for (const lit of literature) {
+        if (`${lit.title} ${lit.titleNe} ${lit.genre} ${lit.excerpt}`.toLocaleLowerCase().includes(q)) {
+          results.push({ id: lit.id, type: 'Literature', title: lit.title || lit.titleNe, excerpt: lit.excerpt, href: `/literature/${lit.slug}`, thumbnail: lit.coverImage, meta: lit.genre });
+        }
+      }
+    }
+    if (type === 'all' || type === 'travel') {
+      for (const tr of travel) {
+        if (`${tr.name} ${tr.nameNe} ${tr.region} ${tr.summary}`.toLocaleLowerCase().includes(q)) {
+          results.push({ id: tr.id, type: 'Travel', title: tr.name, excerpt: tr.summary, href: `/travel/${tr.slug}`, thumbnail: tr.coverImage, meta: tr.region });
         }
       }
     }
@@ -955,7 +978,7 @@ export async function handleWorkerRequest(
         }
       }
     }
-    if (type === 'all' || type === 'documents') {
+    if ((type === 'all' || type === 'documents') && includeResources) {
       for (const d of documents) {
         if (documentMatchesSearch(d, rawQ)) {
           results.push({
@@ -1163,12 +1186,19 @@ export async function handleWorkerRequest(
   }
 
   if (pathname === '/sitemap.xml') {
-    const [pages, articles, videos, albums, docs] = await Promise.all([
+    const v2Repo = env.DB ? new V2Repository(createD1SqlDb(env.DB)) : null;
+    const summary = v2Repo ? await v2Repo.getActiveVersionSummary().catch(() => null) : null;
+    const vis = summary?.v2Config.pageVisibility || {};
+    const includeResources = vis.resources === true || vis.downloads === true;
+
+    const [pages, articles, videos, albums, docs, literature, travel] = await Promise.all([
       repo.listPages(false),
       repo.listArticles({ status: 'published' }),
       repo.listVideos(false),
       repo.listGalleryAlbums(false),
-      repo.listDocuments(false),
+      includeResources ? repo.listDocuments(false) : Promise.resolve([]),
+      v2Repo ? v2Repo.listLiterature(false).catch(() => []) : Promise.resolve([]),
+      v2Repo ? v2Repo.listTravel(false).catch(() => []) : Promise.resolve([]),
     ]);
     const base = `https://${settings.domain || siteDomain}`;
     const urls = Array.from(
@@ -1176,17 +1206,24 @@ export async function handleWorkerRequest(
         '/',
         '/about',
         '/articles',
-        '/videos',
+        '/literature',
+        '/travel',
         '/gallery',
-        '/documents',
+        '/videos',
         '/contact',
+        '/privacy-policy',
+        '/disclaimer',
+        '/terms-of-service',
         '/rss',
         '/sitemap',
+        ...(includeResources ? ['/documents'] : []),
         ...pages.filter((p) => p.showInSitemap).map((p) => `/${p.slug}`),
         ...articles.map((a) => `/articles/${a.slug}`),
+        ...literature.map((l) => `/literature/${l.slug}`),
+        ...travel.map((t) => `/travel/${t.slug}`),
         ...videos.map((v) => `/videos/${v.slug}`),
         ...albums.map((al) => `/gallery/${al.slug}`),
-        ...docs.map((d) => `/documents/${d.slug}`),
+        ...(includeResources ? docs.map((d) => `/documents/${d.slug}`) : []),
       ])
     );
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
@@ -2272,6 +2309,12 @@ async function handleAdminApi(
     const id = pathname.slice('/api/admin/media/'.length);
     const all = await repo.listMedia();
     const target = all.find((m) => m.id === id);
+    if (target && isProtectedBuiltInMedia(target.url)) {
+      return jsonRes(
+        { error: 'Built-in official template assets are permanent and cannot be deleted.' },
+        400
+      );
+    }
     if (target && env.MEDIA_BUCKET) {
       const mediaHostPrefix = `https://${env.MEDIA_DOMAIN || 'media.salikramtimalsina.com.np'}/`;
       if (target.url.startsWith(mediaHostPrefix)) {

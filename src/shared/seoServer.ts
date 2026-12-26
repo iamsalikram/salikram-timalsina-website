@@ -311,6 +311,26 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
       buildPersonEntity(baseUrl, settings),
       buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Contact', path: '/contact' }])
     );
+  } else if (cleanPath === '/literature') {
+    title = `Literature | ${titleSuffix}`;
+    description = `Nepali poems, ghazals, stories, essays and literary reflections by ${personName}.`;
+    graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Literature', path: '/literature' }]));
+  } else if (cleanPath === '/travel') {
+    title = `Travel Diaries | ${titleSuffix}`;
+    description = `Photographic travel stories, mountain routes and field notes by ${personName}.`;
+    graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Travel', path: '/travel' }]));
+  } else if (cleanPath === '/disclaimer') {
+    title = `${page?.seoTitle || page?.title || 'Disclaimer'} | ${titleSuffix}`;
+    description = page?.seoDescription || `Editorial disclaimer and content notice for ${siteName}.`;
+    graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Disclaimer', path: '/disclaimer' }]));
+  } else if (cleanPath === '/privacy-policy') {
+    title = `${page?.seoTitle || page?.title || 'Privacy Policy'} | ${titleSuffix}`;
+    description = page?.seoDescription || `Privacy policy for ${siteName}.`;
+    graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Privacy Policy', path: '/privacy-policy' }]));
+  } else if (cleanPath === '/terms-of-service') {
+    title = `${page?.seoTitle || page?.title || 'Terms of Use'} | ${titleSuffix}`;
+    description = page?.seoDescription || `Terms of use for ${siteName}.`;
+    graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Terms of Use', path: '/terms-of-service' }]));
   } else if (cleanPath === '/rss') {
     title = `RSS Feed | ${titleSuffix}`;
     description = `Subscribe to updates and articles from ${siteName} via RSS 2.0.`;
@@ -321,7 +341,7 @@ export function buildRouteSeoData(input: RouteSeoInput): ResolvedSeoMeta {
     graph.push(buildBreadcrumbs(baseUrl, [{ name: 'Home', path: '/' }, { name: 'Sitemap', path: '/sitemap' }]));
   } else if (cleanPath === '/search') {
     title = `Search | ${titleSuffix}`;
-    description = `Search articles, videos, gallery albums, and educational resources on ${siteName}.`;
+    description = `Search articles, literature, travel stories, photos, and videos on ${siteName}.`;
   } else if (page) {
     const safePageTitle = page.title || siteName;
     title = `${page.seoTitle || safePageTitle} | ${titleSuffix}`;

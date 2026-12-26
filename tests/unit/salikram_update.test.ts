@@ -126,14 +126,14 @@ test('DEFAULT_V2_SITE_CONFIG uses exact Welcome copy, personal portrait ON, no f
 });
 
 test('CMS navigation has no Simple/Advanced hidden items and keeps legacy route aliases working', () => {
-  assert.equal(CMS_NAV_GROUPS.length, 7);
+  assert.equal(CMS_NAV_GROUPS.length, 11);
   for (const g of CMS_NAV_GROUPS) {
     for (const item of g.items) {
       assert.equal('advancedOnly' in item, false);
     }
   }
   assert.deepEqual(resolveCmsRouteAlias('designer'), { module: 'website-designer' });
-  assert.deepEqual(resolveCmsRouteAlias('education'), { module: 'documents' });
+  assert.deepEqual(resolveCmsRouteAlias('education'), { module: 'settings', defaultTab: 'archived' });
   assert.deepEqual(resolveCmsRouteAlias('security'), { module: 'account', defaultTab: 'security' });
   assert.ok(resolveManifestTarget('brand/portrait-source.webp')?.kind === 'brand');
 });

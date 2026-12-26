@@ -109,31 +109,77 @@ export function SearchPage({ data }: { data: PublicBootstrapData }) {
 export function LegalPage({
   data,
   slug,
+  customHtml,
 }: {
   data: PublicBootstrapData;
-  slug: 'privacy-policy' | 'terms-of-service';
+  slug: 'privacy-policy' | 'terms-of-service' | 'disclaimer';
+  customHtml?: string;
 }) {
   const matched = data.pages.find((p) => p.slug === slug) as
     | { id: string; slug: string; title: string; template: string; showInSitemap: boolean; updatedAt?: string; bodyHtml?: string }
     | undefined;
-  const title = matched?.title || (slug === 'privacy-policy' ? 'Privacy Policy' : 'Terms of Service');
+  const title =
+    matched?.title ||
+    (slug === 'privacy-policy'
+      ? 'Privacy Policy'
+      : slug === 'disclaimer'
+        ? 'Disclaimer'
+        : 'Terms of Use');
   const email = data.settings.contactEmail || 'info@salikramtimalsina.com.np';
+  const resolvedHtml = matched?.bodyHtml || customHtml;
 
   return (
     <article className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
-      <SectionTitle eyebrow="LEGAL" title={title} subtitle={`Last updated · ${matched?.updatedAt?.slice(0, 10) || new Date().toISOString().slice(0, 10)}`} />
-      {matched?.bodyHtml ? (
+      <SectionTitle
+        eyebrow="LEGAL"
+        title={title}
+        subtitle={`Last updated · ${matched?.updatedAt?.slice(0, 10) || new Date().toISOString().slice(0, 10)}`}
+      />
+      {resolvedHtml ? (
         <div
           className="prose prose-slate dark:prose-invert max-w-none text-sm sm:text-base leading-relaxed"
-          dangerouslySetInnerHTML={{ __html: matched.bodyHtml }}
+          dangerouslySetInnerHTML={{ __html: resolvedHtml }}
         />
+      ) : slug === 'disclaimer' ? (
+        <div className="space-y-4 text-sm sm:text-base text-[#374151] dark:text-slate-300 leading-relaxed">
+          <p>
+            The articles, literary reflections, travel notes, photographs, and videos published on{' '}
+            <strong>Salikram Timalsina — Digital Space</strong> reflect personal perspectives, creative work, and observations shared for general informational and reading purposes.
+          </p>
+          <p>
+            All original writing, photography, and media remain the intellectual property of Salikram Timalsina unless explicitly credited otherwise. External social embeds or links point to public platforms and remain subject to those respective services.
+          </p>
+          <p>
+            If you have any questions or notices regarding attributed content, please contact{' '}
+            <a href={`mailto:${email}`} className="text-[#FF7000] font-semibold underline">
+              {email}
+            </a>
+            .
+          </p>
+        </div>
+      ) : slug === 'terms-of-service' ? (
+        <div className="space-y-4 text-sm sm:text-base text-[#374151] dark:text-slate-300 leading-relaxed">
+          <p>
+            By reading or interacting with <strong>Salikram Timalsina — Digital Space</strong>, you agree to use published essays, literature, travel stories, photographs, and videos respectfully for personal, non-commercial reading.
+          </p>
+          <p>
+            Please do not republish full works, photography, or videos without permission or clear credit. Submitted comments and guestbook notes are moderated for courtesy and relevance.
+          </p>
+          <p>
+            For permissions or inquiries, contact{' '}
+            <a href={`mailto:${email}`} className="text-[#FF7000] font-semibold underline">
+              {email}
+            </a>
+            .
+          </p>
+        </div>
       ) : (
         <div className="space-y-4 text-sm sm:text-base text-[#374151] dark:text-slate-300 leading-relaxed">
           <p>
             Welcome to <strong>Salikram Timalsina — Digital Space</strong>. We respect your privacy and limit data collection strictly to what you voluntarily submit through the contact form, guestbook, or newsletter subscription.
           </p>
           <p>
-            Visitor clock and language preferences are stored locally in your browser. Your timezone is never transmitted as personal profiling data.
+            Visitor clock and language preferences are handled locally in your browser. Your timezone is never stored as personal profiling data.
           </p>
           <p>
             For questions about this policy or to request removal of a submission, write to{' '}
@@ -148,29 +194,39 @@ export function LegalPage({
   );
 }
 
-export function SitemapPage({ data }: { data: PublicBootstrapData }) {
+export function SitemapPage({
+  data,
+  pageVisibility,
+}: {
+  data: PublicBootstrapData;
+  pageVisibility?: Record<string, boolean>;
+}) {
+  const showResources = pageVisibility?.resources === true || pageVisibility?.downloads === true;
+  const showSocial = pageVisibility?.social === true;
+  const showLifeLately = pageVisibility?.['life-lately'] === true;
+
   const mainLinks = [
     { href: '/welcome', label: 'Welcome Screen' },
     { href: '/', label: 'Homepage' },
-    { href: '/about', label: 'About Me' },
     { href: '/articles', label: 'Articles' },
     { href: '/literature', label: 'Nepali Literature' },
     { href: '/travel', label: 'Travel Diaries' },
-    { href: '/gallery', label: 'Photography' },
+    { href: '/gallery', label: 'Photos' },
     { href: '/videos', label: 'Videos' },
-    { href: '/resources', label: 'Learning Resources' },
-    { href: '/downloads', label: 'Downloads' },
-    { href: '/social', label: 'Social Wall' },
-    { href: '/life-lately', label: 'Life Lately' },
+    { href: '/about', label: 'About Me' },
     { href: '/contact', label: 'Contact & Guestbook' },
+    ...(showResources ? [{ href: '/resources', label: 'Learning Resources' }, { href: '/downloads', label: 'Downloads' }] : []),
+    ...(showSocial ? [{ href: '/social', label: 'Social Wall' }] : []),
+    ...(showLifeLately ? [{ href: '/life-lately', label: 'Life Lately' }] : []),
     { href: '/rss', label: 'RSS Feed' },
     { href: '/privacy-policy', label: 'Privacy Policy' },
-    { href: '/terms-of-service', label: 'Terms of Service' },
+    { href: '/disclaimer', label: 'Disclaimer' },
+    { href: '/terms-of-service', label: 'Terms of Use' },
   ];
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <SectionTitle eyebrow="NAVIGATION" title="Sitemap" subtitle="Complete directory of pages, stories, albums, and resources." />
+      <SectionTitle eyebrow="NAVIGATION" title="Sitemap" subtitle="Directory of published sections, essays, and visual galleries." />
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
         <div className="space-y-3">
           <h2 className="font-v2-serif font-bold text-lg text-[#0B1930] dark:text-white">Main Sections</h2>
@@ -184,9 +240,9 @@ export function SitemapPage({ data }: { data: PublicBootstrapData }) {
             ))}
           </ul>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-3 md:col-span-2">
           <h2 className="font-v2-serif font-bold text-lg text-[#0B1930] dark:text-white">Articles ({data.articles.length})</h2>
-          <ul className="space-y-2 text-sm">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
             {data.articles.slice(0, 20).map((a) => (
               <li key={a.id}>
                 <Link href={`/articles/${a.slug}`} className="text-[#374151] dark:text-slate-300 hover:text-[#FF7000] line-clamp-1">
@@ -196,19 +252,21 @@ export function SitemapPage({ data }: { data: PublicBootstrapData }) {
             ))}
           </ul>
         </div>
-        <div className="space-y-3">
-          <h2 className="font-v2-serif font-bold text-lg text-[#0B1930] dark:text-white">Resources ({data.documents.length})</h2>
-          <ul className="space-y-2 text-sm">
-            {data.documents.slice(0, 20).map((d) => (
-              <li key={d.id}>
-                <Link href={`/documents/${d.slug}`} className="text-[#374151] dark:text-slate-300 hover:text-[#FF7000] flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-[#FF7000] shrink-0" />
-                  <span className="line-clamp-1">{d.title}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {showResources && data.documents.length > 0 && (
+          <div className="space-y-3">
+            <h2 className="font-v2-serif font-bold text-lg text-[#0B1930] dark:text-white">Resources ({data.documents.length})</h2>
+            <ul className="space-y-2 text-sm">
+              {data.documents.slice(0, 20).map((d) => (
+                <li key={d.id}>
+                  <Link href={`/documents/${d.slug}`} className="text-[#374151] dark:text-slate-300 hover:text-[#FF7000] flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#FF7000] shrink-0" />
+                    <span className="line-clamp-1">{d.title}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

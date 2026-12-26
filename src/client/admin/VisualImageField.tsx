@@ -127,6 +127,7 @@ export function VisualImageField({
     brightness: framing?.brightness ?? 100,
     mobileUrl: framing?.mobileUrl ?? '',
     altText: framing?.altText ?? '',
+    caption: framing?.caption ?? '',
     hidden: Boolean(framing?.hidden || framing?.sourceState === 'hidden'),
     sourceState: framing?.sourceState,
   };
@@ -396,21 +397,33 @@ export function VisualImageField({
         </div>
       </div>
 
-      {/* Alt Text (always accessible) */}
+      {/* Alt Text & Caption */}
       {onFramingChange && (
-        <label className="block space-y-1">
-          <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">Alt Text (accessibility description)</span>
-          <input
-            type="text"
-            className={CMS_INPUT_CLS}
-            value={safeFraming.altText || ''}
-            placeholder={`Describe ${label.toLowerCase()} for screen readers and search`}
-            onChange={(e) => onFramingChange({ ...safeFraming, altText: e.target.value })}
-          />
-        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">Alt Text (accessibility)</span>
+            <input
+              type="text"
+              className={CMS_INPUT_CLS}
+              value={safeFraming.altText || ''}
+              placeholder={`Describe ${label.toLowerCase()} for readers`}
+              onChange={(e) => onFramingChange({ ...safeFraming, altText: e.target.value })}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[13px] font-medium text-[#1F2328] dark:text-slate-200">Caption (optional)</span>
+            <input
+              type="text"
+              className={CMS_INPUT_CLS}
+              value={safeFraming.caption || ''}
+              placeholder="Optional caption shown below photo"
+              onChange={(e) => onFramingChange({ ...safeFraming, caption: e.target.value })}
+            />
+          </label>
+        </div>
       )}
 
-      {/* Optional Direct URL inside Advanced Disclosure */}
+      {/* Optional Direct URL */}
       <div>
         <button
           type="button"
@@ -418,7 +431,7 @@ export function VisualImageField({
           className="inline-flex items-center gap-1 text-[13px] font-medium text-[#59636E] dark:text-slate-400 hover:text-[#1F2328] dark:hover:text-white cursor-pointer"
         >
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? '' : '-rotate-90'}`} />
-          <span>Advanced URL setting</span>
+          <span>Paste image link (optional)</span>
         </button>
         {showAdvanced && (
           <div className="mt-1.5 space-y-1">
@@ -429,7 +442,7 @@ export function VisualImageField({
               placeholder="/assets/... or https://..."
               onChange={(e) => applyUrlChange(e.target.value)}
             />
-            <p className={CMS_HELPER_CLS}>Optional: paste a file URL directly instead of uploading.</p>
+            <p className={CMS_HELPER_CLS}>Optional: paste a file path or link instead of uploading.</p>
           </div>
         )}
       </div>

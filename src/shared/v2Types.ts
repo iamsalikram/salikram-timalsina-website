@@ -174,12 +174,138 @@ export interface V2ImageFraming {
   sourceState?: 'original' | 'custom' | 'hidden';
 }
 
+export interface V2LeftSidebarSection {
+  id: string;
+  key: 'about_author' | 'thought_of_the_day' | 'editors_picks' | 'photo_of_the_day' | 'currently_reading';
+  label: string;
+  labelNe?: string;
+  visible: boolean;
+  order: number;
+}
+
+export interface V2ThoughtItem {
+  id: string;
+  text: string;
+  textNe?: string;
+  author?: string;
+  backgroundImage?: string;
+  active?: boolean;
+  enabled?: boolean;
+}
+
+export interface V2LeftSidebarConfig {
+  enabled: boolean;
+  sections: V2LeftSidebarSection[];
+  aboutSummary?: string;
+  aboutSummaryNe?: string;
+  showSignature?: boolean;
+  thoughtsMode?: 'daily' | 'manual' | 'daily_auto';
+  activeThoughtId?: string;
+  manualThoughtId?: string;
+  thoughts: V2ThoughtItem[];
+  editorsPicksIds: string[];
+  editorsPicksSlugs?: string[];
+  editorsPicksTitle?: string;
+  photoOfTheDay: {
+    imageUrl: string;
+    caption: string;
+    captionNe?: string;
+    href?: string;
+  };
+  currentlyReading?: {
+    title: string;
+    author: string;
+    coverUrl?: string;
+    note?: string;
+    visible: boolean;
+  };
+  showAuthorBox?: boolean;
+  authorBioSummary?: string;
+  authorBioSummaryNe?: string;
+  showThoughtOfDay?: boolean;
+  thoughtMode?: 'daily' | 'manual' | 'daily_auto';
+  showEditorsPicks?: boolean;
+  showPhotoOfDay?: boolean;
+  photoOfDayUrl?: string;
+  photoOfDayCaption?: string;
+  photoOfDayCaptionNe?: string;
+  showCurrentlyReading?: boolean;
+  currentlyReadingTitle?: string;
+  currentlyReadingAuthor?: string;
+  currentlyReadingNote?: string;
+}
+
+export interface V2RightSidebarConfig {
+  enabled: boolean;
+  connectTitle?: string;
+  connectTitleNe?: string;
+  latestTitle?: string;
+  latestTitleNe?: string;
+  maxPosts?: number;
+  featuredPostIds?: string[];
+  showConnectBox?: boolean;
+  feedTitle?: string;
+  feedTitleNe?: string;
+}
+
+export interface V2HomeMainSectionConfig {
+  id: string;
+  key:
+    | 'featured_story'
+    | 'latest_articles'
+    | 'literature'
+    | 'travel_diaries'
+    | 'through_my_lens'
+    | 'latest_videos'
+    | 'newsletter';
+  label: string;
+  labelNe?: string;
+  visible: boolean;
+  order: number;
+}
+
+export interface V2HeaderNavItem {
+  id: string;
+  label: string;
+  labelNe: string;
+  href: string;
+  visible: boolean;
+  order: number;
+}
+
 export interface V2SiteConfig {
   personalisationVersion?: string;
   welcome: V2WelcomeConfig;
   clockWeather: V2ClockWeatherConfig;
   worldClocks: V2WorldClockItem[];
   homeSections: V2HomeSectionConfig[];
+  homeMainSections?: V2HomeMainSectionConfig[];
+  leftSidebar?: V2LeftSidebarConfig;
+  rightSidebar?: V2RightSidebarConfig;
+  headerNav?: V2HeaderNavItem[];
+  footerConfig?: {
+    tagline?: string;
+    taglineNe?: string;
+    showEmail?: boolean;
+    showSocials?: boolean;
+    copyrightTemplate?: string;
+    copyrightText?: string;
+  };
+  legalContent?: {
+    privacyHtml?: string;
+    termsHtml?: string;
+    disclaimerHtml?: string;
+    privacy?: { title: string; titleNe?: string; bodyHtml: string };
+    terms?: { title: string; titleNe?: string; bodyHtml: string };
+    disclaimer?: { title: string; titleNe?: string; bodyHtml: string };
+  };
+  contactPageConfig?: {
+    intro?: string;
+    introNe?: string;
+    showGuestbook?: boolean;
+    emailLabel?: string;
+    officialEmail?: string;
+  };
   about: V2AboutConfig;
   assets: V2BrandAssetsConfig;
   defaultLocale: 'en' | 'ne';

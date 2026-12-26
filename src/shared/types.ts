@@ -54,7 +54,6 @@ export interface AdminUiPreferences {
   editorAutoSaveSeconds?: number;
   checklistDismissed?: boolean;
   checklistManualDone?: string[];
-  adminMode?: 'simple' | 'advanced';
   adminLocale?: 'en' | 'ne';
   tourCompleted?: boolean;
   keepMultipleGroupsOpen?: boolean;

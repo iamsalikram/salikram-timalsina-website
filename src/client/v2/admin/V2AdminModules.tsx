@@ -20,10 +20,11 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { AdminModuleKey, MediaAssetRecord } from '../../../shared/types';
+import type { AdminModuleKey, MediaAssetRecord, SiteSettings } from '../../../shared/types';
 import { V2_BASE_DICT } from '../../../shared/v2I18nDict';
 import { DEFAULT_V2_SITE_CONFIG, mergeV2SiteConfig } from '../../../shared/v2Defaults';
 import { extractSiteIdentityPatch } from '../../../shared/v2Identity';
+import { parseSocialPostUrl } from '../../../shared/socialEmbeds';
 import type {
   GuestbookEntryRecord,
   LifeLatelyItemRecord,
@@ -37,7 +38,9 @@ import type {
   V2SiteConfig,
   WebsiteVersionRevisionRecord,
 } from '../../../shared/v2Types';
+import type { createAdminClient } from '../../api';
 import { createV2AdminClient } from '../../v2Api';
+import { V2SocialEmbedPostCard } from '../components/V2SocialEmbeds';
 import { VisualImageField } from '../../admin/VisualImageField';
 import {
   CMS_BTN_PRIMARY,
@@ -314,16 +317,24 @@ function SectionBanner({
 
 export function V2AdminModuleView({
   moduleKey,
+  activeTab,
+  onTabChange,
+  client,
   previewDemo,
   token,
   onPreviewV2,
   onDataChanged,
+  embedded,
 }: {
   moduleKey: AdminModuleKey;
+  activeTab?: string;
+  onTabChange?: (tab: string) => void;
+  client?: ReturnType<typeof createAdminClient>;
   previewDemo: boolean;
   token?: string | null;
   onPreviewV2: () => void;
   onDataChanged: () => void;
+  embedded?: boolean;
 }) {
   const api = useMemo(() => createV2AdminClient({ previewDemo, token }), [previewDemo, token]);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -359,8 +370,19 @@ export function V2AdminModuleView({
       )}
       {moduleKey === 'literature' && <LiteraturePanel api={api} flash={flash} onDataChanged={onDataChanged} />}
       {moduleKey === 'travel' && <TravelPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
-      {moduleKey === 'social-wall' && <SocialWallPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
-      {moduleKey === 'guestbook' && <GuestbookPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
+      {moduleKey === 'social-wall' && (
+        <SocialWallPanel
+          api={api}
+          client={client}
+          activeTab={activeTab}
+          onTabChange={onTabChange}
+          flash={flash}
+          onDataChanged={onDataChanged}
+        />
+      )}
+      {moduleKey === 'guestbook' && (
+        <GuestbookPanel api={api} flash={flash} onDataChanged={onDataChanged} embedded={embedded} />
+      )}
       {moduleKey === 'life-lately' && <LifeLatelyPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
       {moduleKey === 'languages' && <LanguagesPanel api={api} flash={flash} onDataChanged={onDataChanged} />}
     </div>
@@ -1750,21 +1772,66 @@ function TravelPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn
   );
 }
 
-/* ==================== 6. SOCIAL WALL MANAGER ==================== */
-function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
+/* ==================== 6. SOCIAL MEDIA MANAGER (ACCOUNTS + EMBEDDED POSTS) ==================== */
+function SocialWallPanel({
+  api,
+  client,
+  activeTab,
+  onTabChange,
+  flash,
+  onDataChanged,
+}: {
+  api: V2Api;
+  client?: ReturnType<typeof createAdminClient>;
+  activeTab?: string;
+  onTabChange?: (tab: string) => void;
+  flash: FlashFn;
+  onDataChanged: () => void;
+}) {
+  const [tab, setTab] = useState<'posts' | 'accounts'>(activeTab === 'accounts' ? 'accounts' : 'posts');
   const [items, setItems] = useState<SocialPostRecord[]>([]);
   const [editing, setEditing] = useState<Partial<SocialPostRecord> | null>(null);
+  const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [savingAccounts, setSavingAccounts] = useState(false);
+
+  useEffect(() => {
+    if (activeTab === 'accounts' || activeTab === 'posts') {
+      setTab(activeTab);
+    }
+  }, [activeTab]);
 
   const load = useCallback(() => api.listSocialPosts().then(setItems).catch((e) => flash('err', (e as Error).message)), [api, flash]);
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (!client) return;
+    client.getSettings().then(setSettings).catch(() => {});
+  }, [client]);
+
+  const parsedPreview = useMemo(() => parseSocialPostUrl(editing?.postUrl || ''), [editing?.postUrl]);
+
+  const handleUrlInputChange = (rawUrl: string) => {
+    if (!editing) return;
+    const parsed = parseSocialPostUrl(rawUrl);
+    setEditing({
+      ...editing,
+      postUrl: rawUrl,
+      platform: parsed.ok && parsed.platform !== 'unknown' ? parsed.platform : editing.platform,
+      postType: parsed.ok && parsed.platform === 'youtube' ? 'video' : editing.postType,
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    if (editing.postUrl?.trim() && !parsedPreview.ok) {
+      flash('err', parsedPreview.reason || 'Please paste a valid public HTTPS URL from a supported social network.');
+      return;
+    }
     try {
       await api.saveSocialPost(editing);
       setEditing(null);
-      flash('ok', 'Social post saved.');
+      flash('ok', 'Social post saved to your Right Sidebar.');
       load();
       onDataChanged();
     } catch (err) {
@@ -1772,73 +1839,272 @@ function SocialWallPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Fla
     }
   };
 
+  const handleSaveAccounts = async () => {
+    if (!client || !settings) return;
+    setSavingAccounts(true);
+    try {
+      const saved = await client.saveSettings(settings);
+      setSettings(saved);
+      flash('ok', 'Social profile accounts saved.');
+      onDataChanged();
+    } catch (err) {
+      flash('err', (err as Error).message);
+    } finally {
+      setSavingAccounts(false);
+    }
+  };
+
+  const previewRecord: SocialPostRecord | null = editing
+    ? {
+        id: editing.id || 'preview',
+        platform: (editing.platform || 'instagram') as SocialPlatformKey,
+        handle: editing.handle || '@salikramtimalsina',
+        postType: editing.postType || 'photo',
+        caption: editing.caption || '',
+        mediaUrl: editing.mediaUrl || '',
+        postUrl: editing.postUrl || '',
+        postedAt: editing.postedAt || new Date().toISOString().slice(0, 10),
+        status: editing.status || 'published',
+        embedHtml: '',
+        likesLabel: '0 likes',
+        featured: false,
+        sortOrder: 1,
+        createdAt: editing.createdAt || new Date().toISOString(),
+        updatedAt: editing.updatedAt || new Date().toISOString(),
+      }
+    : null;
+
   return (
     <div className="space-y-4">
       <SectionBanner
-        title="Social Wall Manager"
-        subtitle="Curate real updates from Instagram, YouTube, TikTok, X, Facebook, and LinkedIn."
+        title="Social Media"
+        subtitle="Manage your social profile links and safely embed public YouTube, Instagram, Facebook, TikTok, X, and LinkedIn posts into your homepage sidebar."
         icon={Share2}
         actions={
-          <button
-            type="button"
-            onClick={() => setEditing({ platform: 'instagram', handle: '@salikramtimalsina', postType: 'photo', caption: '', postUrl: '', mediaUrl: '', status: 'published' })}
-            className={BTN_PRIMARY}
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Post
-          </button>
+          tab === 'posts' ? (
+            <button
+              type="button"
+              onClick={() =>
+                setEditing({
+                  platform: 'youtube',
+                  handle: '@salikramtimalsina',
+                  postType: 'video',
+                  caption: '',
+                  postUrl: '',
+                  mediaUrl: '',
+                  status: 'published',
+                })
+              }
+              className={BTN_PRIMARY}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Post by Link
+            </button>
+          ) : (
+            <button type="button" onClick={handleSaveAccounts} disabled={savingAccounts || !settings} className={BTN_PRIMARY}>
+              <Save className="w-3.5 h-3.5" /> {savingAccounts ? 'Saving...' : 'Save Accounts'}
+            </button>
+          )
         }
       />
 
-      {editing && (
-        <form onSubmit={handleSave} className={`${CARD_CLS} space-y-3 text-xs`}>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="space-y-1"><span className="font-semibold">Platform</span><select className={INPUT_CLS} value={editing.platform || 'instagram'} onChange={(e) => setEditing({ ...editing, platform: e.target.value as SocialPlatformKey })}>{['instagram', 'youtube', 'tiktok', 'x', 'facebook', 'linkedin'].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
-            <label className="space-y-1"><span className="font-semibold">Handle</span><input className={INPUT_CLS} value={editing.handle || ''} onChange={(e) => setEditing({ ...editing, handle: e.target.value })} /></label>
-            <label className="space-y-1"><span className="font-semibold">Type</span><select className={INPUT_CLS} value={editing.postType || 'photo'} onChange={(e) => setEditing({ ...editing, postType: e.target.value as SocialPostRecord['postType'] })}><option value="photo">Photo</option><option value="video">Video</option><option value="quote">Quote</option><option value="link">Link</option></select></label>
-          </div>
-          <label className="block space-y-1"><span className="font-semibold">Caption</span><textarea rows={3} required className={INPUT_CLS} value={editing.caption || ''} onChange={(e) => setEditing({ ...editing, caption: e.target.value })} /></label>
-          <label className="block space-y-1"><span className="font-semibold">Post URL</span><input className={INPUT_CLS} value={editing.postUrl || ''} onChange={(e) => setEditing({ ...editing, postUrl: e.target.value })} /></label>
-          <MediaUrlUploadField
-            label="Media Preview Image"
-            value={editing.mediaUrl || ''}
-            onChange={(url) => setEditing({ ...editing, mediaUrl: url })}
-            api={api}
-            flash={flash}
-            folder="social"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>Cancel</button>
-            <button type="submit" className={BTN_PRIMARY}><Save className="w-3.5 h-3.5" /> Save</button>
-          </div>
-        </form>
-      )}
+      <ModuleTabs
+        tabs={[
+          { id: 'posts', label: 'Embedded Posts', count: items.length },
+          { id: 'accounts', label: 'Social Accounts', count: settings?.socialLinks?.filter((s) => s.visible).length },
+        ]}
+        activeTab={tab}
+        onChange={(next) => {
+          const cast = next as 'posts' | 'accounts';
+          setTab(cast);
+          onTabChange?.(cast);
+        }}
+      />
 
-      <div className={CARD_CLS}>
-        {items.length === 0 ? (
-          <p className="text-xs text-[#64748B] text-center py-6">No curated social posts yet.</p>
-        ) : (
-          <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554] text-xs">
-            {items.map((p) => (
-              <div key={p.id} className="py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold text-[#0B1930] dark:text-white capitalize">{p.platform} · {p.handle}</p>
-                  <p className="text-[#64748B] truncate">{p.caption}</p>
+      {tab === 'accounts' ? (
+        <div className={CARD_CLS}>
+          {!settings ? (
+            <p className="text-xs text-[#64748B] py-4">Loading social account profiles...</p>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <p className="text-[#475467] dark:text-slate-300">
+                Choose which official social icons appear in your homepage Right Sidebar and Website Footer.
+              </p>
+              <div className="space-y-2">
+                {settings.socialLinks.map((s, idx) => (
+                  <div key={s.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center p-2.5 rounded-xl border border-[#E5E7EB] dark:border-[#1C3554]">
+                    <span className="font-semibold text-[#0B1930] dark:text-white">{s.label}</span>
+                    <input
+                      value={s.url}
+                      placeholder="https://..."
+                      onChange={(e) => {
+                        const next = [...settings.socialLinks];
+                        next[idx] = { ...s, url: e.target.value };
+                        setSettings({ ...settings, socialLinks: next });
+                      }}
+                      className={`sm:col-span-2 ${INPUT_CLS}`}
+                    />
+                    <label className="flex items-center gap-2 font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={s.visible}
+                        onChange={(e) => {
+                          const next = [...settings.socialLinks];
+                          next[idx] = { ...s, visible: e.target.checked };
+                          setSettings({ ...settings, socialLinks: next });
+                        }}
+                      />
+                      Show on Website
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {editing && (
+            <form onSubmit={handleSave} className={`${CARD_CLS} space-y-4 text-xs`}>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                <div className="space-y-3">
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Paste Public Social Post URL (Auto-Detects Platform)</span>
+                    <input
+                      type="url"
+                      placeholder="https://www.youtube.com/watch?v=... or Instagram / Facebook / TikTok / X / LinkedIn URL"
+                      className={INPUT_CLS}
+                      value={editing.postUrl || ''}
+                      onChange={(e) => handleUrlInputChange(e.target.value)}
+                    />
+                    {editing.postUrl?.trim() ? (
+                      parsedPreview.ok ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
+                          <Check className="w-3.5 h-3.5" />
+                          Detected {parsedPreview.label} · {parsedPreview.embedType === 'iframe' ? 'Interactive Embed' : 'Clean Social Card'}
+                        </span>
+                      ) : (
+                        <span className="block text-[11px] font-medium text-red-600 dark:text-red-400 mt-1">
+                          {parsedPreview.reason}
+                        </span>
+                      )
+                    ) : (
+                      <span className="block text-[11px] text-[#64748B] mt-1">
+                        Paste a clean https:// link only. Raw HTML/script tags are blocked automatically.
+                      </span>
+                    )}
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label className="space-y-1">
+                      <span className="font-semibold">Platform</span>
+                      <select
+                        className={INPUT_CLS}
+                        value={editing.platform || 'youtube'}
+                        onChange={(e) => setEditing({ ...editing, platform: e.target.value as SocialPlatformKey })}
+                      >
+                        {['youtube', 'instagram', 'facebook', 'tiktok', 'x', 'linkedin'].map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Handle</span>
+                      <input
+                        className={INPUT_CLS}
+                        value={editing.handle || ''}
+                        onChange={(e) => setEditing({ ...editing, handle: e.target.value })}
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold">Status</span>
+                      <select
+                        className={INPUT_CLS}
+                        value={editing.status || 'published'}
+                        onChange={(e) => setEditing({ ...editing, status: e.target.value as SocialPostRecord['status'] })}
+                      >
+                        <option value="published">Published (Visible in Sidebar)</option>
+                        <option value="draft">Draft (Hidden)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold">Caption / Note</span>
+                    <textarea
+                      rows={3}
+                      required
+                      className={INPUT_CLS}
+                      value={editing.caption || ''}
+                      onChange={(e) => setEditing({ ...editing, caption: e.target.value })}
+                    />
+                  </label>
+
+                  <MediaUrlUploadField
+                    label="Fallback Preview Photo (optional)"
+                    value={editing.mediaUrl || ''}
+                    onChange={(url) => setEditing({ ...editing, mediaUrl: url })}
+                    api={api}
+                    flash={flash}
+                    folder="social"
+                  />
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button type="button" onClick={() => setEditing(null)} className={BTN_SECONDARY}>Cancel</button>
+                    <button type="submit" className={BTN_PRIMARY}><Save className="w-3.5 h-3.5" /> Save Post</button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button type="button" onClick={() => setEditing(p)} className="text-[#FF7000] font-semibold">Edit</button>
-                  <button type="button" onClick={() => api.deleteSocialPost(p.id).then(() => { flash('ok', 'Deleted.'); load(); })} className="text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                    Sidebar Live Preview
+                  </div>
+                  {previewRecord && <V2SocialEmbedPostCard post={previewRecord} />}
                 </div>
               </div>
-            ))}
+            </form>
+          )}
+
+          <div className={CARD_CLS}>
+            {items.length === 0 ? (
+              <p className="text-xs text-[#64748B] text-center py-6">No embedded social posts yet. Click &ldquo;Add Post by Link&rdquo; above.</p>
+            ) : (
+              <div className="divide-y divide-[#E5E7EB] dark:divide-[#1C3554] text-xs">
+                {items.map((p) => (
+                  <div key={p.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#0B1930] dark:text-white capitalize">
+                        {p.platform} · {p.handle}
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] uppercase">{p.status}</span>
+                      </p>
+                      <p className="text-[#64748B] truncate">{p.caption}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button type="button" onClick={() => setEditing(p)} className="text-[#FF7000] font-semibold">Edit</button>
+                      <button type="button" onClick={() => api.deleteSocialPost(p.id).then(() => { flash('ok', 'Deleted.'); load(); onDataChanged(); })} className="text-red-500 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }
 
 /* ==================== 7. GUESTBOOK MODERATION ==================== */
-function GuestbookPanel({ api, flash, onDataChanged }: { api: V2Api; flash: FlashFn; onDataChanged: () => void }) {
+function GuestbookPanel({
+  api,
+  flash,
+  onDataChanged,
+  embedded,
+}: {
+  api: V2Api;
+  flash: FlashFn;
+  onDataChanged: () => void;
+  embedded?: boolean;
+}) {
   const [items, setItems] = useState<GuestbookEntryRecord[]>([]);
   const load = useCallback(() => api.listGuestbook().then(setItems).catch((e) => flash('err', (e as Error).message)), [api, flash]);
   useEffect(() => { load(); }, [load]);
@@ -1856,11 +2122,13 @@ function GuestbookPanel({ api, flash, onDataChanged }: { api: V2Api; flash: Flas
 
   return (
     <div className="space-y-4">
-      <SectionBanner
-        title="Guestbook Moderation"
-        subtitle="Review visitor notes before they appear publicly. Reader emails remain private inside this admin console."
-        icon={MessageSquare}
-      />
+      {!embedded && (
+        <SectionBanner
+          title="Guestbook Moderation"
+          subtitle="Review visitor notes before they appear publicly. Reader emails remain private inside this admin console."
+          icon={MessageSquare}
+        />
+      )}
       <div className={CARD_CLS}>
         {items.length === 0 ? (
           <p className="text-xs text-[#64748B] text-center py-6">No guestbook notes submitted yet.</p>
